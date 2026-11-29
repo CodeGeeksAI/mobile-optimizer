@@ -1,5 +1,7 @@
 # mobile-optimizer
 
+![Android phone connected by USB to a computer showing storage usage](docs/assets/mobile-optimizer.jpg)
+
 A plugin for [Claude Code](https://claude.com/claude-code) and Codex that analyzes and optimizes a phone from your computer. You plug the phone in, ask in your own language, and the agent measures, explains, and changes only what you approve.
 
 Android is supported today. Nothing is installed on the phone.

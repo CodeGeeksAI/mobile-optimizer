@@ -1,5 +1,7 @@
 # mobile-optimizer
 
+![Telefono Android collegato via USB a un computer che mostra lo spazio occupato](docs/assets/mobile-optimizer.jpg)
+
 Un plugin per [Claude Code](https://claude.com/claude-code) e Codex che analizza e ottimizza un telefono dal computer. Colleghi il telefono, chiedi in italiano, e l'agente misura, spiega e modifica solo ciò che approvi.
 
 Oggi è supportato Android. Sul telefono non viene installato nulla.
