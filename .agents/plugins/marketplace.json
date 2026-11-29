@@ -1,0 +1,20 @@
+{
+  "name": "codegeeks-mobile-optimizer",
+  "interface": {
+    "displayName": "Mobile Optimizer"
+  },
+  "plugins": [
+    {
+      "name": "mobile-optimizer",
+      "source": {
+        "source": "local",
+        "path": "./plugins/mobile-optimizer"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Productivity"
+    }
+  ]
+}

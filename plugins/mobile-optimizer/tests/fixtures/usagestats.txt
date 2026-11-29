@@ -1,0 +1,11 @@
+user=0
+  In-memory daily stats
+    timeRange="28/11/2026, 00:00 – 23:59"
+    packages
+      package=com.example.chat totalTimeUsed="02:58" lastTimeUsed="2026-11-28 15:06:12" totalTimeVisible="03:01" lastTimeVisible="2026-11-28 15:06:14"
+      package=com.example.news totalTimeUsed="00:00" lastTimeUsed="1970-01-01 01:00:00" totalTimeVisible="00:00"
+  In-memory yearly stats
+    packages
+      package=com.example.chat totalTimeUsed="99:58" lastTimeUsed="2026-11-27 09:00:00" totalTimeVisible="99:59"
+      package=com.example.old totalTimeUsed="00:16" lastTimeUsed="2026-06-01 22:20:11" totalTimeVisible="00:16"
+      package=com.example.news totalTimeUsed="00:00" lastTimeUsed="1970-01-01 01:00:00" totalTimeVisible="00:00"

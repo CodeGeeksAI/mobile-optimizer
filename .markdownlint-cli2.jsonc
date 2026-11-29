@@ -1,0 +1,13 @@
+{
+  // Markdown lint config for the mobile-optimizer plugin repo (docs, commands, skills).
+  "config": {
+    "default": true,
+    "MD013": false,                    // line-length: prose and tables run long
+    "MD041": false,                    // first-line-h1: commands and skills open with frontmatter
+    "MD040": false,                    // fenced-code-language: command examples are plain
+    "MD024": { "siblings_only": true },// allow repeated section names under different parents
+    "MD060": false                     // table-pipe-spacing: cosmetic
+  },
+  "globs": ["**/*.md"],
+  "ignores": ["node_modules", ".git"]
+}

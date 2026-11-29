@@ -1,0 +1,36 @@
+[
+  {
+    "id": "temp-files",
+    "title": "Temporary files",
+    "patterns": ["*.tmp", "*.temp"],
+    "note": "Leftovers of interrupted downloads and edits."
+  },
+  {
+    "id": "thumbnail-cache",
+    "title": "Thumbnail caches",
+    "patterns": ["*/.thumbnails/*", "*/.thumbdata*"],
+    "regenerated": true,
+    "note": "Small previews; the gallery rebuilds them when needed."
+  },
+  {
+    "id": "gallery-bin",
+    "title": "Gallery recycle bin",
+    "patterns": ["*/.trashed-*"],
+    "note": "Items already moved to the bin; Android deletes them by itself after 30 days."
+  },
+  {
+    "id": "app-installers",
+    "title": "App installer files",
+    "patterns": ["*.apk", "*.xapk", "*.apks"],
+    "note": "Installer packages; not needed once the app is installed."
+  },
+  {
+    "id": "whatsapp-sent",
+    "title": "WhatsApp copies of sent media",
+    "patterns": [
+      "*/WhatsApp/Media/*/Sent/*",
+      "*/WhatsApp Business/Media/*/Sent/*"
+    ],
+    "note": "Copies WhatsApp keeps of what you sent. The chat keeps a blurred preview; the original stays where you sent it from, if it still exists."
+  }
+]

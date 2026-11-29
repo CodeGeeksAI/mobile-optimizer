@@ -1,0 +1,19 @@
+Latency: 0ms [512B Data Write]
+Recent Disk Write Speed (kB/s) = 18378
+Data-Free: 129391136K / 235730924K total = 54% free
+Cache-Free: 129391136K / 235730924K total = 54% free
+System-Free: 9632K / 7727876K total = 0% free
+File-based Encryption: true
+App Size: 35994682368
+App Data Size: 28129606719
+App Cache Size: 1033076224
+Photos Size: 22959456256
+Videos Size: 51563585536
+Audio Size: 851189760
+Downloads Size: 0
+System Size: 33489440768
+Other Size: 1168039936
+Package Names: ["com.example.chat","com.example.news","de.axelspringer.yana.zeropage","com.sec.android.easyMover","com.samsung.android.honeyboard"]
+App Sizes: [208377344,32966144,44994048,15181312,22980096]
+App Data Sizes: [17715200,10665984,1288490188,708837376,61440]
+Cache Sizes: [45056,0,41984,0,4096]

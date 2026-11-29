@@ -1,0 +1,18 @@
+Tasks: 865 total,   2 running, 863 sleeping,   0 stopped,   0 zombie
+  Mem:    10575M total,    10291M used,      284M free,        2M buffers
+ Swap:     4095M total,     3385M used,      710M free,     3157M cached
+800%cpu  20%user 583%nice  98%sys  87%idle   2%iow   9%irq   2%sirq   0%host
+  PID USER        [%CPU] RES ARGS
+20268 artd          547 218M dex2oat32 --zip-fd=7 --zip-location=/data/app/base.apk
+ 9999 u0_a1        99.0 100M com.example.boot.sample
+
+Tasks: 866 total,   1 running, 865 sleeping,   0 stopped,   0 zombie
+  Mem:    10575M total,    10290M used,      285M free,        2M buffers
+ Swap:     4095M total,     3385M used,      710M free,     3157M cached
+800%cpu  30%user   0%nice  40%sys 720%idle   2%iow   6%irq   2%sirq   0%host
+  PID USER        [%CPU] RES ARGS
+14697 u0_a299      73.9 239M com.google.android.apps.photos
+20277 shell        39.1 5.6M top -b -n 2 -d 2 -m 15 -s 3 -o PID,USER,%CPU,RES,ARGS
+19385 u0_a159      10.8 163M com.example.sync:auth
+ 4683 u0_a279       8.6 116M com.google.android.providers.media.module
+15511 root          2.1    0 [kworker/4:0H-kblockd]

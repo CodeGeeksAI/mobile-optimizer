@@ -1,0 +1,17 @@
+Applications Memory Usage (in Kilobytes):
+Uptime: 86543210 Realtime: 172345678
+
+Total PSS by process:
+    615,845K: system (pid 1482)
+    474,826K: com.example.assistant (pid 4717)
+    394,004K: com.android.systemui (pid 2088)
+    318,388K: com.sec.android.app.launcher (pid 2613 / activities)
+    285,793K: com.samsung.android.honeyboard (pid 6167)
+    274,124K: com.example.social (pid 14745)
+
+Total PSS by OOM adjustment:
+  1,941,632K: Native
+      382,497K: vendor.samsung.hardware.camera.provider@4.0-service_64 (pid 1024)
+
+Total RAM: 10,829,468K (status normal)
+ Free RAM: 4,679,010K (1,588,826K cached pss + 2,520,436K cached kernel +   569,748K free)

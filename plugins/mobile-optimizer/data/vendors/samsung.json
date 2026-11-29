@@ -1,0 +1,84 @@
+{
+  "cleanup": [
+    {
+      "id": "samsung-gallery-bin",
+      "title": "Samsung Gallery recycle bin",
+      "patterns": ["/sdcard/Android/.Trash/*"],
+      "note": "Items already moved to the Samsung Gallery bin; the gallery deletes them by itself after 30 days."
+    }
+  ],
+  "removable_packages": [
+    {
+      "package": "de.axelspringer.yana.zeropage",
+      "name": "upday news",
+      "verified": true,
+      "note": "News feed beside the home screen. Removed on a Galaxy S21 Ultra with One UI 7 without side effects."
+    },
+    {
+      "package": "com.samsung.android.app.tips",
+      "name": "Samsung Tips",
+      "verified": false,
+      "note": "Tutorials about the phone."
+    },
+    {
+      "package": "com.samsung.android.arzone",
+      "name": "AR Zone",
+      "verified": false,
+      "note": "Augmented-reality camera extras."
+    },
+    {
+      "package": "com.samsung.android.game.gamehome",
+      "name": "Gaming Hub",
+      "verified": false,
+      "note": "Game launcher and game store."
+    },
+    {
+      "package": "com.samsung.android.kidsinstaller",
+      "name": "Samsung Kids installer",
+      "verified": false,
+      "note": "Shortcut that downloads Samsung Kids."
+    },
+    {
+      "package": "com.samsung.android.app.spage",
+      "name": "Samsung Free",
+      "verified": false,
+      "note": "Media feed beside the home screen."
+    },
+    {
+      "package": "com.facebook.katana",
+      "name": "Facebook",
+      "verified": false,
+      "note": "Preinstalled Facebook app."
+    },
+    {
+      "package": "com.facebook.appmanager",
+      "name": "Facebook App Manager",
+      "verified": false,
+      "note": "Background updater of the preinstalled Facebook apps."
+    },
+    {
+      "package": "com.facebook.services",
+      "name": "Facebook Services",
+      "verified": false,
+      "note": "Background service of the preinstalled Facebook apps."
+    },
+    {
+      "package": "com.facebook.system",
+      "name": "Facebook App Installer",
+      "verified": false,
+      "note": "Background installer of the preinstalled Facebook apps."
+    },
+    {
+      "package": "com.microsoft.skydrive",
+      "name": "Microsoft OneDrive",
+      "verified": false,
+      "note": "Keep it if Samsung Gallery syncs to OneDrive."
+    },
+    {
+      "package": "com.netflix.partner.activation",
+      "name": "Netflix activation",
+      "verified": false,
+      "note": "Partner stub; the Netflix app works without it."
+    }
+  ]
+}

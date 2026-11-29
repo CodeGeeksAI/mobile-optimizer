@@ -1,0 +1,9 @@
+# Tool configuration only. The plugin scripts use the Python standard library;
+# the test dependency is declared in plugins/mobile-optimizer/tests/run_tests.py.
+
+[tool.pytest.ini_options]
+pythonpath = ["plugins/mobile-optimizer/scripts", ".github/scripts"]
+testpaths = ["plugins/mobile-optimizer/tests"]
+
+[tool.pyright]
+extraPaths = ["plugins/mobile-optimizer/scripts", ".github/scripts"]

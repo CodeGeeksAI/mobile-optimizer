@@ -1,0 +1,72 @@
+"""Disk usage as Android accounts for it, and the app cache trim."""
+
+from __future__ import annotations
+
+import json
+import re
+from dataclasses import dataclass
+
+from mobopt.android.adb import AdbError
+
+KILOBYTE = 1024
+CATEGORY_LINE = re.compile(r"^([A-Za-z ]+) Size: (\d+)$", re.MULTILINE)
+PACKAGE_ARRAYS = {
+    "names": "Package Names",
+    "app": "App Sizes",
+    "data": "App Data Sizes",
+    "cache": "Cache Sizes",
+}
+# Asking for more free space than the phone has makes Android drop every app cache.
+TRIM_EVERYTHING = "999G"
+TRIM_TIMEOUT_SECONDS = 600
+
+
+@dataclass(frozen=True)
+class PackageSize:
+    app: int
+    data: int
+    cache: int
+
+    @property
+    def total(self) -> int:
+        return self.app + self.data + self.cache
+
+
+@dataclass(frozen=True)
+class DiskStats:
+    categories: dict[str, int]
+    packages: dict[str, PackageSize]
+
+
+def parse_diskstats(text: str) -> DiskStats:
+    """Parse `dumpsys diskstats`. Android refreshes these figures about once a day."""
+    arrays = {}
+    for key, label in PACKAGE_ARRAYS.items():
+        match = re.search(rf"^{label}: (\[.*\])$", text, re.MULTILINE)
+        arrays[key] = json.loads(match[1]) if match else []
+    sizes = zip(arrays["app"], arrays["data"], arrays["cache"])
+    packages = {
+        name: PackageSize(app, data, cache)
+        for name, (app, data, cache) in zip(arrays["names"], sizes)
+    }
+    categories = {name: int(size) for name, size in CATEGORY_LINE.findall(text)}
+    return DiskStats(categories, packages)
+
+
+def read_diskstats(device) -> DiskStats:
+    return parse_diskstats(device.shell("dumpsys diskstats"))
+
+
+def data_partition(device) -> tuple[int, int]:
+    """Total and free bytes of the user data partition, measured now."""
+    fields = device.shell("df -k /data").splitlines()[-1].split()
+    if len(fields) < 4 or not fields[1].isdigit() or not fields[3].isdigit():
+        raise AdbError(f"unexpected `df` output: {fields}")
+    return int(fields[1]) * KILOBYTE, int(fields[3]) * KILOBYTE
+
+
+def trim_app_caches(device) -> int:
+    """Drop the cache of every app; return the bytes freed."""
+    free_before = data_partition(device)[1]
+    device.shell(f"pm trim-caches {TRIM_EVERYTHING}", timeout=TRIM_TIMEOUT_SECONDS)
+    return max(0, data_partition(device)[1] - free_before)

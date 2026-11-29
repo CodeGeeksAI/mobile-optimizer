@@ -1,0 +1,42 @@
+{
+  "packages": [
+    "android",
+    "com.android.bluetooth",
+    "com.android.certinstaller",
+    "com.android.keychain",
+    "com.android.launcher3",
+    "com.android.nfc",
+    "com.android.packageinstaller",
+    "com.android.permissioncontroller",
+    "com.android.phone",
+    "com.android.server.telecom",
+    "com.android.settings",
+    "com.android.shell",
+    "com.android.systemui",
+    "com.android.vending",
+    "com.google.android.gms",
+    "com.google.android.gsf",
+    "com.google.android.packageinstaller",
+    "com.google.android.permissioncontroller",
+    "com.google.android.webview",
+    "com.samsung.android.dialer",
+    "com.samsung.android.honeyboard",
+    "com.samsung.android.incallui",
+    "com.samsung.android.lool",
+    "com.samsung.android.messaging",
+    "com.sec.android.app.camera",
+    "com.sec.android.app.launcher"
+  ],
+  "prefixes": [
+    "com.android.internal.",
+    "com.android.networkstack",
+    "com.android.providers.",
+    "com.android.systemui.",
+    "com.google.android.modulemetadata",
+    "com.google.android.networkstack",
+    "com.google.android.providers.",
+    "com.samsung.android.knox.",
+    "com.samsung.android.providers.",
+    "com.sec.android.provider."
+  ]
+}

@@ -1,0 +1,17 @@
+{
+  "name": "codegeeks-mobile-optimizer",
+  "owner": {
+    "name": "CodeGeeks",
+    "email": "info@codegeeks.ai"
+  },
+  "metadata": {
+    "description": "Analyze and optimize Android phones over adb: storage, cleanup, performance, apps, verified photo offload."
+  },
+  "plugins": [
+    {
+      "name": "mobile-optimizer",
+      "source": "./plugins/mobile-optimizer",
+      "description": "Analyze and optimize an Android phone from your computer over adb: storage report, safe cleanup, memory and CPU, unused apps, verified photo and video offload, health checks. Nothing is installed on the phone."
+    }
+  ]
+}
