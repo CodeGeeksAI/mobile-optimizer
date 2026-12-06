@@ -10,8 +10,19 @@ import argparse
 import sys
 
 from mobopt import runlog
-from mobopt.android import apps, cleanup, health, offload, performance, storage
-from mobopt.android.adb import select_device
+from mobopt.android import (
+    ad_check,
+    apps,
+    cleanup,
+    dns,
+    health,
+    offload,
+    performance,
+    security,
+    security_removal,
+    storage,
+)
+from mobopt.android.adb import require_usb, select_device
 from mobopt.android.doctor import doctor
 from mobopt.android.files import SHARED_STORAGE
 from mobopt.errors import OptimizerError
@@ -136,6 +147,45 @@ def build_parser() -> argparse.ArgumentParser:
     )
     run_parser.add_argument("--confirm", action="store_true", help=CONFIRM_HELP)
 
+    security_parser = commands.add_parser(
+        "security", help="assess installed Android apps"
+    )
+    security_steps = security_parser.add_subparsers(dest="step", required=True)
+    security_steps.add_parser(
+        "scan", help="inventory apps and scan accessible APKs locally"
+    )
+
+    observe_ad = security_steps.add_parser(
+        "observe-ad", help="attribute a visible disruptive ad"
+    )
+    observe_ad.add_argument(
+        "--after",
+        metavar="PREVIEW",
+        help="check again just after you dismiss the popup",
+    )
+    security_uninstall = security_steps.add_parser(
+        "uninstall", help="review and apply one app security recommendation"
+    )
+    security_uninstall.add_argument(
+        "--report", required=True, help="original security report"
+    )
+    security_uninstall.add_argument("package")
+    security_uninstall.add_argument("--confirm", action="store_true", help=CONFIRM_HELP)
+
+    dns_parser = commands.add_parser("dns", help="optional Android Private DNS filter")
+    dns_steps = dns_parser.add_subparsers(dest="step", required=True)
+    dns_plan = dns_steps.add_parser("plan", help="preview a DNS filtering change")
+    dns_provider = dns_plan.add_mutually_exclusive_group(required=True)
+    dns_provider.add_argument("--provider", choices=["adguard"])
+    dns_provider.add_argument("--hostname", help="custom Private DNS hostname")
+    for step, help_text in (
+        ("apply", "apply an approved DNS plan"),
+        ("restore", "restore the previous DNS settings"),
+    ):
+        dns_step = dns_steps.add_parser(step, help=help_text)
+        dns_step.add_argument("--plan", required=True)
+        dns_step.add_argument("--confirm", action="store_true", help=CONFIRM_HELP)
+
     commands.add_parser("health", help="check for signs of tampering or wear")
     commands.add_parser("journal", help="list the changes applied so far")
     return parser
@@ -186,10 +236,31 @@ def run_offload(device, arguments) -> Report:
     )
 
 
+def run_security(device, arguments) -> Report:
+    require_usb(device.serial)
+    if arguments.step == "observe-ad":
+        return ad_check.observe(device, before=arguments.after)
+    if arguments.step == "uninstall":
+        return security_removal.uninstall(
+            device, arguments.report, arguments.package, arguments.confirm
+        )
+    return security.scan(device)
+
+
+def run_dns(device, arguments) -> Report:
+    if arguments.step == "plan":
+        return dns.plan(device, arguments.provider, arguments.hostname)
+    if arguments.step == "apply":
+        return dns.apply(device, arguments.plan, arguments.confirm)
+    return dns.restore(device, arguments.plan, arguments.confirm)
+
+
 DEVICE_COMMANDS = {
     "storage": lambda device, arguments: storage.storage_report(
         device, arguments.root, arguments.top
     ),
+    "security": run_security,
+    "dns": run_dns,
     "cleanup": run_cleanup,
     "performance": run_performance,
     "apps": run_apps,

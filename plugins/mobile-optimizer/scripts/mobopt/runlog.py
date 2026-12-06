@@ -29,8 +29,12 @@ def home() -> Path:
 def run_directory(serial: str) -> Path:
     """Directory of this run for one device, created on first use."""
     device_name = UNSAFE_NAME_CHARACTERS.sub("_", serial)
-    directory = home() / device_name / time.strftime("%Y%m%d-%H%M%S")
-    directory.mkdir(parents=True, exist_ok=True)
+    root = home()
+    root.mkdir(mode=0o700, parents=True, exist_ok=True)
+    device_directory = root / device_name
+    device_directory.mkdir(mode=0o700, exist_ok=True)
+    directory = device_directory / time.strftime("%Y%m%d-%H%M%S")
+    directory.mkdir(mode=0o700, exist_ok=True)
     return directory
 
 
@@ -47,8 +51,12 @@ def record(serial: str, action: str, detail: str, undo: str | None) -> None:
         "detail": detail,
         "undo": undo,
     }
-    with open(run_directory(serial) / JOURNAL_NAME, "a", encoding="utf-8") as journal:
+    path = run_directory(serial) / JOURNAL_NAME
+    descriptor = os.open(path, os.O_APPEND | os.O_CREAT | os.O_WRONLY, 0o600)
+    with os.fdopen(descriptor, "a", encoding="utf-8") as journal:
         journal.write(json.dumps(entry, ensure_ascii=False) + "\n")
+        journal.flush()
+        os.fsync(journal.fileno())
 
 
 def read_journal() -> list[dict]:

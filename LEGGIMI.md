@@ -41,6 +41,7 @@ Oggi è supportato Android. Sul telefono non viene installato nulla.
 | `/mobile-apps` | App per dimensione e ultimo utilizzo, app preinstallate rimovibili, disinstallazione e azzeramento dei dati | solo le app che approvi |
 | `/mobile-offload` | Sposta foto e video in una cartella del computer o della NAS, in `anno/mese`, verificando ogni copia prima di cancellarla dal telefono | solo dopo una copia verificata |
 | `/mobile-health` | Segni di manomissione, aggiornamenti di sicurezza mancanti, impostazioni rischiose, usura della batteria | no |
+| `/mobile-security` | Scansione locale APK, verifica guidata dei popup, rimozione con evidenze e filtro DNS facoltativo | solo rimozioni e cambi DNS approvati separatamente |
 
 Il plugin è scritto in inglese, ma l'agente risponde nella lingua in cui scrivi: se scrivi in italiano, tabelle e spiegazioni arrivano in italiano.
 
@@ -51,7 +52,7 @@ Le app di pulizia e i "booster" girano *dentro* il telefono, come app qualsiasi,
 | | App di pulizia dello store | mobile-optimizer |
 | --- | --- | --- |
 | Installata sul telefono | Sì, e occupa a sua volta spazio, memoria e batteria | Sul telefono non si installa nulla |
-| Pubblicità, tracciamento, account | Frequenti nelle app gratuite; le versioni a pagamento tolgono la pubblicità | Nessuno. Nessuna chiamata di rete: il codice è lì da leggere |
+| Pubblicità, tracciamento, account | Frequenti nelle app gratuite; le versioni a pagamento tolgono la pubblicità | Nessuna pubblicità, tracciamento o account. Il filtro DNS facoltativo usa il resolver che scegli |
 | Permessi che concedi | Spesso "accesso a tutti i file", accesso ai dati di utilizzo, accessibilità, notifiche | Uno solo: il Debug USB verso il tuo computer, che puoi spegnere a lavoro finito |
 | Cache delle altre app | Da Android 6 un'app non può svuotare la cache di un'altra app; può solo mandarti nelle Impostazioni | Svuota la cache di tutte le app con il comando di Android `pm trim-caches` |
 | File sotto `Android/data` | Irraggiungibili per le app da Android 11 | Elencati e misurati |
@@ -70,7 +71,7 @@ C'è un'altra differenza: questo plugin non ha nulla da venderti dopo la scansio
 - **Servono un computer e un cavo**, e un agente (Claude Code o Codex) che lo guidi. Gli script sono gratuiti; l'agente che usi può non esserlo.
 - **Niente root.** Le partizioni di sistema e i dati privati delle altre app (`/data/data`) restano fuori portata. Lo stesso vale per la Cartella sicura e per i profili di lavoro.
 - **I file cancellati non tornano.** Dietro `cleanup` e `apps clear-data` non c'è un cestino.
-- **Non è un antivirus.** `/mobile-health` riporta degli indicatori; una tabella pulita non dimostra che il telefono sia pulito.
+- **Copertura antivirus.** `/mobile-health` riporta indicatori sul dispositivo. `/mobile-security scan` controlla gli APK installati accessibili con ClamAV e le firme configurate sul computer.
 - **Nessun miracolo di velocità.** Un telefono lento perché ha la memoria quasi piena, o perché un'app si comporta male, si può aiutare. Un telefono lento perché l'hardware è vecchio no. Il plugin riporta i numeri misurati e non promette percentuali.
 - **Solo Android, per ora.** iOS espone molto meno a un computer; il supporto non è ancora scritto.
 - **I suggerimenti specifici per marca esistono solo per Samsung.** Le altre marche hanno le funzioni generiche di Android, che sono la maggior parte.
@@ -413,6 +414,72 @@ Uno sguardo rapido, di sola lettura, allo stato del telefono.
 
 Per ogni riga in stato `warning` o `info` l'agente spiega cosa significa e dove intervenire nelle impostazioni. È un insieme di indicatori rapidi: non è una scansione antimalware né un'analisi forense.
 
+### `/mobile-security`
+
+Per la scansione, scrivi `$mobile-security scan` in Codex oppure `/mobile-optimizer:mobile-security scan` in Claude Code. La scansione inventaria le app del profilo personale principale (utente Android 0). Il report elenca pacchetto, versione, installer e nome visualizzato quando disponibile. Il computer usa ClamAV per controllare gli APK installati accessibili, inclusi gli split. Conserva le copie temporanee in una cartella locale privata per la durata della scansione. Sono esclusi Download, dati privati delle app, profili di lavoro e Cartella sicura.
+
+#### Configurare ClamAV sul computer
+
+| Sistema | Installazione e preparazione delle firme |
+| --- | --- |
+| macOS con Homebrew | Esegui `brew install clamav`. Nella cartella `$(brew --prefix)/etc/clamav`, se manca `freshclam.conf`, copia `freshclam.conf.sample` in `freshclam.conf` e rimuovi dalla copia la riga `Example`. Esegui `freshclam` con il tuo utente Homebrew. I database si trovano in `$(brew --prefix)/var/lib/clamav`. |
+| Debian o Ubuntu | Esegui `sudo apt install clamav clamav-freshclam`. Il pacchetto configura `/etc/clamav/freshclam.conf` e `/var/lib/clamav`. Normalmente il servizio `clamav-freshclam` scarica le firme. Per aggiornarle subito su systemd, riavvia il servizio e controlla `journalctl -u clamav-freshclam`. Se il servizio è fermo, esegui `sudo freshclam`. |
+| Windows | Installa la versione ufficiale per Windows oppure estrai lo ZIP in una cartella scrivibile. Aggiungi al PATH la cartella che contiene `clamscan.exe` e `freshclam.exe`, poi riapri terminale e agente. Nella cartella di installazione, se manca `freshclam.conf`, copialo da `conf_examples\freshclam.conf.sample` e rimuovi la riga `Example`. Esegui `freshclam.exe` con i permessi di scrittura sulla cartella del database (normalmente `database` nella cartella di installazione). |
+
+Su altre distribuzioni Linux installa i pacchetti che forniscono `clamscan` e `freshclam` seguendo la guida della distribuzione. Per aggiornare le firme su richiesta, ripeti il passaggio di aggiornamento del tuo sistema. Esegui `clamscan --version` per vedere versione del motore, revisione e data delle firme. Poi esegui `clamscan --no-summary README.md` dalla cartella del repository o indica un altro piccolo file di testo noto e innocuo. Il risultato atteso è `OK` con codice di uscita 0. [Installazione ClamAV](https://docs.clamav.net/manual/Installing.html) · [Configurazione di FreshClam](https://docs.clamav.net/manual/Usage/Configuration.html) · [Aggiornamento delle firme](https://docs.clamav.net/manual/Usage/SignatureManagement.html).
+
+La scansione usa le firme locali. Una rilevazione indica componente e firma. “No detection” riguarda solo i componenti esaminati. “Incomplete coverage” indica componenti saltati anche quando un altro split ha prodotto una rilevazione. Se il motore o le firme non sono utilizzabili, il report mostra comunque l'inventario e il motivo dell'assenza di copertura antivirus. La scansione non interroga servizi di reputazione online e non modifica il DNS.
+
+#### Verificare un popup e valutare una rimozione
+
+Apri una chat **locale** in Codex o Claude Code sul computer a cui hai
+collegato il telefono via USB. Tieni il telefono sbloccato. Quando compare il
+popup, lascialo aperto e invia il messaggio per il tuo agente.
+
+| Agente | Messaggio da inviare in chat |
+| --- | --- |
+| Codex | `$mobile-security Sul telefono è visibile un popup pubblicitario. Avvia la verifica guidata.` |
+| Claude Code | `/mobile-optimizer:mobile-security Sul telefono è visibile un popup pubblicitario. Avvia la verifica guidata.` |
+
+1. **Aspetta la prima osservazione.** Se l'agente trova una finestra candidata,
+   ti chiederà di chiudere solo il popup a mano sul telefono.
+2. **Completa il controllo nella stessa chat.** Subito dopo averlo chiuso,
+   rispondi «Ho chiuso solo il popup. Completa la verifica di prima.» L'agente
+   riusa l'anteprima salvata. Se la finestra candidata è scomparsa e
+   l'attribuzione è attendibile, ti mostra l'app e l'evidenza. Se l'origine
+   rimane incerta, l'esito resta **da verificare**. Riparti dal primo controllo
+   se l'anteprima è scaduta.
+3. **Chiedi l'anteprima di rimozione.** Se il report attribuisce il popup a
+   un'app, scrivi «Mostrami l'anteprima di rimozione per `com.example.app`.»
+   Usa il pacchetto indicato nel report. L'agente ti mostra versione,
+   evidenza, impatto sui dati e possibilità di ripristino.
+4. **Approva solo dopo aver letto l'anteprima.** Se decidi di procedere, scrivi
+   «Confermo la disinstallazione di `com.example.app` come da anteprima.»
+   La conferma vale per l'app e la versione mostrate. Se l'app si aggiorna o
+   viene sostituita, servono un nuovo report e una nuova approvazione.
+
+Per una notifica, tienila premuta su Android per vedere quale app l'ha inviata.
+Se proviene da un sito noto tramite il browser, rivedi i permessi di notifica
+di quel sito.
+
+#### Attivare o ripristinare il filtro DNS
+
+Scegli **AdGuard DNS pubblico** o indica un hostname DNS privato personalizzato
+solo se vuoi attivare il filtro. Il provider riceve i domini richiesti dal
+telefono. Le app e i browser che usano un resolver proprio e gli annunci
+serviti dallo stesso dominio del contenuto possono sfuggire al filtro.
+
+L'anteprima mostra la modalità e l'hostname precedenti e come ripristinarli
+da **Impostazioni → DNS privato**. Tieni il telefono collegato via USB dopo
+l'approvazione. Lo strumento verifica la risoluzione dal telefono e tenta di
+ripristinare i valori salvati se la verifica fallisce. La verifica invia normali
+richieste DNS, compreso un hostname casuale nel dominio di Google usato per la
+validazione DNS di Android. Se il cavo si scollega, usa le istruzioni salvate e
+cerca **DNS privato** nelle impostazioni Android. Ripristina la modalità e
+l'hostname esatti mostrati nell'anteprima. Il registro conserva il piano per
+annullare una modifica riuscita.
+[DNS privato Android](https://support.google.com/android/answer/9654714?hl=it) · [AdGuard DNS pubblico](https://adguard-dns.io/en/public-dns.html).
+
 ## Una sessione tipo
 
 Un esempio di come si svolge il lavoro quando il telefono è pieno:
@@ -441,7 +508,7 @@ Piani, report per file e registro vengono scritti sul computer, in:
 ~/.mobile-optimizer/<numero di serie>/<data-ora>/
 ```
 
-Sul telefono non viene scritto nulla, e nulla esce dal computer. Questi file elencano i nomi dei tuoi file e le app installate: tienili fuori da cartelle condivise e repository. Imposta `MOBILE_OPTIMIZER_HOME` per usare un'altra cartella.
+La scansione conserva localmente i risultati per pacchetto e componente. L'aggiornamento delle firme contatta il servizio database di ClamAV. Questi file elencano i nomi dei tuoi file e le app installate: tienili fuori da cartelle condivise e repository. Imposta `MOBILE_OPTIMIZER_HOME` per usare un'altra cartella.
 
 ## Usarlo senza un agente
 

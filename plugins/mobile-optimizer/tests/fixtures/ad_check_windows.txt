@@ -1,0 +1,26 @@
+WINDOW MANAGER WINDOWS (dumpsys window windows)
+  Window #0 Window{00abc u0 An example popup title}:
+    mDisplayId=0 mSession=Session{11abc 22020:u0a123} mClient=android.os.BinderProxy@22abc
+    mOwnerUid=10123 showForAllUsers=false package=example.overlay appop=SYSTEM_ALERT_WINDOW
+    mAttrs={(0,0)(wrapxwrap) ty=APPLICATION_OVERLAY fmt=TRANSLUCENT
+      fl=NOT_FOCUSABLE}
+    mViewVisibility=0x0 mHaveFrame=true mObscured=false
+    mHasSurface=true isReadyForDisplay()=true mWindowRemovalAllowed=false
+    WindowStateAnimator{ca123 An example popup title}:
+      Surface: shown=true mDrawState=HAS_DRAWN mLastHidden=false
+    isOnScreen=true
+    isVisible=true
+  Window #1 Window{00def u0 example.reader/.ReaderActivity}:
+    mDisplayId=0 mSession=Session{11def 22021:u0a124} mClient=android.os.BinderProxy@22def
+    mOwnerUid=10124 showForAllUsers=false package=example.reader appop=NONE
+    mAttrs={(0,0)(fillxfill) ty=BASE_APPLICATION fmt=OPAQUE}
+    mViewVisibility=0x0 mHaveFrame=true mObscured=false
+    mHasSurface=true isReadyForDisplay()=true mWindowRemovalAllowed=false
+    WindowStateAnimator{ca456 An example foreground title}:
+      Surface: shown=true mDrawState=HAS_DRAWN mLastHidden=false
+    isOnScreen=true
+    isVisible=true
+
+  mGlobalConfiguration={1.0 en_US}
+  mTopFocusedDisplayId=0
+  mCurrentFocus=Window{00def u0 example.reader/.ReaderActivity}

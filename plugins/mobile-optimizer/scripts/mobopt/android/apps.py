@@ -7,6 +7,7 @@ import shlex
 from datetime import datetime
 
 from mobopt import rules, runlog
+from mobopt.android import security
 from mobopt.android.disk import read_diskstats
 from mobopt.android.system import (
     PHONE_TIME_FORMAT,
@@ -198,17 +199,41 @@ def require_installed(device, package: str) -> bool:
 
 def run_package_command(device, command: str) -> None:
     output = device.shell(command, tolerate_failure=True).strip()
-    if SUCCESS not in output:
+    if SUCCESS not in output.splitlines():
         raise OptimizerError(f"`{command}` failed: {output}")
 
 
-def uninstall(device, package: str, confirm: bool) -> Report:
+def uninstall(
+    device, package: str, confirm: bool, *, expected_identity: dict | None = None
+) -> Report:
+    if expected_identity is not None:
+        if device.shell("am get-current-user").strip() != "0":
+            raise OptimizerError(
+                "switch to the primary personal profile (user 0) before removing the app"
+            )
     shipped = require_installed(device, package)
     reason = protected_reason(device, package)
     if reason:
         raise OptimizerError(f"refusing to remove {package}: {reason}")
     quoted = shlex.quote(package)
-    if shipped:
+    if expected_identity is not None:
+        current_identity = security.read_identity(device, package)
+        if current_identity != expected_identity:
+            raise OptimizerError(
+                f"the installed identity of {package} changed or could not be verified. "
+                "Create a fresh security report and review the recommendation again."
+            )
+        version_code = int(expected_identity["version_code"])
+        command = f"pm uninstall --user 0 --versionCode {version_code} {quoted}"
+        effect = "Uninstalling removes the app and its data from user 0."
+        undo = None
+        if shipped:
+            serial = shlex.quote(device.serial)
+            undo = (
+                f"adb -s {serial} shell cmd package install-existing --user 0 {quoted}"
+            )
+            effect += " The factory copy remains. The undo restores app access only."
+    elif shipped:
         command = f"pm uninstall --user 0 {quoted}"
         undo = f"adb shell cmd package install-existing {package}"
         effect = "Removed from your profile only; the factory copy stays on the phone."
@@ -224,8 +249,24 @@ def uninstall(device, package: str, confirm: bool) -> Report:
             "Nothing was changed. Run the same command with --confirm to apply."
         )
         return report
+    if expected_identity is not None:
+        try:
+            runlog.record(
+                device.serial, "uninstall started", f"{package} ({command})", None
+            )
+        except OSError as exc:
+            raise OptimizerError(
+                "cannot write the local uninstall journal; check its permissions"
+            ) from exc
     run_package_command(device, command)
-    runlog.record(device.serial, "uninstall", f"{package} removed ({command})", undo)
+    try:
+        runlog.record(
+            device.serial, "uninstall", f"{package} removed ({command})", undo
+        )
+    except OSError as exc:
+        raise OptimizerError(
+            f"Android removed {package}, but the local journal could not record completion; check its permissions"
+        ) from exc
     report.notes.append("Done.")
     return report
 

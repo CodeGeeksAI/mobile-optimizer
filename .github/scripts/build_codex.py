@@ -25,6 +25,7 @@ OPERATIONS = (
     "mobile-apps",
     "mobile-offload",
     "mobile-health",
+    "mobile-security",
 )
 CONVENTIONS = (PLUGIN,)
 OPERATION_KEYS = {"description", "argument-hint", "allowed-tools"}
