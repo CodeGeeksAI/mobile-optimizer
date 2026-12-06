@@ -379,7 +379,7 @@ A quick, read-only look at the state of the phone.
 
 ### `/mobile-security`
 
-Run `/mobile-security scan` (CLI: `security scan`) to inventory the primary personal profile (Android user 0). The report lists each package, version, installer and available display name. The computer uses ClamAV to check accessible installed APKs, including splits. It keeps temporary copies inside a private local folder for the duration of the scan. Downloads, private app data, work profiles and Secure Folder are outside its scope.
+To start the scan, enter `$mobile-security scan` in Codex or `/mobile-optimizer:mobile-security scan` in Claude Code. The scan inventories apps in the primary personal profile (Android user 0). The report lists each package, version, installer and available display name. The computer uses ClamAV to check accessible installed APKs, including splits. It keeps temporary copies inside a private local folder for the duration of the scan. Downloads, private app data, work profiles and Secure Folder are outside its scope.
 
 #### Set up local ClamAV
 
@@ -395,18 +395,34 @@ The scan uses existing local signatures. A detection names the component and the
 
 #### Investigate a popup and review removal
 
-When a disruptive popup is visible, leave it open and ask for a guided check
-(CLI: `security observe-ad`). Review the reported package, window type and time. Dismiss only the popup on the
-phone, then run `security observe-ad --after <preview>` using the returned
-preview path. Evidence requires the candidate overlay to disappear.
-If the origin is uncertain, the report marks it for review. For a notification,
-long-press it on Android to see which app posted it. A known website sending
-notifications through a browser can be handled in that site's permissions.
+Open a **local** Codex or Claude Code chat on the computer connected to the
+phone by USB. Keep the phone unlocked. When the popup appears, leave it
+visible and send the message for your agent.
 
-A removal preview shows the app and version, evidence, data impact and undo
-information. It is tied to the device and report. Review the specific app
-before approving the uninstall. An updated or replaced app requires a fresh
-report and approval.
+| Agent | Message to send in chat |
+| --- | --- |
+| Codex | `$mobile-security An ad popup is visible on the phone. Start the guided check.` |
+| Claude Code | `/mobile-optimizer:mobile-security An ad popup is visible on the phone. Start the guided check.` |
+
+1. **Wait for the first observation.** If the agent finds a candidate window,
+   it will ask you to dismiss only the popup by hand on the phone.
+2. **Finish the check in the same chat.** As soon as you dismiss the popup,
+   reply “I dismissed only the popup. Finish the check you started.” The agent
+   reuses the saved preview. If the candidate disappeared and attribution is
+   reliable, it shows the app and evidence. An uncertain origin stays marked
+   for review. Restart the first observation if the preview expired.
+3. **Ask for the removal preview.** If the report attributes the popup to an
+   app, say “Show me the removal preview for `com.example.app`.” Use the
+   package listed in the report. The agent shows the version, evidence, data
+   impact and undo information.
+4. **Approve after reviewing the preview.** If you decide to proceed, say
+   “I approve uninstalling `com.example.app` as shown in the preview.” Approval
+   applies to that app and version. An updated or replaced app requires a
+   fresh report and approval.
+
+For a notification, long-press it on Android to see which app posted it. A
+known website sending notifications through a browser can be handled in that
+site's permissions.
 
 #### Enable or restore DNS ad filtering
 

@@ -416,7 +416,7 @@ Per ogni riga in stato `warning` o `info` l'agente spiega cosa significa e dove 
 
 ### `/mobile-security`
 
-Esegui `/mobile-security scan` (CLI: `security scan`) per inventariare le app del profilo personale principale (utente Android 0). Il report elenca pacchetto, versione, installer e nome visualizzato quando disponibile. Il computer usa ClamAV per controllare gli APK installati accessibili, inclusi gli split. Conserva le copie temporanee in una cartella locale privata per la durata della scansione. Sono esclusi Download, dati privati delle app, profili di lavoro e Cartella sicura.
+Per la scansione, scrivi `$mobile-security scan` in Codex oppure `/mobile-optimizer:mobile-security scan` in Claude Code. La scansione inventaria le app del profilo personale principale (utente Android 0). Il report elenca pacchetto, versione, installer e nome visualizzato quando disponibile. Il computer usa ClamAV per controllare gli APK installati accessibili, inclusi gli split. Conserva le copie temporanee in una cartella locale privata per la durata della scansione. Sono esclusi Download, dati privati delle app, profili di lavoro e Cartella sicura.
 
 #### Configurare ClamAV sul computer
 
@@ -432,19 +432,35 @@ La scansione usa le firme locali. Una rilevazione indica componente e firma. “
 
 #### Verificare un popup e valutare una rimozione
 
-Quando compare un popup invasivo, lascialo aperto e chiedi la verifica guidata
-(CLI: `security observe-ad`). Controlla il pacchetto, il tipo di finestra e
-l'orario riportati. Chiudi solo il popup sul telefono e ripeti il controllo
-con `security observe-ad --after <anteprima>`, usando il percorso restituito.
-La verifica cerca conferma che la finestra sia scomparsa. Un'origine incerta
-resta da verificare. Per una notifica,
-tienila premuta su Android per vedere quale app l'ha inviata. Se proviene da un
-sito noto tramite il browser, rivedi i permessi di notifica di quel sito.
+Apri una chat **locale** in Codex o Claude Code sul computer a cui hai
+collegato il telefono via USB. Tieni il telefono sbloccato. Quando compare il
+popup, lascialo aperto e invia il messaggio per il tuo agente.
 
-L'anteprima della rimozione indica app e versione, evidenza, impatto sui dati e
-possibilità di ripristino. È legata al dispositivo e al report. Approva solo la
-specifica app da rimuovere. Dopo un aggiornamento o una sostituzione dell'app
-servono un nuovo report e una nuova approvazione.
+| Agente | Messaggio da inviare in chat |
+| --- | --- |
+| Codex | `$mobile-security Sul telefono è visibile un popup pubblicitario. Avvia la verifica guidata.` |
+| Claude Code | `/mobile-optimizer:mobile-security Sul telefono è visibile un popup pubblicitario. Avvia la verifica guidata.` |
+
+1. **Aspetta la prima osservazione.** Se l'agente trova una finestra candidata,
+   ti chiederà di chiudere solo il popup a mano sul telefono.
+2. **Completa il controllo nella stessa chat.** Subito dopo averlo chiuso,
+   rispondi «Ho chiuso solo il popup. Completa la verifica di prima.» L'agente
+   riusa l'anteprima salvata. Se la finestra candidata è scomparsa e
+   l'attribuzione è attendibile, ti mostra l'app e l'evidenza. Se l'origine
+   rimane incerta, l'esito resta **da verificare**. Riparti dal primo controllo
+   se l'anteprima è scaduta.
+3. **Chiedi l'anteprima di rimozione.** Se il report attribuisce il popup a
+   un'app, scrivi «Mostrami l'anteprima di rimozione per `com.example.app`.»
+   Usa il pacchetto indicato nel report. L'agente ti mostra versione,
+   evidenza, impatto sui dati e possibilità di ripristino.
+4. **Approva solo dopo aver letto l'anteprima.** Se decidi di procedere, scrivi
+   «Confermo la disinstallazione di `com.example.app` come da anteprima.»
+   La conferma vale per l'app e la versione mostrate. Se l'app si aggiorna o
+   viene sostituita, servono un nuovo report e una nuova approvazione.
+
+Per una notifica, tienila premuta su Android per vedere quale app l'ha inviata.
+Se proviene da un sito noto tramite il browser, rivedi i permessi di notifica
+di quel sito.
 
 #### Attivare o ripristinare il filtro DNS
 
