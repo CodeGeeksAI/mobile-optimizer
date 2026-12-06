@@ -1,0 +1,14 @@
+Packages:
+  Package [net.example.clock] (abcdef):
+    appId=10234
+    nonLocalizedLabel=Clock
+    versionCode=41 minSdk=28 targetSdk=33
+    versionName=4.1
+    lastUpdateTime=2025-01-03 04:05:06
+    User 0: ceDataInode=200 installed=true hidden=false
+      firstInstallTime=2024-01-02 03:04:05
+    User 10: ceDataInode=300 installed=true hidden=false
+      firstInstallTime=2026-02-02 03:04:05
+Hidden system packages:
+  Package [net.example.clock] (012345):
+    versionCode=1 minSdk=20 targetSdk=25

@@ -85,6 +85,19 @@ def select_device(serial: str | None) -> Device:
     return Device(chosen.serial)
 
 
+def require_usb(serial: str) -> None:
+    """Verify ADB can address the selected device through USB."""
+    hint = "connect only the selected phone by USB and authorize this computer"
+    if serial in ("", ".", ".."):
+        raise AdbError("the selected phone returned an invalid serial")
+    try:
+        usb_serial = run_adb(["-d", "get-serialno"], timeout=10).strip()
+    except AdbError as exc:
+        raise AdbError(hint) from exc
+    if usb_serial != serial or usb_serial == "unknown":
+        raise AdbError(hint)
+
+
 class Device:
     """One Android device addressed by serial number."""
 

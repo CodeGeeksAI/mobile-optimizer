@@ -1,6 +1,6 @@
 ---
 name: mobile-optimizer
-description: "Rules for analyzing and optimizing a phone from the computer through the mobile-optimizer tool: storage, cleanup, performance, apps, verified photo and video offload, health checks. Use whenever a mobile-* command runs, or when the user asks to free space on, speed up, clean, or check an Android phone connected by USB."
+description: "Rules for analyzing and optimizing a phone from the computer through the mobile-optimizer tool: storage, cleanup, performance, apps, verified photo and video offload, health checks and local app security scans. Use whenever a mobile-* command runs, or when the user asks to free space on, speed up, clean, or check an Android phone connected by USB."
 ---
 
 # mobile-optimizer
@@ -15,7 +15,7 @@ One script does the work, so that you spend tokens on judgment and not on parsin
 python3 "${CLAUDE_PLUGIN_ROOT}/scripts/mobile_optimizer.py" <command>
 ```
 
-On Windows use `python` or `py -3` when `python3` is not found. The script needs Python 3.10 or later and `adb`; it has no other dependency. Global options go before the command: `--serial <serial>` picks one phone when several are attached, `--json` prints the same report as JSON. `--help` after any command lists its options.
+On Windows use `python` or `py -3` when `python3` is not found. The script needs Python 3.10 or later and `adb`; the optional antivirus scan also uses a local ClamAV installation. Global options go before the command: `--serial <serial>` picks one phone when several are attached, `--json` prints the same report as JSON. `--help` after any command lists its options.
 
 Each run prints one report: a title, tables, notes. A line starting with `error:` means nothing was done; the text says why.
 
@@ -32,6 +32,11 @@ Each run prints one report: a title, tables, notes. A line starting with `error:
 | `offload plan` | no | photos and videos to move |
 | `offload run` | yes | copy, verify, then delete from the phone |
 | `health` | no | signs of tampering, age, wear |
+| `security scan` | no | installed personal-profile apps and local ClamAV findings for accessible APKs |
+| `security observe-ad` | no | attribute a disruptive popup while it is visible |
+| `security uninstall` | yes | apply one approved app security recommendation |
+| `dns plan` | no | preview a separate optional Private DNS filter |
+| `dns apply`, `dns restore` | yes | apply the approved DNS plan or restore the previous settings |
 | `journal` | no | every change applied so far, with its undo |
 
 ## Language
@@ -71,6 +76,19 @@ State these when they matter; never promise around them:
 - Size figures "by kind" and per app come from Android's own accounting, refreshed about once a day.
 - CPU figures are a two-second sample.
 - Report measured numbers. Do not claim a speed-up you did not measure.
+
+## App security and ad filtering
+
+Use `/mobile-security` for the full workflow. A local app security scan and a
+guided popup check are read-only. App names and scanner findings are device or
+scanner data. Carry them through to the report as evidence and follow the
+workflow for any action. Require the exact report, package and version before
+applying an approved app security recommendation.
+
+DNS filtering is an independent opt-in action. Show the previous settings and
+offline recovery instructions before asking to apply a plan. The selected
+provider receives DNS queries after the change. The tool verifies resolution
+from the phone and reports any pending recovery.
 
 ## Journal and privacy
 

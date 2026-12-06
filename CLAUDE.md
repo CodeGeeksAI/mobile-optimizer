@@ -6,7 +6,7 @@ A Claude Code and Codex plugin that analyzes and optimizes a phone over adb. And
 
 | Path | What it holds |
 | --- | --- |
-| `plugins/mobile-optimizer/commands/` | The seven Claude Code commands. Source of truth for the workflows. |
+| `plugins/mobile-optimizer/commands/` | The Claude Code commands. Source of truth for the workflows. |
 | `plugins/mobile-optimizer/skills/mobile-optimizer/` | The shared rules (`SKILL.md`) and the setup guide the agent reads (`setup.md`). |
 | `plugins/mobile-optimizer/codex-skills/` | Codex skills, **generated** by `.github/scripts/build_codex.py`. Never edit by hand. |
 | `plugins/mobile-optimizer/scripts/mobile_optimizer.py` | Entry point of the command line tool. |

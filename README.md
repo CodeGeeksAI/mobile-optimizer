@@ -40,6 +40,7 @@ Android is supported today. Nothing is installed on the phone.
 | `/mobile-apps` | Apps by size and last use, preinstalled apps that can be removed, uninstall and data reset | only the apps you approve |
 | `/mobile-offload` | Moves photos and videos to a folder on the computer or NAS, in `year/month`, verifying every copy before deleting it from the phone | only after a verified copy exists |
 | `/mobile-health` | Signs of tampering, missing security updates, risky settings, battery wear | no |
+| `/mobile-security` | Local APK scan, guided popup check, evidence-based removal and optional DNS ad filtering | only separately approved removals and DNS changes |
 
 The plugin is written in English, and the agent answers in the language you write in.
 
@@ -50,7 +51,7 @@ Cleaner and booster apps run *inside* the phone, as ordinary apps, so Android li
 | | Cleaner app from the store | mobile-optimizer |
 | --- | --- | --- |
 | Installed on the phone | Yes, and it uses storage, memory and battery itself | Nothing is installed on the phone |
-| Ads, tracking, account | Common in free apps; paid tiers remove ads | None. No network calls at all: read the code |
+| Ads, tracking, account | Common in free apps; paid tiers remove ads | No ads, tracking or account. The optional DNS filter uses the resolver you choose |
 | Permissions you grant | Often "all files access", usage access, accessibility, notifications | One: USB debugging for your own computer, which you can turn off afterwards |
 | Other apps' caches | Since Android 6 an app cannot clear another app's cache; it can only send you to Settings | Clears all app caches with Android's own `pm trim-caches` |
 | Files under `Android/data` | Out of reach for apps since Android 11 | Listed and measured |
@@ -69,7 +70,7 @@ One more difference: this plugin has nothing to sell you after the scan, so it h
 - **It needs a computer and a cable**, and an agent (Claude Code or Codex) to drive it. The scripts are free; the agent you use may not be.
 - **No root.** System partitions and the private data of other apps (`/data/data`) are out of reach. So are the Secure Folder and work profiles.
 - **Deleted files do not come back.** There is no recycle bin behind `cleanup` or `apps clear-data`.
-- **It is not an antivirus.** `/mobile-health` reports indicators; a clean table does not prove a clean phone.
+- **Antivirus coverage.** `/mobile-health` reports device indicators. `/mobile-security scan` checks accessible installed APKs with separately installed ClamAV signatures.
 - **No miracle speed-ups.** A phone that is slow because its storage is nearly full, or because one app misbehaves, can be helped. A phone that is slow because its hardware is old cannot. The plugin reports measured numbers and promises no percentage.
 - **Android only, for now.** iOS exposes far less to a computer; support is not written yet.
 - **Brand-specific suggestions exist for Samsung only.** Every other brand gets the generic Android features, which are most of them.
@@ -376,6 +377,54 @@ A quick, read-only look at the state of the phone.
 | Free storage | 54% | ok |
 | Days since restart | 20 | info |
 
+### `/mobile-security`
+
+Run `/mobile-security scan` (CLI: `security scan`) to inventory the primary personal profile (Android user 0). The report lists each package, version, installer and available display name. The computer uses ClamAV to check accessible installed APKs, including splits. It keeps temporary copies inside a private local folder for the duration of the scan. Downloads, private app data, work profiles and Secure Folder are outside its scope.
+
+#### Set up local ClamAV
+
+| Desktop | Installation and signature setup |
+| --- | --- |
+| macOS with Homebrew | Run `brew install clamav`. In `$(brew --prefix)/etc/clamav`, if `freshclam.conf` is missing, copy `freshclam.conf.sample` to `freshclam.conf` and remove the line `Example` from the copy. Run `freshclam` as your Homebrew user. Homebrew stores databases under `$(brew --prefix)/var/lib/clamav`. |
+| Debian or Ubuntu | Run `sudo apt install clamav clamav-freshclam`. The package configures `/etc/clamav/freshclam.conf` and `/var/lib/clamav`. The `clamav-freshclam` service normally fetches signatures. For an immediate update on systemd, restart that service and inspect `journalctl -u clamav-freshclam`. If it is stopped, run `sudo freshclam`. |
+| Windows | Install the official Windows build or extract its ZIP to a writable folder. Add the directory containing `clamscan.exe` and `freshclam.exe` to PATH, then reopen the terminal and agent. In the installation folder, copy `conf_examples\freshclam.conf.sample` to `freshclam.conf` if missing and remove its `Example` line. Run `freshclam.exe` with write access to the database directory (by default `database` in the installation folder). |
+
+On other Linux distributions, install the packages providing `clamscan` and `freshclam` using the distribution's instructions. To refresh existing signatures on request, repeat the updater step for your system. Run `clamscan --version` to see the engine, signature revision and date. Then run `clamscan --no-summary README.md` from this repository or supply another small, known harmless text file. Look for an `OK` result and exit code 0. [ClamAV installation](https://docs.clamav.net/manual/Installing.html) · [FreshClam configuration](https://docs.clamav.net/manual/Usage/Configuration.html) · [Signature updates](https://docs.clamav.net/manual/Usage/SignatureManagement.html).
+
+The scan uses existing local signatures. A detection names the component and the signature. “No detection” covers only examined components. “Incomplete coverage” identifies skipped components, even when another split had a detection. If the scanner or its signatures cannot be used, you still get the inventory and the reason antivirus coverage is unavailable. The scan invokes no online reputation service and makes no DNS changes.
+
+#### Investigate a popup and review removal
+
+When a disruptive popup is visible, leave it open and ask for a guided check
+(CLI: `security observe-ad`). Review the reported package, window type and time. Dismiss only the popup on the
+phone, then run `security observe-ad --after <preview>` using the returned
+preview path. Evidence requires the candidate overlay to disappear.
+If the origin is uncertain, the report marks it for review. For a notification,
+long-press it on Android to see which app posted it. A known website sending
+notifications through a browser can be handled in that site's permissions.
+
+A removal preview shows the app and version, evidence, data impact and undo
+information. It is tied to the device and report. Review the specific app
+before approving the uninstall. An updated or replaced app requires a fresh
+report and approval.
+
+#### Enable or restore DNS ad filtering
+
+Choose **AdGuard Public DNS** or supply a custom Private DNS hostname only if
+you want a DNS filter. The provider receives the domains requested by the
+phone. App and browser traffic that bypasses Android's resolver and ads served
+from the same domain as the content can escape the filter.
+
+The preview shows the former DNS mode and hostname and how to restore them
+from **Settings → Private DNS**. Keep the phone on USB after approving the
+change. The tool verifies resolution from the phone and attempts to restore
+the saved setting if the check fails. The check sends ordinary DNS requests,
+including a randomized hostname under Google's Android DNS validation domain.
+If USB is disconnected, use the saved instructions and the Android Settings
+search for **Private DNS**. Restore the exact previous mode and hostname shown
+in the preview. The journal includes the plan for restoring a successful change.
+[Android Private DNS](https://support.google.com/android/answer/9654714) · [AdGuard Public DNS](https://adguard-dns.io/en/public-dns.html).
+
 ## How changes are kept safe
 
 - **Dry run by default.** Every operation that changes the phone only describes what it would do, unless it is run with `--confirm`. The agent adds that flag after you approve, never before.
@@ -393,7 +442,7 @@ Plans, per-file reports and the journal are written on the computer, under:
 ~/.mobile-optimizer/<device serial>/<date-time>/
 ```
 
-Nothing is written to the phone, and nothing leaves the computer. These files list your file names and installed apps: keep them out of shared folders and repositories. Set `MOBILE_OPTIMIZER_HOME` to use another folder.
+The scan stores package and component results locally. Updating signatures contacts ClamAV's database service. These files list your file names and installed apps: keep them out of shared folders and repositories. Set `MOBILE_OPTIMIZER_HOME` to use another folder.
 
 ## Use it without an agent
 
