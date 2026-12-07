@@ -21,6 +21,7 @@ Oggi è supportato Android. Sul telefono non viene installato nulla.
 - [Passo 4: collegare il telefono e autorizzare il computer](#passo-4-collegare-il-telefono-e-autorizzare-il-computer)
 - [Passo 5: installare il plugin](#passo-5-installare-il-plugin)
 - [Guida ai comandi](#guida-ai-comandi)
+  - [Comandi di sicurezza](#mobile-security)
 - [Una sessione tipo](#una-sessione-tipo)
 - [Come vengono protette le modifiche](#come-vengono-protette-le-modifiche)
 - [Dove finiscono i report](#dove-finiscono-i-report)
@@ -416,9 +417,28 @@ Per ogni riga in stato `warning` o `info` l'agente spiega cosa significa e dove 
 
 ### `/mobile-security`
 
+| Comando da terminale | Cosa fa | Modifica il telefono |
+| --- | --- | --- |
+| [`security scan`](#scansionare-le-app-installate) | Inventaria le app e controlla gli APK installati accessibili con le firme locali di ClamAV | No |
+| [`security observe-ad [--after ANTEPRIMA]`](#verificare-un-popup-e-valutare-una-rimozione) | Confronta la finestra dell'app visibile prima e dopo la chiusura del popup | No |
+| [`security uninstall --report REPORT PACCHETTO`](#valutare-e-disinstallare-unapp) | Mostra l'anteprima di rimozione di un'app individuata da una scansione o dalla verifica di un popup | Con `--confirm` |
+| [`dns plan`](#attivare-o-ripristinare-il-filtro-dns) | Salva le impostazioni del DNS privato e mostra l'anteprima per il provider scelto | No |
+| [`dns apply --plan PIANO`](#attivare-o-ripristinare-il-filtro-dns) | Mostra l'anteprima o applica il cambio DNS e verifica la risoluzione dopo il cambio | Con `--confirm` |
+| [`dns restore --plan PIANO`](#attivare-o-ripristinare-il-filtro-dns) | Mostra l'anteprima o ripristina le impostazioni DNS precedenti usando lo stesso piano | Con `--confirm` |
+
+Per eseguire gli esempi da terminale, parti dalla radice del repository e lancia `cd plugins/mobile-optimizer/scripts`. Tieni il telefono collegato via USB. Se hai più dispositivi collegati, passa `--serial SERIALE` prima di `security` o `dns`. In chat, usa `$mobile-security` in Codex oppure `/mobile-optimizer:mobile-security` in Claude Code e descrivi l'azione che vuoi eseguire.
+
+#### Scansionare le app installate
+
+```bash
+python3 mobile_optimizer.py security scan
+```
+
 Per la scansione, scrivi `$mobile-security scan` in Codex oppure `/mobile-optimizer:mobile-security scan` in Claude Code. La scansione inventaria le app del profilo personale principale (utente Android 0). Il report elenca pacchetto, versione, installer e nome visualizzato quando disponibile. Il computer usa ClamAV per controllare gli APK installati accessibili, inclusi gli split. Conserva le copie temporanee in una cartella locale privata per la durata della scansione. Sono esclusi Download, dati privati delle app, profili di lavoro e Cartella sicura.
 
-#### Configurare ClamAV sul computer
+Il comando mostra la copertura della scansione e salva il report completo sul computer. Usa il percorso indicato nel risultato se vuoi valutare la rimozione di un'app rilevata.
+
+##### Configurare ClamAV sul computer
 
 | Sistema | Installazione e preparazione delle firme |
 | --- | --- |
@@ -431,6 +451,20 @@ Su altre distribuzioni Linux installa i pacchetti che forniscono `clamscan` e `f
 La scansione usa le firme locali. Una rilevazione indica componente e firma. “No detection” riguarda solo i componenti esaminati. “Incomplete coverage” indica componenti saltati anche quando un altro split ha prodotto una rilevazione. Se il motore o le firme non sono utilizzabili, il report mostra comunque l'inventario e il motivo dell'assenza di copertura antivirus. La scansione non interroga servizi di reputazione online e non modifica il DNS.
 
 #### Verificare un popup e valutare una rimozione
+
+Dal terminale, avvia la prima osservazione mentre il popup è ancora visibile.
+
+```bash
+python3 mobile_optimizer.py security observe-ad
+```
+
+Se trova una finestra candidata, lo strumento indica il pacchetto, il tipo di finestra, l'ora di osservazione e il percorso di un'anteprima locale. Chiudi a mano solo il popup, poi avvia subito la seconda osservazione. Sostituisci `ANTEPRIMA` con il percorso indicato. L'anteprima scade dopo due minuti.
+
+```bash
+python3 mobile_optimizer.py security observe-ad --after "ANTEPRIMA"
+```
+
+Lo strumento verifica che la finestra sia scomparsa e che l'app installata corrisponda ancora a quella osservata. Se riesce ad attribuire il popup all'app, salva il report finale. Un'attribuzione incerta resta **da verificare**.
 
 Apri una chat **locale** in Codex o Claude Code sul computer a cui hai
 collegato il telefono via USB. Tieni il telefono sbloccato. Quando compare il
@@ -462,7 +496,36 @@ Per una notifica, tienila premuta su Android per vedere quale app l'ha inviata.
 Se proviene da un sito noto tramite il browser, rivedi i permessi di notifica
 di quel sito.
 
+#### Valutare e disinstallare un'app
+
+Passa a `--report` il percorso indicato da `security scan` o dalla seconda osservazione di `security observe-ad` se ha attribuito il popup a un'app. Sostituisci `com.example.app` con il nome esatto del pacchetto nel report.
+
+```bash
+python3 mobile_optimizer.py security uninstall --report "REPORT" com.example.app
+```
+
+Il report della scansione deve contenere una rilevazione antivirus per quel pacchetto. Il report del popup deve attribuirlo a un'app sulla base di entrambe le osservazioni. Il comando verifica che l'app installata corrisponda ancora a quella del report e mostra le evidenze, la versione, l'impatto sui dati e le opzioni di ripristino disponibili. Se decidi di procedere dopo aver letto l'anteprima, ripeti lo stesso comando con `--confirm`. Se l'app è cambiata, genera un nuovo report e una nuova anteprima.
+
 #### Attivare o ripristinare il filtro DNS
+
+Esegui uno di questi comandi per creare un piano per AdGuard DNS pubblico o per un provider personalizzato. Sostituisci `dns.example.org` con il solo hostname del provider scelto.
+
+```bash
+python3 mobile_optimizer.py dns plan --provider adguard
+python3 mobile_optimizer.py dns plan --hostname dns.example.org
+```
+
+Sostituisci `PIANO` con il percorso indicato da `dns plan`. `dns apply` verifica che le impostazioni attuali corrispondano al piano. Leggi l'anteprima e ripeti il comando con `--confirm` per applicare la modifica.
+
+```bash
+python3 mobile_optimizer.py dns apply --plan "PIANO"
+```
+
+Per ripristinare le impostazioni salvate dopo una modifica riuscita o interrotta, usa `dns restore` con il piano originale. Dopo aver letto l'anteprima, ripeti il comando con `--confirm` per ripristinare la modalità e l'hostname precedenti.
+
+```bash
+python3 mobile_optimizer.py dns restore --plan "PIANO"
+```
 
 Scegli **AdGuard DNS pubblico** o indica un hostname DNS privato personalizzato
 solo se vuoi attivare il filtro. Il provider riceve i domini richiesti dal

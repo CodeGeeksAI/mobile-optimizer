@@ -21,6 +21,7 @@ Android is supported today. Nothing is installed on the phone.
 - [Step 4: connect and authorize the computer](#step-4-connect-and-authorize-the-computer)
 - [Step 5: install the plugin](#step-5-install-the-plugin)
 - [Commands](#commands)
+  - [Security commands](#mobile-security)
 - [How changes are kept safe](#how-changes-are-kept-safe)
 - [Where reports are stored](#where-reports-are-stored)
 - [Use it without an agent](#use-it-without-an-agent)
@@ -379,9 +380,28 @@ A quick, read-only look at the state of the phone.
 
 ### `/mobile-security`
 
+| CLI command | What it does | Changes the phone |
+| --- | --- | --- |
+| [`security scan`](#scan-installed-apps) | Inventories apps and scans accessible installed APKs with local ClamAV signatures | No |
+| [`security observe-ad [--after PREVIEW]`](#investigate-a-popup-and-review-removal) | Compares the visible app overlay before and after you dismiss a popup | No |
+| [`security uninstall --report REPORT PACKAGE`](#review-and-uninstall-an-app) | Previews the removal of one app backed by a scan or popup report | With `--confirm` |
+| [`dns plan`](#enable-or-restore-dns-ad-filtering) | Saves the current Private DNS settings and previews the selected provider | No |
+| [`dns apply --plan PLAN`](#enable-or-restore-dns-ad-filtering) | Previews or applies the saved DNS change and checks name resolution after applying it | With `--confirm` |
+| [`dns restore --plan PLAN`](#enable-or-restore-dns-ad-filtering) | Previews or restores the previous Private DNS settings from the same plan | With `--confirm` |
+
+For the terminal examples below, start at the repository root and run `cd plugins/mobile-optimizer/scripts`. Keep the phone connected by USB. If several devices are attached, put `--serial SERIAL` before `security` or `dns`. In chat, use `$mobile-security` in Codex or `/mobile-optimizer:mobile-security` in Claude Code and describe the action you want.
+
+#### Scan installed apps
+
+```bash
+python3 mobile_optimizer.py security scan
+```
+
 To start the scan, enter `$mobile-security scan` in Codex or `/mobile-optimizer:mobile-security scan` in Claude Code. The scan inventories apps in the primary personal profile (Android user 0). The report lists each package, version, installer and available display name. The computer uses ClamAV to check accessible installed APKs, including splits. It keeps temporary copies inside a private local folder for the duration of the scan. Downloads, private app data, work profiles and Secure Folder are outside its scope.
 
-#### Set up local ClamAV
+The command prints the scan coverage and saves the full report on the computer. Use the report path printed in the output if you want to review the removal of a detected app.
+
+##### Set up local ClamAV
 
 | Desktop | Installation and signature setup |
 | --- | --- |
@@ -394,6 +414,20 @@ On other Linux distributions, install the packages providing `clamscan` and `fre
 The scan uses existing local signatures. A detection names the component and the signature. “No detection” covers only examined components. “Incomplete coverage” identifies skipped components, even when another split had a detection. If the scanner or its signatures cannot be used, you still get the inventory and the reason antivirus coverage is unavailable. The scan invokes no online reputation service and makes no DNS changes.
 
 #### Investigate a popup and review removal
+
+From the terminal, run the first observation while the popup is visible.
+
+```bash
+python3 mobile_optimizer.py security observe-ad
+```
+
+If the tool finds a candidate, it prints the package, window type, observation time and path to a local preview. Dismiss only the popup by hand and run the second observation promptly. Replace `PREVIEW` with the printed path. The preview expires after two minutes.
+
+```bash
+python3 mobile_optimizer.py security observe-ad --after "PREVIEW"
+```
+
+The tool checks that the overlay disappeared and that the installed app still matches the first observation. A successful attribution saves a final evidence report. An ambiguous observation stays marked for review.
 
 Open a **local** Codex or Claude Code chat on the computer connected to the
 phone by USB. Keep the phone unlocked. When the popup appears, leave it
@@ -424,7 +458,36 @@ For a notification, long-press it on Android to see which app posted it. A
 known website sending notifications through a browser can be handled in that
 site's permissions.
 
+#### Review and uninstall an app
+
+Use `--report` with the path printed by `security scan` or by a successful second `security observe-ad` observation. Replace `com.example.app` with the exact package in the report.
+
+```bash
+python3 mobile_optimizer.py security uninstall --report "REPORT" com.example.app
+```
+
+The scan report must contain an antivirus detection for that package. A popup report must identify the app from both observations. The command checks that the installed app still matches the recorded identity and shows the evidence, version, impact on app data and available undo information. To proceed after reviewing the preview, repeat the same command with `--confirm`. If the app has changed, create a fresh report and preview.
+
 #### Enable or restore DNS ad filtering
+
+Run one of these commands to create a plan for AdGuard Public DNS or a custom provider. Replace `dns.example.org` with the provider's hostname, using only the hostname.
+
+```bash
+python3 mobile_optimizer.py dns plan --provider adguard
+python3 mobile_optimizer.py dns plan --hostname dns.example.org
+```
+
+Use the path printed by `dns plan` in place of `PLAN`. `dns apply` checks that the current settings still match the plan. Review the preview, then repeat with `--confirm` to apply it.
+
+```bash
+python3 mobile_optimizer.py dns apply --plan "PLAN"
+```
+
+To restore the saved settings after an applied or interrupted change, preview `dns restore` with the original plan. Repeat with `--confirm` to restore the previous mode and hostname.
+
+```bash
+python3 mobile_optimizer.py dns restore --plan "PLAN"
+```
 
 Choose **AdGuard Public DNS** or supply a custom Private DNS hostname only if
 you want a DNS filter. The provider receives the domains requested by the
