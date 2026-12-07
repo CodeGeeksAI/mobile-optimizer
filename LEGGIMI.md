@@ -464,13 +464,85 @@ Il comando mostra la copertura della scansione e salva il report completo sul co
 
 ##### Configurare ClamAV sul computer
 
-| Sistema | Installazione e preparazione delle firme |
-| --- | --- |
-| macOS con Homebrew | Esegui `brew install clamav`. Nella cartella `$(brew --prefix)/etc/clamav`, se manca `freshclam.conf`, copia `freshclam.conf.sample` in `freshclam.conf` e rimuovi dalla copia la riga `Example`. Esegui `freshclam` con il tuo utente Homebrew. I database si trovano in `$(brew --prefix)/var/lib/clamav`. |
-| Debian o Ubuntu | Esegui `sudo apt install clamav clamav-freshclam`. Il pacchetto configura `/etc/clamav/freshclam.conf` e `/var/lib/clamav`. Normalmente il servizio `clamav-freshclam` scarica le firme. Per aggiornarle subito su systemd, riavvia il servizio e controlla `journalctl -u clamav-freshclam`. Se il servizio è fermo, esegui `sudo freshclam`. |
-| Windows | Installa la versione ufficiale per Windows oppure estrai lo ZIP in una cartella scrivibile. Aggiungi al PATH la cartella che contiene `clamscan.exe` e `freshclam.exe`, poi riapri terminale e agente. Nella cartella di installazione, se manca `freshclam.conf`, copialo da `conf_examples\freshclam.conf.sample` e rimuovi la riga `Example`. Esegui `freshclam.exe` con i permessi di scrittura sulla cartella del database (normalmente `database` nella cartella di installazione). |
+###### macOS con Homebrew
 
-Su altre distribuzioni Linux installa i pacchetti che forniscono `clamscan` e `freshclam` seguendo la guida della distribuzione. Per aggiornare le firme su richiesta, ripeti il passaggio di aggiornamento del tuo sistema. Esegui `clamscan --version` per vedere versione del motore, revisione e data delle firme. Poi esegui `clamscan --no-summary README.md` dalla cartella del repository o indica un altro piccolo file di testo noto e innocuo. Il risultato atteso è `OK` con codice di uscita 0. [Installazione ClamAV](https://docs.clamav.net/manual/Installing.html) · [Configurazione di FreshClam](https://docs.clamav.net/manual/Usage/Configuration.html) · [Aggiornamento delle firme](https://docs.clamav.net/manual/Usage/SignatureManagement.html).
+Installa ClamAV e crea la configurazione per il download delle firme se manca.
+
+```bash
+brew install clamav
+cd "$(brew --prefix)/etc/clamav"
+if [ ! -e freshclam.conf ]; then
+  cp freshclam.conf.sample freshclam.conf
+fi
+```
+
+Apri `freshclam.conf` con `nano freshclam.conf` o un altro editor. Commenta
+la riga che contiene solo `Example` cambiandola in `#Example`, poi salva.
+Esegui `freshclam` con l'utente con cui usi Homebrew per scaricare le prime
+firme. La cartella predefinita dei database è
+`$(brew --prefix)/var/lib/clamav`.
+[Configurazione di ClamAV con Homebrew](https://docs.clamav.net/manual/Installing/Packages.html#homebrew)
+
+###### Linux e Windows
+
+- **Debian o Ubuntu.** Esegui `sudo apt install clamav clamav-freshclam`. Il
+  pacchetto fornisce `/etc/clamav/freshclam.conf` e usa `/var/lib/clamav` per
+  i database. Di norma il servizio `clamav-freshclam` scarica le firme iniziali.
+  Sulle altre distribuzioni Linux, segui la procedura dei pacchetti che
+  forniscono `clamscan` e `freshclam`.
+- **Windows.** Installa la versione ufficiale o estrai lo ZIP in una cartella
+  scrivibile. Aggiungi al PATH la cartella che contiene `clamscan.exe` e
+  `freshclam.exe`, poi riapri il terminale e l'agente. Nella cartella di
+  installazione, se manca `freshclam.conf`, copialo da
+  `conf_examples\freshclam.conf.sample` e commenta la riga `Example`. Esegui
+  `freshclam.exe` con i permessi di scrittura sulla cartella del database, che
+  per impostazione predefinita è `database` dentro la cartella di installazione.
+
+[Installazione ClamAV](https://docs.clamav.net/manual/Installing.html) ·
+[Configurazione di FreshClam](https://docs.clamav.net/manual/Usage/Configuration.html)
+
+##### Aggiornare le firme già installate
+
+Con Homebrew, esegui di nuovo `freshclam` da qualsiasi cartella. Il comando usa
+la configurazione creata al primo avvio. Su Windows usa `freshclam.exe`.
+
+```bash
+freshclam
+```
+
+Su Debian o Ubuntu con systemd, se il servizio è attivo, forza un controllo
+con `sudo systemctl restart clamav-freshclam` e leggi l'esito con
+`journalctl -u clamav-freshclam -n 30`. Se gestisci gli aggiornamenti a mano
+e il servizio è fermo, esegui `sudo freshclam`.
+
+Attendi la fine del comando. Una riga che termina con `is up-to-date` indica
+che quel database è già alla revisione più recente. Se compaiono errori,
+controllali prima di lanciare la scansione.
+[Aggiornamento delle firme](https://docs.clamav.net/manual/Usage/SignatureManagement.html)
+
+##### Verificare che le firme siano disponibili
+
+Dopo il primo download e dopo ogni aggiornamento, esegui
+`clamscan --version` oppure `clamscan.exe --version` su Windows. Con le firme
+disponibili, l'output ha questo formato.
+
+```text
+ClamAV 1.5.5/28204/Mon Dec  7 07:25:44 2026
+```
+
+`1.5.5` è la versione del motore, `28204` è la revisione del database
+giornaliero locale e la data indica quando quel database è stato generato.
+Se compare solo la versione del motore, ClamAV non è riuscito a leggere un
+database giornaliero. Esegui l'aggiornamento e ripeti il controllo. Per
+verificare che il motore carichi le firme e completi una scansione, usa questo
+comando dalla radice del repository oppure sostituisci `README.md` con il
+percorso di un piccolo file di testo noto e innocuo.
+
+```bash
+clamscan --no-summary README.md
+```
+
+Il risultato atteso è `OK` con codice di uscita `0`.
 
 La scansione usa le firme locali. Una rilevazione indica componente e firma. “No detection” riguarda solo i componenti esaminati. “Incomplete coverage” indica componenti saltati anche quando un altro split ha prodotto una rilevazione. Se il motore o le firme non sono utilizzabili, il report mostra comunque l'inventario e il motivo dell'assenza di copertura antivirus. La scansione non interroga servizi di reputazione online e non modifica il DNS.
 
