@@ -41,7 +41,7 @@ jobs:
       - name: Run actionlint
         uses: docker://rhysd/actionlint:1.7.7
         with:
-          args: -color -ignore 'unexpected key "queue" for "concurrency" section'
+          args: -color -ignore=unexpected.key..queue..for..concurrency..section
 
   test:
     name: Tests (Python ${{ matrix.python-version }})
