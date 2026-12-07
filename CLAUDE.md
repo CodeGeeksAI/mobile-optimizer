@@ -60,12 +60,4 @@ Each invariant has tests. A change to one of these behaviors changes its tests i
 
 ## Releases
 
-Merging a pull request into `main` with one of these labels releases a new version:
-
-| Label | Bump |
-| --- | --- |
-| `major_release` | `MAJOR.0.0` |
-| `minor_release` | `x.MINOR.0` |
-| `patch_release` | `x.x.PATCH` |
-
-The release workflow bumps both `plugin.json` files, regenerates the Codex skills, commits as `chore(release): vX.Y.Z [skip ci]`, tags, packages a validated archive and publishes a GitHub release. Do not edit the version by hand. Pull requests are squash-merged; the pull request title becomes the commit subject, so write it as a Conventional Commit.
+Choose exactly one release label for each PR and let the release workflow edit the plugin versions. Use a Conventional Commit title for the squash commit. See [release operations](docs/releasing.md) for label selection, GitHub setup and recovery.

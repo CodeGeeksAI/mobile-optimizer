@@ -1,12 +1,16 @@
 name: Release
 
 on:
-  pull_request:
+  pull_request_target:
     types: [closed]
     branches: [main]
 
 permissions:
   contents: read
+
+concurrency:
+  group: plugin-release
+  queue: max
 
 jobs:
   # Determine version bump type from PR labels
@@ -18,6 +22,9 @@ jobs:
       should_release: ${{ steps.check-labels.outputs.should_release }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.merge_commit_sha }}
+          persist-credentials: false
 
       - name: Check PR labels for release type
         id: check-labels
@@ -34,8 +41,7 @@ jobs:
     permissions:
       contents: write
     outputs:
-      new_version: ${{ steps.bump.outputs.new_version }}
-      previous_version: ${{ steps.bump.outputs.previous_version }}
+      new_version: ${{ steps.commit.outputs.new_version }}
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
@@ -47,31 +53,13 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Validate candidate before bump
-        run: python3 .github/scripts/validate_plugin.py
-
-      - name: Bump plugin version
-        id: bump
+      - name: Validate, commit and tag
+        id: commit
         env:
           RELEASE_TYPE: ${{ needs.check-release.outputs.release_type }}
-        run: |
-          python3 .github/scripts/bump_version.py "$RELEASE_TYPE"
-          python3 .github/scripts/build_codex.py
-          python3 .github/scripts/validate_plugin.py
-
-      - name: Commit and tag
-        env:
-          NEW_VERSION: ${{ steps.bump.outputs.new_version }}
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add plugins/mobile-optimizer/.claude-plugin/plugin.json \
-            plugins/mobile-optimizer/.codex-plugin/plugin.json \
-            plugins/mobile-optimizer/codex-skills
-          git commit -m "chore(release): v${NEW_VERSION} [skip ci]"
-          git tag -a "v${NEW_VERSION}" -m "Release v${NEW_VERSION}"
-          git push origin HEAD:main
-          git push origin "v${NEW_VERSION}"
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          MERGE_SHA: ${{ github.event.pull_request.merge_commit_sha }}
+        run: bash .github/scripts/commit_release.sh
 
   # Create GitHub Release
   create-github-release:

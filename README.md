@@ -204,6 +204,30 @@ codex plugin add mobile-optimizer@codegeeks-mobile-optimizer
 
 Start a new session after installing. In Claude Code the commands appear as `/mobile-doctor` and so on (or with the plugin prefix, `/mobile-optimizer:mobile-doctor`, when another plugin uses the same name). In Codex they are skills: `$mobile-doctor`.
 
+### Update the plugin
+
+For an installation from the GitHub marketplace above, run these commands
+from a terminal.
+
+#### Claude Code
+
+```bash
+claude plugin marketplace update codegeeks-mobile-optimizer
+claude plugin update mobile-optimizer@codegeeks-mobile-optimizer
+claude plugin list
+```
+
+#### Codex
+
+```bash
+codex plugin marketplace upgrade codegeeks-mobile-optimizer
+codex plugin add mobile-optimizer@codegeeks-mobile-optimizer
+codex plugin list --marketplace codegeeks-mobile-optimizer --json
+```
+
+Check the installed version against the [latest GitHub release](https://github.com/CodeGeeksAI/mobile-optimizer/releases/latest),
+then start a new Claude Code or Codex session to load the updated plugin.
+
 ## Commands
 
 You can type a command, or simply say what you want: "why is my phone full?", "move my old videos to the NAS". The examples below show the command, a sentence that triggers the same work, and what comes back. The figures are illustrative.
@@ -571,7 +595,7 @@ make codex      # regenerate the Codex skills after editing a command or the ski
 - The Claude Code commands in `plugins/mobile-optimizer/commands/` and the skill in `plugins/mobile-optimizer/skills/` are the source. The Codex skills in `codex-skills/` are generated; do not edit them.
 - Support for another phone brand is a JSON file in `plugins/mobile-optimizer/data/vendors/`.
 - `README.md` and `LEGGIMI.md` are kept in step: a pull request that changes one changes the other.
-- Releases are cut by labels. Merging a pull request labelled `patch_release`, `minor_release` or `major_release` bumps the version, tags it and publishes a GitHub release. Without a label nothing is released.
+- Every pull request to `main` requires one release label. Use `patch_release`, `minor_release` or `major_release` to publish after merge, or `no_release` for a merge without publication. See [release operations](docs/releasing.md).
 
 ## License
 
