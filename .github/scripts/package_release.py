@@ -15,6 +15,8 @@ import tarfile
 import tempfile
 from pathlib import Path
 
+from validate_plugin import MANIFESTS, load, valid_version
+
 PREFIX = "mobile-optimizer"
 ENTRY_POINT = "plugins/mobile-optimizer/scripts/mobile_optimizer.py"
 STEP_TIMEOUT_SECONDS = 180
@@ -58,13 +60,19 @@ def main() -> int:
             with tarfile.open(destination) as archive:
                 archive.extractall(extracted, filter="data")
             candidate = extracted / PREFIX
+            if revision.startswith("v") and valid_version(revision[1:]):
+                for manifest in MANIFESTS:
+                    if load(candidate / manifest).get("version") != revision[1:]:
+                        raise ValueError(
+                            f"{manifest} version does not match {revision}"
+                        )
             run([sys.executable, ".github/scripts/validate_plugin.py"], candidate, env)
             elsewhere = extracted / "another folder with spaces"
             elsewhere.mkdir()
             run(
                 [sys.executable, str(candidate / ENTRY_POINT), "--help"], elsewhere, env
             )
-    except (OSError, tarfile.TarError, subprocess.SubprocessError) as exc:
+    except (OSError, ValueError, tarfile.TarError, subprocess.SubprocessError) as exc:
         # A failed candidate must not stay available for the release upload.
         destination.unlink(missing_ok=True)
         print(f"error: archive validation failed: {exc}", file=sys.stderr)

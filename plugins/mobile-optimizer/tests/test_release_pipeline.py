@@ -41,24 +41,39 @@ def repo_copy(tmp_path):
     ("labels", "expected"),
     [
         (["patch_release"], "release_type=patch\nshould_release=true\n"),
-        (
-            ["bug", "minor_release", "patch_release"],
-            "release_type=minor\nshould_release=true\n",
-        ),
-        (
-            ["major_release", "minor_release"],
-            "release_type=major\nshould_release=true\n",
-        ),
-        (["documentation"], "release_type=none\nshould_release=false\n"),
-        ([], "release_type=none\nshould_release=false\n"),
+        (["bug", "minor_release"], "release_type=minor\nshould_release=true\n"),
+        (["major_release"], "release_type=major\nshould_release=true\n"),
+        (["documentation", "no_release"], "release_type=none\nshould_release=false\n"),
     ],
 )
-def test_release_label_picks_the_largest_bump(tmp_path, monkeypatch, labels, expected):
+def test_one_release_label_selects_the_release_type(
+    tmp_path, monkeypatch, labels, expected
+):
     output = tmp_path / "github-output"
     monkeypatch.setenv("PR_LABELS", json.dumps(labels))
     monkeypatch.setenv("GITHUB_OUTPUT", str(output))
     assert release_labels.main() == 0
     assert output.read_text() == expected
+
+
+@pytest.mark.parametrize(
+    "labels",
+    [
+        [],
+        ["documentation", "minor-release", "PATCH_RELEASE"],
+        ["major_release", "minor_release"],
+        ["patch_release", "no_release"],
+    ],
+)
+def test_missing_or_conflicting_release_labels_fail(
+    tmp_path, monkeypatch, capsys, labels
+):
+    output = tmp_path / "github-output"
+    monkeypatch.setenv("PR_LABELS", json.dumps(labels))
+    monkeypatch.setenv("GITHUB_OUTPUT", str(output))
+    assert release_labels.main() == 1
+    assert not output.exists()
+    assert "Choose exactly one release label" in capsys.readouterr().err
 
 
 def test_version_bumps_follow_semver():

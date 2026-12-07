@@ -207,6 +207,30 @@ codex plugin add mobile-optimizer@codegeeks-mobile-optimizer
 
 Dopo l'installazione apri una nuova sessione. In Claude Code i comandi compaiono come `/mobile-doctor` e così via (oppure con il prefisso del plugin, `/mobile-optimizer:mobile-doctor`, quando un altro plugin usa lo stesso nome). In Codex sono skill: `$mobile-doctor`.
 
+### Aggiornare il plugin
+
+Se hai installato il plugin dal marketplace GitHub indicato sopra, esegui
+questi comandi da terminale.
+
+#### Claude Code
+
+```bash
+claude plugin marketplace update codegeeks-mobile-optimizer
+claude plugin update mobile-optimizer@codegeeks-mobile-optimizer
+claude plugin list
+```
+
+#### Codex
+
+```bash
+codex plugin marketplace upgrade codegeeks-mobile-optimizer
+codex plugin add mobile-optimizer@codegeeks-mobile-optimizer
+codex plugin list --marketplace codegeeks-mobile-optimizer --json
+```
+
+Confronta la versione installata con l'[ultima release su GitHub](https://github.com/CodeGeeksAI/mobile-optimizer/releases/latest),
+poi apri una nuova sessione di Claude Code o Codex per caricare il plugin aggiornato.
+
 ## Guida ai comandi
 
 Puoi digitare un comando, oppure dire semplicemente cosa vuoi: "perché il telefono è pieno?", "sposta i video vecchi sulla NAS". Per ogni comando trovi qui sotto: cosa fa, come si lancia, frasi in italiano che avviano lo stesso lavoro, e un esempio di ciò che torna indietro. Le cifre sono indicative.
@@ -621,7 +645,7 @@ make codex      # rigenera le skill di Codex dopo aver modificato un comando o l
 - I comandi di Claude Code in `plugins/mobile-optimizer/commands/` e la skill in `plugins/mobile-optimizer/skills/` sono la sorgente. Le skill di Codex in `codex-skills/` sono generate: non vanno modificate a mano.
 - Il supporto a un'altra marca di telefono è un file JSON in `plugins/mobile-optimizer/data/vendors/`.
 - `README.md` e `LEGGIMI.md` vanno tenuti allineati: una pull request che modifica l'uno modifica anche l'altro.
-- I rilasci si fanno con le etichette. Il merge di una pull request etichettata `patch_release`, `minor_release` o `major_release` incrementa la versione, crea il tag e pubblica una release su GitHub. Senza etichetta non viene rilasciato nulla.
+- Ogni pull request verso `main` richiede un'etichetta di rilascio. Usa `patch_release`, `minor_release` o `major_release` per pubblicare dopo il merge, oppure `no_release` per un merge senza pubblicazione. Vedi la [procedura di rilascio](docs/releasing.md).
 
 ## Licenza
 

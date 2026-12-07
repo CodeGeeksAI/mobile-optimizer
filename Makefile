@@ -30,7 +30,7 @@ validate: ## Validate both hosts, resources, READMEs and generated freshness
 	python3 .github/scripts/validate_plugin.py
 
 actions: ## Run actionlint with shellcheck in Docker
-	docker run --rm -v "$(CURDIR):/repo:ro" -w /repo $(ACTIONLINT_IMAGE) -color
+	docker run --rm -v "$(CURDIR):/repo:ro" -w /repo $(ACTIONLINT_IMAGE) -color -ignore 'unexpected key "queue" for "concurrency" section'
 
 check: lint actions test validate ## Run every CI check locally
 
