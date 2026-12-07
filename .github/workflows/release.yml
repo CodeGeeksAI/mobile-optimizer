@@ -38,7 +38,8 @@ jobs:
     needs: check-release
     if: needs.check-release.outputs.should_release == 'true'
     runs-on: ubuntu-latest
-    environment: release
+    permissions:
+      contents: write
     outputs:
       new_version: ${{ steps.commit.outputs.new_version }}
     steps:
@@ -47,30 +48,18 @@ jobs:
         with:
           ref: main
           fetch-depth: 0
-          persist-credentials: false
 
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
 
-      - name: Authenticate release App
-        id: app
-        uses: actions/create-github-app-token@v3
-        with:
-          client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
-          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
-          permission-contents: write
-
       - name: Validate, commit and tag
         id: commit
         env:
-          GH_TOKEN: ${{ steps.app.outputs.token }}
           RELEASE_TYPE: ${{ needs.check-release.outputs.release_type }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
           MERGE_SHA: ${{ github.event.pull_request.merge_commit_sha }}
-        run: |
-          gh auth setup-git
-          bash .github/scripts/commit_release.sh
+        run: bash .github/scripts/commit_release.sh
 
   # Create GitHub Release
   create-github-release:

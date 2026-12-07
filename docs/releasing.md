@@ -16,17 +16,15 @@ together, and publishes the GitHub Release with a tarball from that tag. The
 marketplace entries resolve the plugin directory, which supplies the version
 through its host manifest.
 
-## GitHub setup
+## GitHub Actions
 
-- Require a pull request and the GitHub Actions **Release label** status check
-  on `main`. Give the dedicated release App an always-allow bypass for these
-  two requirements. Use a separate ruleset for the prohibition on deleting or
-  force-pushing `main`.
-- Install the private CodeGeeksAI release App on this repository alone, with
-  repository contents write permission. Set `RELEASE_APP_CLIENT_ID` as a
-  variable and `RELEASE_APP_PRIVATE_KEY` as a secret in the `release`
-  environment, with deployment restricted to `main`. The App pushes the release
-  commit and tag. GitHub Actions publishes the release with its job token.
+The **Release label** check reports missing or conflicting labels on the PR.
+The release workflow verifies the labels at merge and fails if the choice is
+invalid. The check is advisory for merging.
+
+As in llm-wiki, release jobs use the built-in `GITHUB_TOKEN` with
+`contents: write`. The release job pushes the version commit directly to
+`main` and creates the tag. A separate job publishes the GitHub Release.
 
 ## Recovery
 
