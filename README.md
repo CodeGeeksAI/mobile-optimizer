@@ -427,13 +427,80 @@ The command prints the scan coverage and saves the full report on the computer. 
 
 ##### Set up local ClamAV
 
-| Desktop | Installation and signature setup |
-| --- | --- |
-| macOS with Homebrew | Run `brew install clamav`. In `$(brew --prefix)/etc/clamav`, if `freshclam.conf` is missing, copy `freshclam.conf.sample` to `freshclam.conf` and remove the line `Example` from the copy. Run `freshclam` as your Homebrew user. Homebrew stores databases under `$(brew --prefix)/var/lib/clamav`. |
-| Debian or Ubuntu | Run `sudo apt install clamav clamav-freshclam`. The package configures `/etc/clamav/freshclam.conf` and `/var/lib/clamav`. The `clamav-freshclam` service normally fetches signatures. For an immediate update on systemd, restart that service and inspect `journalctl -u clamav-freshclam`. If it is stopped, run `sudo freshclam`. |
-| Windows | Install the official Windows build or extract its ZIP to a writable folder. Add the directory containing `clamscan.exe` and `freshclam.exe` to PATH, then reopen the terminal and agent. In the installation folder, copy `conf_examples\freshclam.conf.sample` to `freshclam.conf` if missing and remove its `Example` line. Run `freshclam.exe` with write access to the database directory (by default `database` in the installation folder). |
+###### macOS with Homebrew
 
-On other Linux distributions, install the packages providing `clamscan` and `freshclam` using the distribution's instructions. To refresh existing signatures on request, repeat the updater step for your system. Run `clamscan --version` to see the engine, signature revision and date. Then run `clamscan --no-summary README.md` from this repository or supply another small, known harmless text file. Look for an `OK` result and exit code 0. [ClamAV installation](https://docs.clamav.net/manual/Installing.html) · [FreshClam configuration](https://docs.clamav.net/manual/Usage/Configuration.html) · [Signature updates](https://docs.clamav.net/manual/Usage/SignatureManagement.html).
+Install ClamAV and create the updater configuration if it is missing.
+
+```bash
+brew install clamav
+cd "$(brew --prefix)/etc/clamav"
+if [ ! -e freshclam.conf ]; then
+  cp freshclam.conf.sample freshclam.conf
+fi
+```
+
+Open `freshclam.conf` with `nano freshclam.conf` or another editor. Comment out
+the standalone line `Example` by changing it to `#Example`, then save the file.
+Run `freshclam` as your Homebrew user to download the initial signatures.
+Homebrew stores the databases under `$(brew --prefix)/var/lib/clamav` by default.
+[ClamAV setup with Homebrew](https://docs.clamav.net/manual/Installing/Packages.html#homebrew)
+
+###### Linux and Windows
+
+- **Debian or Ubuntu.** Run `sudo apt install clamav clamav-freshclam`. The
+  package provides `/etc/clamav/freshclam.conf` and uses `/var/lib/clamav` for the
+  databases. The `clamav-freshclam` service normally downloads the initial
+  signatures. For other Linux distributions, follow the package instructions
+  for `clamscan` and `freshclam`.
+- **Windows.** Install the official build or extract its ZIP to a writable
+  directory. Add the directory containing `clamscan.exe` and `freshclam.exe` to
+  PATH, then reopen the terminal and agent. In the installation directory, copy
+  `conf_examples\freshclam.conf.sample` to `freshclam.conf` if it is missing and
+  comment out the `Example` line. Run `freshclam.exe` with write access to the
+  database directory, which defaults to `database` inside the installation.
+
+[ClamAV installation](https://docs.clamav.net/manual/Installing.html) ·
+[FreshClam configuration](https://docs.clamav.net/manual/Usage/Configuration.html)
+
+##### Update existing signatures
+
+On Homebrew, run `freshclam` again from any directory, using the configuration
+you created once. Use `freshclam.exe` on Windows.
+
+```bash
+freshclam
+```
+
+On Debian or Ubuntu with systemd, restart the running updater with
+`sudo systemctl restart clamav-freshclam` for an immediate check, then read the
+result with `journalctl -u clamav-freshclam -n 30`. If you manage updates
+manually and the service is stopped, run `sudo freshclam`.
+
+Wait for the updater to finish. A line ending in `is up-to-date` means that
+database already has the latest revision. Review any errors before using the
+scanner. [Signature updates](https://docs.clamav.net/manual/Usage/SignatureManagement.html)
+
+##### Verify the signature database
+
+After the first download and after updates, run `clamscan --version`
+(`clamscan.exe --version` on Windows). A working setup prints a line like this.
+
+```text
+ClamAV 1.5.5/28204/Mon Dec  7 07:25:44 2026
+```
+
+`1.5.5` is the scanner version, `28204` is the local daily database revision,
+and the date is when that database was built. If the output shows only the
+scanner version, ClamAV could not read a daily database. Run the updater and
+verify again. To check that the scanner can load the signatures and complete a
+scan, run this from the repository root or replace `README.md` with the path to
+a small, known harmless text file.
+
+```bash
+clamscan --no-summary README.md
+```
+
+Expect `OK` and exit code `0`.
 
 The scan uses existing local signatures. A detection names the component and the signature. “No detection” covers only examined components. “Incomplete coverage” identifies skipped components, even when another split had a detection. If the scanner or its signatures cannot be used, you still get the inventory and the reason antivirus coverage is unavailable. The scan invokes no online reputation service and makes no DNS changes.
 
