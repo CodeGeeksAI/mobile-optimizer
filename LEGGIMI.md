@@ -444,8 +444,9 @@ Per ogni riga in stato `warning` o `info` l'agente spiega cosa significa e dove 
 | Comando da terminale | Cosa fa | Modifica il telefono |
 | --- | --- | --- |
 | [`security scan`](#scansionare-le-app-installate) | Inventaria le app e controlla gli APK installati accessibili con le firme locali di ClamAV | No |
+| [`security check-aura`](#verificare-la-presenza-di-unity-aura) | Cerca varianti documentate di Unity Aura, tra cui AppCloud | No |
 | [`security observe-ad [--after ANTEPRIMA]`](#verificare-un-popup-e-valutare-una-rimozione) | Confronta la finestra dell'app visibile prima e dopo la chiusura del popup | No |
-| [`security uninstall --report REPORT PACCHETTO`](#valutare-e-disinstallare-unapp) | Mostra l'anteprima di rimozione di un'app individuata da una scansione o dalla verifica di un popup | Con `--confirm` |
+| [`security uninstall --report REPORT PACCHETTO`](#valutare-e-disinstallare-unapp) | Mostra l'anteprima di rimozione di un'app individuata dalla scansione, dal controllo Aura o dalla verifica di un popup | Con `--confirm` |
 | [`dns plan`](#attivare-o-ripristinare-il-filtro-dns) | Salva le impostazioni del DNS privato e mostra l'anteprima per il provider scelto | No |
 | [`dns apply --plan PIANO`](#attivare-o-ripristinare-il-filtro-dns) | Mostra l'anteprima o applica il cambio DNS e verifica la risoluzione dopo il cambio | Con `--confirm` |
 | [`dns restore --plan PIANO`](#attivare-o-ripristinare-il-filtro-dns) | Mostra l'anteprima o ripristina le impostazioni DNS precedenti usando lo stesso piano | Con `--confirm` |
@@ -546,6 +547,20 @@ Il risultato atteso è `OK` con codice di uscita `0`.
 
 La scansione usa le firme locali. Una rilevazione indica componente e firma. “No detection” riguarda solo i componenti esaminati. “Incomplete coverage” indica componenti saltati anche quando un altro split ha prodotto una rilevazione. Se il motore o le firme non sono utilizzabili, il report mostra comunque l'inventario e il motivo dell'assenza di copertura antivirus. La scansione non interroga servizi di reputazione online e non modifica il DNS.
 
+#### Verificare la presenza di Unity Aura
+
+Scrivi `$mobile-security check-aura` in Codex o `/mobile-optimizer:mobile-security check-aura` in Claude Code.
+
+```bash
+python3 mobile_optimizer.py security check-aura
+```
+
+Il controllo usa un catalogo locale degli identificativi Android associati a Unity Aura, tra cui AppCloud e le varianti degli operatori. Cerca gli identificativi documentati su tutte le marche e usa il produttore e il modello per aggiungere contesto e cercare altri candidati. I pacchetti sconosciuti riconosciuti solo dal nome o dalla famiglia sono segnalati per una verifica. Il controllo legge i metadati via USB. Si svolge sul computer e non analizza gli APK.
+
+Il report parte dal profilo personale principale (utente Android 0) e mostra gli eventuali altri profili, così puoi scegliere quali controllare. Aggiungi un `--profile` per ogni ID richiesto, per esempio `--profile 10`. Se Android non rende disponibile l'inventario di un profilo, il report lo indica come non verificato. I profili aggiuntivi si controllano in sola lettura.
+
+Il report mostra il pacchetto, la versione quando disponibile, lo stato attivo o disattivato e alcuni permessi, con lo stato di concessione quando Android lo espone. Android può applicare anche altri controlli di accesso. Per un identificativo esatto nel profilo principale, l'anteprima di rimozione è disponibile se il plugin verifica l'identità installata e il pacchetto supera i controlli di protezione. L'agente può mostrare l'anteprima per un pacchetto attivo. Se è già disattivato, chiedi tu l'anteprima.
+
 #### Verificare un popup e valutare una rimozione
 
 Dal terminale, avvia la prima osservazione mentre il popup è ancora visibile.
@@ -594,13 +609,13 @@ di quel sito.
 
 #### Valutare e disinstallare un'app
 
-Passa a `--report` il percorso indicato da `security scan` o dalla seconda osservazione di `security observe-ad` se ha attribuito il popup a un'app. Sostituisci `com.example.app` con il nome esatto del pacchetto nel report.
+Passa a `--report` il percorso indicato da `security scan`, `security check-aura` o dalla seconda osservazione di `security observe-ad` se ha attribuito il popup a un'app. Sostituisci `com.example.app` con il nome esatto del pacchetto nel report.
 
 ```bash
 python3 mobile_optimizer.py security uninstall --report "REPORT" com.example.app
 ```
 
-Il report della scansione deve contenere una rilevazione antivirus per quel pacchetto. Il report del popup deve attribuirlo a un'app sulla base di entrambe le osservazioni. Il comando verifica che l'app installata corrisponda ancora a quella del report e mostra le evidenze, la versione, l'impatto sui dati e le opzioni di ripristino disponibili. Se decidi di procedere dopo aver letto l'anteprima, ripeti lo stesso comando con `--confirm`. Se l'app è cambiata, genera un nuovo report e una nuova anteprima.
+Il report della scansione deve contenere una rilevazione antivirus per quel pacchetto. Il report Aura deve contenere una corrispondenza esatta documentata con identità verificata nel profilo principale. Il report del popup deve attribuirlo a un'app sulla base di entrambe le osservazioni. Il comando verifica che l'app installata corrisponda ancora a quella del report e mostra le evidenze, la versione, l'impatto sui dati e le opzioni di ripristino disponibili. Se decidi di procedere dopo aver letto l'anteprima, ripeti lo stesso comando con `--confirm`. Se l'app è cambiata, genera un nuovo report e una nuova anteprima.
 
 #### Attivare o ripristinare il filtro DNS
 

@@ -407,8 +407,9 @@ A quick, read-only look at the state of the phone.
 | CLI command | What it does | Changes the phone |
 | --- | --- | --- |
 | [`security scan`](#scan-installed-apps) | Inventories apps and scans accessible installed APKs with local ClamAV signatures | No |
+| [`security check-aura`](#check-for-unity-aura) | Checks profiles for documented Unity Aura packages such as AppCloud | No |
 | [`security observe-ad [--after PREVIEW]`](#investigate-a-popup-and-review-removal) | Compares the visible app overlay before and after you dismiss a popup | No |
-| [`security uninstall --report REPORT PACKAGE`](#review-and-uninstall-an-app) | Previews the removal of one app backed by a scan or popup report | With `--confirm` |
+| [`security uninstall --report REPORT PACKAGE`](#review-and-uninstall-an-app) | Previews the removal of one app backed by a scan, Aura check or popup report | With `--confirm` |
 | [`dns plan`](#enable-or-restore-dns-ad-filtering) | Saves the current Private DNS settings and previews the selected provider | No |
 | [`dns apply --plan PLAN`](#enable-or-restore-dns-ad-filtering) | Previews or applies the saved DNS change and checks name resolution after applying it | With `--confirm` |
 | [`dns restore --plan PLAN`](#enable-or-restore-dns-ad-filtering) | Previews or restores the previous Private DNS settings from the same plan | With `--confirm` |
@@ -504,6 +505,20 @@ Expect `OK` and exit code `0`.
 
 The scan uses existing local signatures. A detection names the component and the signature. “No detection” covers only examined components. “Incomplete coverage” identifies skipped components, even when another split had a detection. If the scanner or its signatures cannot be used, you still get the inventory and the reason antivirus coverage is unavailable. The scan invokes no online reputation service and makes no DNS changes.
 
+#### Check for Unity Aura
+
+Enter `$mobile-security check-aura` in Codex or `/mobile-optimizer:mobile-security check-aura` in Claude Code.
+
+```bash
+python3 mobile_optimizer.py security check-aura
+```
+
+The check uses a local catalog of Android package IDs linked to Unity Aura, including AppCloud and carrier variants. It checks documented IDs across manufacturers and uses the phone's manufacturer and model to add context and look for additional candidates. An unfamiliar package matching a name or family pattern is listed for review. The check reads package metadata over USB without scanning APKs or contacting a remote service.
+
+The default report covers the primary personal profile (Android user 0). It lists additional profiles so you can choose which ones to check. Add one `--profile` per selected ID, for example `--profile 10`. If Android withholds a profile's inventory, the report marks it as unverified. Additional profiles are read-only.
+
+The report shows the package, version when available, whether it is enabled or disabled, and selected permissions with Android's reported grant when available. Android may enforce additional access controls. An exact catalog match in the primary profile can support a removal preview when the installed identity is verified and the package passes the protection checks. For an enabled match, the agent can show the preview. Ask for the preview if the package is already disabled.
+
 #### Investigate a popup and review removal
 
 From the terminal, run the first observation while the popup is visible.
@@ -551,13 +566,13 @@ site's permissions.
 
 #### Review and uninstall an app
 
-Use `--report` with the path printed by `security scan` or by a successful second `security observe-ad` observation. Replace `com.example.app` with the exact package in the report.
+Use `--report` with the path printed by `security scan`, `security check-aura` or a successful second `security observe-ad` observation. Replace `com.example.app` with the exact package in the report.
 
 ```bash
 python3 mobile_optimizer.py security uninstall --report "REPORT" com.example.app
 ```
 
-The scan report must contain an antivirus detection for that package. A popup report must identify the app from both observations. The command checks that the installed app still matches the recorded identity and shows the evidence, version, impact on app data and available undo information. To proceed after reviewing the preview, repeat the same command with `--confirm`. If the app has changed, create a fresh report and preview.
+The scan report must contain an antivirus detection for that package. An Aura report must contain a documented exact match with a verified identity in the primary profile. A popup report must identify the app from both observations. The command checks that the installed app still matches the recorded identity and shows the evidence, version, impact on app data and available undo information. To proceed after reviewing the preview, repeat the same command with `--confirm`. If the app has changed, create a fresh report and preview.
 
 #### Enable or restore DNS ad filtering
 

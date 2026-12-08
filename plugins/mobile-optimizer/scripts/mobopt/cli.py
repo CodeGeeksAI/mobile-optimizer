@@ -13,6 +13,7 @@ from mobopt import runlog
 from mobopt.android import (
     ad_check,
     apps,
+    aura,
     cleanup,
     dns,
     health,
@@ -154,6 +155,16 @@ def build_parser() -> argparse.ArgumentParser:
     security_steps.add_parser(
         "scan", help="inventory apps and scan accessible APKs locally"
     )
+    aura_check = security_steps.add_parser(
+        "check-aura", help="look for documented Unity Aura packages"
+    )
+    aura_check.add_argument(
+        "--profile",
+        type=int,
+        action="append",
+        default=[],
+        help="also inspect this Android profile ID, repeatable",
+    )
 
     observe_ad = security_steps.add_parser(
         "observe-ad", help="attribute a visible disruptive ad"
@@ -238,6 +249,8 @@ def run_offload(device, arguments) -> Report:
 
 def run_security(device, arguments) -> Report:
     require_usb(device.serial)
+    if arguments.step == "check-aura":
+        return aura.check(device, arguments.profile)
     if arguments.step == "observe-ad":
         return ad_check.observe(device, before=arguments.after)
     if arguments.step == "uninstall":
