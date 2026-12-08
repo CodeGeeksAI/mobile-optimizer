@@ -1,0 +1,68 @@
+{
+  "prefixes": ["com.aura.", "com.ironsrc.aura.", "com.ironsource.appcloud."],
+  "manufacturer_hints": {
+    "motorola": ["motoapps"],
+    "nothing": ["appservices"],
+    "samsung": ["appcloud", "apprecs"]
+  },
+  "packages": {
+    "com.aura.oobe.samsung": {
+      "name": "AppCloud",
+      "manufacturer": "samsung",
+      "source": "https://smex.org/wp-content/uploads/2026/12/Voracious_Cavities_AppCloud.pdf#page=11"
+    },
+    "com.aura.oobe.samsung.gl": {
+      "name": "AppCloud",
+      "manufacturer": "samsung",
+      "models": ["SM-A515U1", "SM-G715FN"],
+      "source": "https://docs.samsungknox.com/CCMode/A515U1_Q.pdf#page=3"
+    },
+    "com.aura.oobe.motorola": {
+      "name": "MotoApps",
+      "manufacturer": "motorola",
+      "source": "https://sysapps.bayton.org/packages/com.aura.oobe.motorola"
+    },
+    "com.aura.oobe.solutions": {
+      "name": "AppServices",
+      "manufacturer": "nothing",
+      "source": "https://sysapps.bayton.org/packages/com.aura.oobe.solutions"
+    },
+    "com.aura.oobe.att": {
+      "name": "AppCloud (AT&T)",
+      "models": ["SM-F766U"],
+      "source": "https://www.apkmirror.com/apk/appcloud/appcloud-6/appcloud-9-1-54-0-release/appcloud-9-1-54-0-android-apk-download/"
+    },
+    "com.aura.jet.att": {
+      "name": "Discovery Hub (AT&T)",
+      "source": "https://sysapps.bayton.org/devices/270"
+    },
+    "com.aura.oobe.dish": {
+      "name": "AppCloud (DISH)",
+      "source": "https://sysapps.bayton.org/devices/270"
+    },
+    "com.ironsrc.aura.tmo": {
+      "name": "AppSelector (T-Mobile)",
+      "source": "https://sysapps.bayton.org/packages/com.ironsrc.aura.tmo"
+    },
+    "com.ironsrc.aura.appmanager.tmo": {
+      "name": "AppManager (T-Mobile)",
+      "source": "https://www.apkmirror.com/apk/t-mobile-appmanager/appmanager/appmanager-1-4-9-release/appmanager-1-4-9-android-apk-download/"
+    },
+    "com.orange.aura.oobe": {
+      "name": "Aura (Orange)",
+      "source": "https://sysapps.bayton.org/devices/53"
+    },
+    "com.aura.oobe.vodafone": {
+      "name": "Aura (Vodafone)",
+      "source": "https://sysapps.bayton.org/devices/53"
+    },
+    "com.aura.oobe.deutsche": {
+      "name": "Aura (Deutsche Telekom)",
+      "source": "https://sysapps.bayton.org/devices/53"
+    },
+    "com.ironsource.appcloud.oobe.hutchison": {
+      "name": "AppCloud (Hutchison)",
+      "source": "https://sysapps.bayton.org/devices/53"
+    }
+  }
+}

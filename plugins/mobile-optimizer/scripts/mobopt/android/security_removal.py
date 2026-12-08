@@ -8,7 +8,7 @@ from datetime import datetime
 from pathlib import Path, PurePosixPath
 
 from mobopt import clamav
-from mobopt.android import ad_check, apps, security
+from mobopt.android import ad_check, apps, aura, security
 from mobopt.errors import OptimizerError
 from mobopt.render import Column, Report, Table
 
@@ -132,9 +132,16 @@ def uninstall(
     elif kind == "guided-ad-check":
         identity, findings = _guided_evidence(evidence, package)
         name = security.package_metadata(device, package)["name"]
+    elif kind == aura.REPORT_KIND:
+        record, source = aura.removal_evidence(evidence, package)
+        identity = _require_identity(record, package)
+        name = source["name"]
+        findings = [
+            f"Installed package matches a documented Unity Aura ID. Source: {source['source']}"
+        ]
     else:
         raise OptimizerError(
-            "choose a scan or guided ad check report with concrete evidence"
+            "choose a scan, guided ad check or Unity Aura report with concrete evidence"
         )
 
     preview = _preview_path(path, raw, package)

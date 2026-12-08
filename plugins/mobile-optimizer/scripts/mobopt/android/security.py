@@ -47,7 +47,7 @@ def read_local_report(serial: str, report_path: str | Path) -> tuple[Path, bytes
     return path, raw, evidence
 
 
-def package_metadata(device, package: str, *, timeout: float = 10) -> dict:
+def read_package_fields(device, package: str, *, timeout: float = 10) -> str:
     if not PACKAGE.fullmatch(package):
         raise OptimizerError("invalid Android package identifier")
     try:
@@ -59,9 +59,18 @@ def package_metadata(device, package: str, *, timeout: float = 10) -> dict:
         rf"(?ms)^  Package \[{re.escape(package)}\] \([^\n]*\):\n(.*?)(?=^\S|^  \S|\Z)",
         dump,
     )
-    fields = block[1] if block else ""
+    return block[1] if block else ""
+
+
+def package_user(fields: str, user: int = 0):
+    return re.search(
+        rf"(?ms)^    User {user}:([^\n]*)\n(.*?)(?=^    User \d+:|\Z)", fields
+    )
+
+
+def parse_package_metadata(fields: str, user: int = 0) -> dict:
     common = re.split(r"(?m)^    User \d+:", fields, maxsplit=1)[0]
-    owner = re.search(r"(?ms)^    User 0:([^\n]*)\n(.*?)(?=^    User \d+:|\Z)", fields)
+    owner = package_user(fields, user)
 
     def field(name: str, pattern: str, source: str = common) -> str | None:
         match = re.search(rf"(?m)^ +{name}=({pattern})(?=\s|$)", source)
@@ -83,6 +92,10 @@ def package_metadata(device, package: str, *, timeout: float = 10) -> dict:
         "uid": field("appId", r"\d+") or field("userId", r"\d+"),
         "installed": bool(owner and re.search(r"\binstalled=true\b", owner[1])),
     }
+
+
+def package_metadata(device, package: str, *, timeout: float = 10) -> dict:
+    return parse_package_metadata(read_package_fields(device, package, timeout=timeout))
 
 
 def installed_paths(
