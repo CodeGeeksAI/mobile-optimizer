@@ -1,7 +1,7 @@
 {
   "name": "mobile-optimizer",
   "description": "Analyze and optimize an Android phone from your computer over adb: storage report, safe cleanup, memory and CPU, unused apps, verified photo and video offload, health checks. Nothing is installed on the phone.",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "author": {
     "name": "CodeGeeks",
     "email": "info@codegeeks.ai"
