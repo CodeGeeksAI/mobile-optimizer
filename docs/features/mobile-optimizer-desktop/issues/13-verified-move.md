@@ -1,6 +1,6 @@
 # 13. Move verified files and measure the result
 
-**Status:** ready-for-agent
+**Status:** done
 
 [Specification](../spec.md) · [User stories 21, 22, 23](../spec.md#user-stories) · [Testing decisions](../spec.md#testing-decisions)
 
@@ -19,16 +19,16 @@ files.
 
 ## Acceptance criteria
 
-- [ ] Extend the same engine plan with explicit move mode. Show the final selected items
+- [x] Extend the same engine plan with explicit move mode. Show the final selected items
       and explain that already archived identical files may also leave the phone.
       Changing an approved copy to move requires new approval.
-- [ ] Require verified identical content and recheck the original before removal through
+- [x] Require verified identical content and recheck the original before removal through
       the existing guarded path. A name collision, changed source, missing evidence or
       verification failure must retain the original.
-- [ ] Expose progress, copied, already archived, retained, missing and removal-refused
+- [x] Expose progress, copied, already archived, retained, missing and removal-refused
       outcomes. Journal the results. Remeasure free space when possible and mark
       unavailable readings honestly.
-- [ ] Use a simulated replacement at the same path, a wrong device, disallowed paths, a
+- [x] Use a simulated replacement at the same path, a wrong device, disallowed paths, a
       refused removal and a mismatched copy. Verify that only approved unchanged files
       with proven copies can leave the phone.
 

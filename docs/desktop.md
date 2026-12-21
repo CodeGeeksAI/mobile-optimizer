@@ -1,6 +1,10 @@
 # Mobile Optimizer desktop
 
-This document describes the planned desktop app and shared plugin changes.
+The [macOS development build](../desktop/DEVELOPMENT.md) uses the same
+engine as the plugin. This guide describes the intended experience.
+Check the [implementation tickets](features/mobile-optimizer-desktop/spec.md#implementation-tickets)
+for progress and [release acceptance](features/mobile-optimizer-desktop/issues/31-release-acceptance.md)
+for outstanding verification.
 The interactive mockups demonstrate the design with sample data. They do
 not connect to a phone or an AI account.
 
@@ -297,9 +301,9 @@ Today [offload](../plugins/mobile-optimizer/commands/mobile-offload.md)
 filters photos and videos by folder, type, year and minimum size. The engine
 uses a date in the filename or falls back to modification time. It checks
 SHA-256 during execution. Equal sizes in a preview do not prove equality.
-Individual selection, thumbnails, date ranges, filename filtering and the
-goal-based interaction are proposed extensions. Enforce the exact
-selection in the existing plan builder.
+For individual selection, thumbnails, date ranges and filename filtering
+use [the selected-file workflow](../plugins/mobile-optimizer/commands/mobile-files.md).
+It builds a plan from the exact selection and rechecks it before acting.
 
 ## Assistant access and usage
 
@@ -340,6 +344,6 @@ The mock uses simulated data and makes no live provider calls.
 Publish the plugin and supported desktop installers in one GitHub Release
 under the same version and tag. Each remains separately installable.
 macOS is the first desktop target. Include Windows and Linux installers
-when those targets are supported. The [current release workflow](releasing.md)
-publishes the plugin archive. Desktop builds and version checks still need
-to be added. See [desktop architecture](adr/0004-share-the-engine-with-the-desktop-app.md).
+when those targets are supported. The [release workflow](releasing.md) stages both
+archives and checks the common version before publication. Configure the
+protected signing and acceptance environments first. See [desktop architecture](adr/0004-share-the-engine-with-the-desktop-app.md).

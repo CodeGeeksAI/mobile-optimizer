@@ -1,6 +1,6 @@
 # 28. Resume private conversations per phone
 
-**Status:** ready-for-agent
+**Status:** done
 
 [Specification](../spec.md) · [User stories 43, 44](../spec.md#user-stories) · [Testing decisions](../spec.md#testing-decisions)
 
@@ -19,15 +19,15 @@ facts between phones or sessions.
 
 ## Acceptance criteria
 
-- [ ] Save conversations locally by profile and allow review, deletion, history off and
+- [x] Save conversations locally by profile and allow review, deletion, history off and
       a temporary session. Keep explicit saved preferences and activity independent.
       Explain the boundary between local deletion and provider retention.
-- [ ] Allow questions about prior operations and reports with the phone disconnected.
+- [x] Allow questions about prior operations and reports with the phone disconnected.
       Cite the last measurement time and require a new connection for a current value.
       Only share the relevant scope and necessary aggregates.
-- [ ] Resume across restarts without restoring an approved action. A late reply for
+- [x] Resume across restarts without restoring an approved action. A late reply for
       another profile or an erased conversation cannot repopulate the active transcript.
-- [ ] Restart with two profiles and a temporary conversation. Verify only the intended
+- [x] Restart with two profiles and a temporary conversation. Verify only the intended
       transcript survives, confirmed activity is retained and answers about yesterday
       use the selected profile alone.
 

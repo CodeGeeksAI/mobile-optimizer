@@ -169,7 +169,13 @@ def apply_group(device, group: dict) -> list:
     """Carry out one group; return its result row."""
     if group["action"] == TRIM_CACHES:
         freed = trim_app_caches(device)
-        runlog.record(device.serial, group["id"], "dropped every app cache", None)
+        runlog.record(
+            device.serial,
+            group["id"],
+            "dropped every app cache",
+            None,
+            outcome="complete",
+        )
         return [group["id"], None, freed, 0]
     remove_command = (
         REMOVE_FILE if group["action"] == DELETE_FILES else REMOVE_EMPTY_FOLDER
@@ -185,6 +191,9 @@ def apply_group(device, group: dict) -> list:
         group["id"],
         f"removed {removed} of {len(paths)} items, {freed} bytes",
         None,
+        outcome="complete" if not survivors else "partial" if removed else "failed",
+        selected_bytes=sum(item["size"] for item in group["items"]),
+        recovery=False,
     )
     return [group["id"], removed, freed, len(survivors)]
 

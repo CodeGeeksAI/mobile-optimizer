@@ -1,6 +1,6 @@
 # 06. Find files by origin, category, name and size
 
-**Status:** ready-for-agent
+**Status:** done
 
 [Specification](../spec.md) · [User stories 10, 11](../spec.md#user-stories) · [Testing decisions](../spec.md#testing-decisions)
 
@@ -19,15 +19,15 @@ but have a bounded read-only surface.
 
 ## Acceptance criteria
 
-- [ ] Support combined source, category, name and size filters. Include camera photos,
+- [x] Support combined source, category, name and size filters. Include camera photos,
       screenshots, screen recordings, video, messaging media, downloads, documents,
       audio and APKs.
-- [ ] Identify WhatsApp, WhatsApp Business and Telegram media from available evidence
+- [x] Identify WhatsApp, WhatsApp Business and Telegram media from available evidence
       without asserting a sender or conversation. Support case-insensitive substring and
       exact filename matching.
-- [ ] Show the source and criteria in Files. A single file matching multiple categories
+- [x] Show the source and criteria in Files. A single file matching multiple categories
       contributes one result and one size. Label uncertain classifications separately.
-- [ ] Check matching sets in both hosts and UI for nested roots, misleading names, case
+- [x] Check matching sets in both hosts and UI for nested roots, misleading names, case
       variants, equal filenames in distinct folders, an exact size boundary and no
       matches.
 

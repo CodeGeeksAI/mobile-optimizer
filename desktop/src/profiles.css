@@ -1,0 +1,14 @@
+.profiles { margin-bottom: 30px; }
+.profiles .identity { margin: 0 6px; gap: 9px; }
+.profiles button { margin: 0 0 0 auto; width: auto; padding: 6px; color: var(--accent); }
+.profiles form { display: flex; align-items: center; margin-top: 10px; }
+.profiles select, .profiles input {
+  width: 100%;
+  min-width: 0;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 7px;
+  font-size: 13px;
+}
+.profiles select, .profiles > small { display: block; margin-top: 10px; }

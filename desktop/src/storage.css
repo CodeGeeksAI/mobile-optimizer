@@ -1,0 +1,28 @@
+.storage { padding: 28px 30px; }
+.storage-header { display: flex; gap: 12px; align-items: center; justify-content: space-between; margin-bottom: 18px; }
+.storage-header button { color: var(--accent); background: var(--selected); }
+.storage-header button:disabled { opacity: .6; cursor: default; }
+.storage-card { min-width: 0; padding: 18px; border: 1px solid var(--border); border-radius: 15px; margin-bottom: 14px; }
+.storage-card p, .storage-card time { color: var(--muted); font-size: 13px; }
+.storage-card p { margin-top: 8px; }
+.storage-capacity { display: flex; flex-wrap: wrap; gap: 12px 30px; margin: 12px 0; }
+.storage-card dt { color: var(--muted); font-size: 13px; }
+.storage-capacity dd { font-size: 23px; font-weight: 650; }
+.storage-columns { display: grid; grid-template-columns: minmax(0, 1fr) clamp(205px, 30%, 355px); align-items: start; gap: 14px; }
+.storage-categories { background: var(--panel); }
+.storage-categories dl { margin-bottom: 0; }
+.storage-categories dl > div { display: flex; justify-content: space-between; gap: 12px; padding: 9px 0; border-top: 1px solid var(--border); }
+.storage-categories dd { white-space: nowrap; }
+.storage-card table { width: 100%; margin-top: 9px; border-collapse: collapse; font-size: 13px; overflow-wrap: anywhere; }
+.storage-card th, .storage-card td { padding: 7px 10px 7px 0; text-align: left; border-bottom: 1px solid var(--border); }
+.storage-card tbody tr:last-child td { border-bottom: 0; }
+.storage-card th:last-child, .storage-card td:last-child { padding-right: 0; text-align: right; white-space: nowrap; }
+@media (max-width: 860px) {
+  .storage-columns { grid-template-columns: minmax(0, 1fr); }
+  .storage-categories { grid-row: 1; }
+}
+
+.overview-suggestions { margin-top: 24px; padding-top: 20px; border-top: 1px solid var(--border); }
+.overview-suggestions button { width: 100%; justify-content: space-between; margin: 8px 0; background: var(--sidebar); text-align: left; }
+.overview-suggestions button:hover { background: var(--hover); }
+.overview-suggestions small { display: block; }

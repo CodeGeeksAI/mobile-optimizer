@@ -1,6 +1,6 @@
 # 03. Switch and name isolated phone profiles
 
-**Status:** ready-for-agent
+**Status:** done
 
 [Specification](../spec.md) · [User stories 6](../spec.md#user-stories) · [Testing decisions](../spec.md#testing-decisions)
 
@@ -19,14 +19,14 @@ across two interfaces.
 
 ## Acceptance criteria
 
-- [ ] Expose attached identities and explicit device targeting through the engine.
+- [x] Expose attached identities and explicit device targeting through the engine.
       Support an automatic single-phone choice and an explicit choice when several
       devices or emulators are present.
-- [ ] Keep editable names and last contact on the computer. Treat names as labels even
+- [x] Keep editable names and last contact on the computer. Treat names as labels even
       when two phones have the same name.
-- [ ] Scope each request and response to its originating profile. A switch clears the
+- [x] Scope each request and response to its originating profile. A switch clears the
       visible device data, pending actions and approvals from the previous profile.
-- [ ] Use two simulated phones with the same display name. Return a late result for the
+- [x] Use two simulated phones with the same display name. Return a late result for the
       first after switching and verify that the second phone's Overview stays correct.
 
 ## Blocked by

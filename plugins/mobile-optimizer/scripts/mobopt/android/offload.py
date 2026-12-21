@@ -15,7 +15,7 @@ import time
 from collections import defaultdict
 from pathlib import Path, PurePosixPath
 
-from mobopt import plans, runlog
+from mobopt import plans, runlog, trash
 from mobopt.android.files import (
     CATEGORY_EXTENSIONS,
     IMAGES,
@@ -67,12 +67,17 @@ def media_by_size(destination: Path) -> dict[int, list[Path]]:
     index = defaultdict(list)
     for folder, subfolders, names in os.walk(destination):
         subfolders[:] = [
-            name for name in subfolders if name not in SKIPPED_DESTINATION_FOLDERS
+            name
+            for name in subfolders
+            if name not in SKIPPED_DESTINATION_FOLDERS
+            and name.casefold() != trash.FOLDER.casefold()
         ]
         for name in names:
             if name.rsplit(".", 1)[-1].lower() in MEDIA_EXTENSIONS:
                 path = Path(folder, name)
-                index[path.stat().st_size].append(path)
+                # Expiring trash is never proof of a permanent archive, even via a link.
+                if not path.is_symlink() and path.is_file():
+                    index[path.stat().st_size].append(path)
     return index
 
 
@@ -80,7 +85,10 @@ def require_destination(destination: str) -> Path:
     path = Path(destination).expanduser()
     if not path.is_dir():
         raise OptimizerError(f"destination folder does not exist: {path}")
-    return path.resolve()
+    resolved = path.resolve()
+    if any(part.casefold() == trash.FOLDER.casefold() for part in resolved.parts):
+        raise OptimizerError("choose an archive outside managed trash")
+    return resolved
 
 
 def plan(
@@ -199,7 +207,11 @@ def archive_one(
     if existing:
         return ALREADY_ARCHIVED, str(existing), True
     target = destination / item["year"] / item["month"] / name
-    if target.exists():
+    if (
+        target.is_symlink()
+        or target.parent.resolve() != target.parent
+        or target.exists()
+    ):
         return KEPT_NAME_TAKEN, str(target), False
     if not copy_verified(device, item, target, digest):
         return KEPT_COPY_DIFFERS, str(target), False

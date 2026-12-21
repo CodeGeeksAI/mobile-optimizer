@@ -8,6 +8,15 @@ Android is supported today. Nothing is installed on the phone.
 
 > Leggi questa guida in italiano: [LEGGIMI.md](LEGGIMI.md).
 
+[Desktop development on macOS](desktop/DEVELOPMENT.md) · [Design and local vs. AI operations](docs/desktop.md)
+
+**Mac app in development** · On Apple Silicon, open **Mobile Optimizer**
+and connect your Android phone with a data cable. The app includes Python.
+If ADB is missing, review the download and license before choosing to install
+it. Follow the USB debugging and authorization prompts. No assistant account
+is needed for local browsing. See the [build guide](desktop/DEVELOPMENT.md).
+Distribution and real-device checks are still pending.
+
 ## Contents
 
 - [What it does](#what-it-does)
@@ -36,6 +45,7 @@ Android is supported today. Nothing is installed on the phone.
 | --- | --- | --- |
 | `/mobile-doctor` | Checks adb, the cable connection and the authorization | no |
 | `/mobile-storage` | Where the space went: totals, space by kind, heaviest folders, largest files | no |
+| `/mobile-files` | Browse, copy, move or delete selected files | confirmed moves or deletions |
 | `/mobile-cleanup` | Junk that can be deleted, by group: app caches, temporary files, installers, sent-media copies, empty folders | only the groups you approve |
 | `/mobile-performance` | Memory and CPU, top 5 apps for each, then cache trim, background cleanup, shorter animations, app recompilation | only the actions you approve |
 | `/mobile-apps` | Apps by size and last use, preinstalled apps that can be removed, uninstall and data reset | only the apps you approve |
@@ -68,9 +78,9 @@ One more difference: this plugin has nothing to sell you after the scan, so it h
 
 ## What it cannot do
 
-- **It needs a computer and a cable**, and an agent (Claude Code or Codex) to drive it. The scripts are free; the agent you use may not be.
+- **Live readings need a computer and a cable.** The CLI and local desktop controls work without an AI account. The plugin needs Codex or Claude Code.
 - **No root.** System partitions and the private data of other apps (`/data/data`) are out of reach. So are the Secure Folder and work profiles.
-- **Deleted files do not come back.** There is no recycle bin behind `cleanup` or `apps clear-data`.
+- **Grouped cleanup and clearing app data are permanent.** Trash applies to selected files in `/mobile-files`.
 - **Antivirus coverage.** `/mobile-health` reports device indicators. `/mobile-security scan` checks accessible installed APKs with separately installed ClamAV signatures.
 - **No miracle speed-ups.** A phone that is slow because its storage is nearly full, or because one app misbehaves, can be helped. A phone that is slow because its hardware is old cannot. The plugin reports measured numbers and promises no percentage.
 - **Android only, for now.** iOS exposes far less to a computer; support is not written yet.
@@ -100,6 +110,13 @@ This plugin sends adb commands on your behalf. Without adb installed on the comp
 | Between them | A USB cable that carries data; many cheap cables only charge |
 
 ## Step 1: install adb on the computer
+
+If ADB is missing on macOS, use the app’s setup guide or ask
+`/mobile-doctor` to preview `setup adb`. Check the destination and read
+[Google’s terms](https://developer.android.com/studio/terms). Only after
+explicit consent, `setup adb --confirm` downloads and verifies Platform-Tools
+for Mobile Optimizer. Your shell’s `PATH` stays unchanged. Run `doctor` to
+check the result.
 
 **macOS** (with [Homebrew](https://brew.sh)):
 
@@ -133,7 +150,8 @@ winget install Google.PlatformTools
 
 **Any system, by hand:** download "SDK Platform-Tools" from <https://developer.android.com/tools/releases/platform-tools>, unzip it, and add the folder to your `PATH`.
 
-Check that it works:
+If you used guided setup, use `/mobile-doctor` for this and subsequent
+ADB checks. For an installation on your shell’s `PATH`, run these commands.
 
 ```bash
 adb version
@@ -250,9 +268,20 @@ Run this first. It checks that adb is installed, that the phone is attached and 
 | Security patch | 2026-10-01 |
 | Battery | 85% |
 
+The desktop Overview and the plugin use the same local check. It requires no AI
+account. A report can succeed while the phone still needs authorization. For
+automation, run `--json doctor` and check that `data.status` is `ready` before
+using `data.phone`. Choose a device with `--serial` if several are attached.
+When none appears, try a data cable and check USB debugging. Only accept the
+authorization prompt on a computer you trust.
+
+Use `profiles` to see saved phones even when disconnected. To assign a local
+name, ask the agent to preview `--serial SERIAL profiles --name "Work phone"`
+and confirm the device. Two profiles can have the same name.
+
 ### `/mobile-storage`
 
-A read-only report in five tables: totals, space by kind as Android accounts for it, files by type, heaviest folders, and the largest files.
+The read-only report shows totals, Android’s cached categories, scan coverage, files by type, heaviest folders and largest files.
 
 ```text
 /mobile-storage
@@ -271,6 +300,190 @@ A read-only report in five tables: totals, space by kind as Android accounts for
 | --- | --- | --- | ---: |
 | /sdcard/DCIM/Camera/20240815_101500.mp4 | Videos | 2024-08-15 | 3.9 GB |
 | /sdcard/DCIM/Camera/20230710_183000.mp4 | Videos | 2023-07-10 | 2.7 GB |
+
+Check the measurement time. Android categories may be older than the file
+scan. Missing values remain unknown and partial totals cover only readable
+items.
+
+In Overview, choose **Find files to review**. The app measures screenshots
+and videos of at least 100 MiB locally. Select a suggestion to see its
+matching files. These figures describe occupied space. Opening a group
+leaves the selection unchanged and uses no AI. The plugin offers the
+same measurements with `storage --suggestions`.
+
+The desktop saves dated measurements under `storage-reports/` in the
+local data folder. Reports can include personal filenames. With the phone
+disconnected, select its profile and open Storage to read the last report.
+Check its date and coverage. Reconnect that phone for a current value.
+
+### Desktop assistant and billing
+
+Checking the phone, scanning, filtering and previewing files run on the Mac.
+In the plugin your question is already part of a Codex or Claude Code
+conversation. In the desktop app you choose when to submit a provider request.
+
+- **Codex** offers [Sign in with ChatGPT](https://developers.openai.com/siwc/token-sharing-open-source/sign-in)
+  for eligible plans. Review the app name in your browser before authorizing.
+- **Claude** in the app uses a personal Claude Console API key with API
+  billing. The plugin remains available in the official Claude Code client
+  with its [own sign-in](https://code.claude.com/docs/en/legal-and-compliance).
+  The app never imports the client’s credentials.
+- **Personal API** is a separate choice and may incur charges. Use the dedicated
+  key field. Never paste the key into chat. Reaching a plan limit never switches
+  you to API billing.
+- To explain storage use, the assistant receives your question and aggregate
+  measurements. Leave personal details out of the question. Your local results
+  stay available if the provider fails.
+
+A green dot beside Codex means a ChatGPT session is saved and available
+locally. Reopening the app checks `assistant status --provider codex --billing plan`
+without contacting OpenAI. Access is confirmed on the next provider request.
+Choose **Use local features only** to pause Codex across restarts.
+
+“Show me the 5 largest videos” applies an editable local filter. The plugin
+equivalent is `files scan --category video --largest 5`. Matches appear
+largest first, without selecting files or sending a question to the provider.
+“Show the latest 5 photos” replaces the previous filter with
+`files scan --category image --latest 5`. It uses the date evidence for each
+source, keeps uncertain dates separate and leaves the selection unchanged.
+Use **Filters** to adjust the category, source, order or count. Open file
+name, dates or size for more options. **Accessible folders only** explains
+which locations the scan skipped when that information is available.
+
+Ask “What percentage of storage is free?” to get a provider explanation.
+
+Automatic is the default model choice. Change it for the next question.
+A catalog entry does not guarantee access. Open the response details to
+review the reported model, shared data, request tokens and session totals.
+Missing measurements stay unknown. Any cost estimate is separate from the
+provider’s bill.
+
+Try “Move all photos from summer 2024”. The app opens Files with editable
+criteria and a selection. Uncheck a photo, then type “Exclude July”.
+Undo reverses the last edit. Locally recognized requests need no account.
+For more complex questions the provider can propose filters for local
+validation. You still approve the final action. Searching for “sea” in
+filenames is different from recognizing a beach in an image. Content
+recognition is unavailable.
+
+Try “Free 20 GB without touching photos or videos from 2024 onward”.
+Adjust the proposed files or target and check the remaining shortfall.
+For example, excluding 2023 from a 20.4 GB selection might leave 7.5 GB,
+still 12.5 GB short. A copy frees zero space on the phone. For a move,
+choose a destination, review the list and compare the actual change
+after completion with the estimate.
+
+#### Conversations on this computer
+
+Open **Conversations** in the phone profile to reopen or erase a discussion.
+History starts on. Turn it off to stop saving new turns or start a temporary
+chat. The app stores text in `conversations/history.sqlite3` in the local
+data folder with user-only permissions and no additional encryption.
+Opening old text never restores approval. Deleting a conversation leaves
+activity, saved preferences and any history kept by the provider untouched.
+
+With the phone disconnected, try “What changed yesterday?” or “How much
+space was free?”. These local answers use the selected profile’s activity
+or the date of the stored report. Reconnect for a current measurement.
+
+### `/mobile-files`
+
+“Show me the files on my phone.” Browse accessible shared files, including
+downloads and chat media, without selecting anything. The app shows early
+results during the scan. Cancelling or encountering unreadable folders can
+leave totals incomplete.
+
+```sh
+python3 plugins/mobile-optimizer/scripts/mobile_optimizer.py --json files scan --stream
+```
+
+“Select these files” marks the rows and calculates their size. You can
+exclude items, narrow the results and undo your last edit. During a scan,
+Select all covers the matches already available. For automation,
+`--json files select` takes the selection on standard input. Selecting
+never transfers or deletes a file.
+
+“Show me WhatsApp videos with beach in the name.” Combine source, type,
+name and size. WhatsApp Business is a separate source. A screenshot-like
+name can be a clue. Review uncertain matches before marking them.
+
+```sh
+python3 plugins/mobile-optimizer/scripts/mobile_optimizer.py files scan --source whatsapp --category video --name beach
+```
+
+“Show my summer 2024 photos” uses an editable June 1 to August 31 range,
+inclusive. Camera photos use capture evidence then a valid filename date.
+For “WhatsApp in 2026”, check the date source. A file date cannot prove
+when a message arrived. Uncertain results stay separate.
+
+```sh
+python3 plugins/mobile-optimizer/scripts/mobile_optimizer.py files scan --category camera-photo --date-from 2024-06-01 --date-to 2024-08-31
+```
+
+To copy, mark files, choose **Copy** and select a Mac folder, external drive
+or mounted NAS. You can remember or forget that destination for this phone.
+Review the list, path and size before confirming. The app verifies content
+with SHA-256 and keeps originals on the phone. An identical copy may already
+exist under another name. A different file is never overwritten.
+
+**Move** needs its own review and confirmation. Even an original archived
+under a different name may be removed after verification. Changed or
+unverified originals stay on the phone. Use **Activity** for this profile’s
+past operations. For a local summary, run `--serial SERIAL journal --summary`
+with optional `--date-from` and `--date-to` bounds. Other activity on the
+phone can also affect measured free space.
+
+If a cable comes loose, reconnect the original phone and storage. Check
+`--serial SERIAL transfer pending` and review the job before resuming.
+The app rechecks completed copies.
+
+Use the grid or browse the list to inspect photos. Opening a preview never
+marks the file. Thumbnails stay in memory during the session by default.
+In **Settings**, keep them on the computer for this phone or clear them
+independently of history and recoverable files.
+
+Open audio, video and PDFs from the details panel. To bound memory use,
+local previews accept photos and PDFs up to 16 MiB and audio and video
+up to 48 MiB. Playback also depends on the Mac’s codecs. Details and
+selection remain available for unsupported files.
+
+“Select all screenshots and delete them from my phone” prepares an
+editable selection. Review the list and trash volume. Only after approval
+does the engine copy each file to trash on the computer or chosen external
+drive, verify it and remove the original. If the drive is missing or full
+the operation never falls back to permanent deletion.
+
+**Permanent deletion** requires a separate choice and fresh approval.
+It creates no copy and cannot be undone. The CLI requires `--permanent`
+both when planning and when applying the operation.
+
+#### Computer trash
+
+Open **Computer trash** to see how much space each disk uses for recovery.
+The default retention is 30 days. Choose 7, 15, 30, 60 or 90 days per disk,
+or manual removal only. Shortening retention makes older copies eligible
+sooner. Review and confirm removal of expired copies or emptying the trash
+separately. Both are permanent. Reconnect a missing disk to check its copies.
+
+Choose **Recover to computer** to save one verified copy to a folder,
+even without USB. Review the destination before confirming. Pick a
+different folder if the file already exists. The trash copy stays intact.
+
+**Restore to phone** is the only file upload allowed. Reconnect the original
+phone and review one trash entry and its original shared-storage location.
+The parent folder must exist and the filename must be free. After approval,
+the app writes and verifies the file. Allow temporary space on the computer
+for one copy. The recovery copy stays available.
+An interruption can leave an incomplete file. Inspect it before retrying,
+or recover to a computer folder instead.
+
+#### Several requests together
+
+“Move the 2023 photos to the NAS and delete that year’s screenshots”
+can match a screenshot twice. Assign each overlap to the transfer or
+trash, or skip it. The estimate counts a file once. Check the NAS folder
+and review each operation separately. Declining one never approves the
+other. A changed file or missing destination requires another review.
 
 ### `/mobile-cleanup`
 
@@ -628,6 +841,11 @@ Plans, per-file reports and the journal are written on the computer, under:
 ```
 
 The scan stores package and component results locally. Updating signatures contacts ClamAV's database service. These files list your file names and installed apps: keep them out of shared folders and repositories. Set `MOBILE_OPTIMIZER_HOME` to use another folder.
+
+Under the same home folder, `profiles.sqlite3` stores local labels,
+`transfers/` stores plans, progress and recovery references, and
+`chatgpt/` can contain authorized session data. Protect the whole folder.
+Choosing external trash leaves these records on the computer.
 
 ## Use it without an agent
 

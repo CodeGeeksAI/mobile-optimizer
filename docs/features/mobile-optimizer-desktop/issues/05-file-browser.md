@@ -1,6 +1,6 @@
 # 05. Browse a large collection progressively
 
-**Status:** ready-for-agent
+**Status:** done
 
 [Specification](../spec.md) · [User stories 9](../spec.md#user-stories) · [Testing decisions](../spec.md#testing-decisions)
 
@@ -19,15 +19,15 @@ scanner, CLI and desktop.
 
 ## Acceptance criteria
 
-- [ ] Publish progressive read-only results and a distinct final report through the
+- [x] Publish progressive read-only results and a distinct final report through the
       engine. Preserve legacy report output and machine-readable error handling.
-- [ ] Cover accessible shared collections including downloads and chat media. Exclude
+- [x] Cover accessible shared collections including downloads and chat media. Exclude
       technical thumbnails, cache and private app areas. Show the sources searched and
       partial coverage.
-- [ ] Keep list navigation responsive, allow cancellation and discard late updates after
+- [x] Keep list navigation responsive, allow cancellation and discard late updates after
       a new scan. Make a failed or incomplete scan distinguishable from an empty
       successful scan.
-- [ ] With 20,000 simulated files and one unreadable source, show usable rows before
+- [x] With 20,000 simulated files and one unreadable source, show usable rows before
       completion, preserve the gap at the end and check stable counts and identities
       across the plugin and UI.
 

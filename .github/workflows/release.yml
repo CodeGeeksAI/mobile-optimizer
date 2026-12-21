@@ -33,7 +33,7 @@ jobs:
         run: |
           python3 .github/scripts/release_labels.py
 
-  # Bump both plugin manifests, commit on main, and tag the commit
+  # Bump both plugins and the desktop app in one tagged commit
   release:
     needs: check-release
     if: needs.check-release.outputs.should_release == 'true'
@@ -61,9 +61,53 @@ jobs:
           MERGE_SHA: ${{ github.event.pull_request.merge_commit_sha }}
         run: bash .github/scripts/commit_release.sh
 
-  # Create GitHub Release
+  stage:
+    needs: release
+    runs-on: macos-latest
+    environment: macos-distribution
+    outputs:
+      receipt: ${{ steps.stage.outputs.receipt }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: v${{ needs.release.outputs.new_version }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: npm ci && npm run package:mac
+        working-directory: desktop
+      - uses: apple-actions/import-codesign-certs@v3
+        with:
+          p12-file-base64: ${{ secrets.APPLE_CERTIFICATE }}
+          p12-password: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+      - name: Sign, notarize and staple the tested app
+        env:
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
+          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+        run: bash desktop/sign_macos.sh
+      - name: Verify the extracted archives
+        id: stage
+        env:
+          NEW_VERSION: ${{ needs.release.outputs.new_version }}
+        run: python3 .github/scripts/release_assets.py stage "v$NEW_VERSION"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-${{ needs.release.outputs.new_version }}
+          path: dist/
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 7
+
   create-github-release:
-    needs: [check-release, release]
+    needs: [check-release, release, stage]
+    environment: release-acceptance
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -78,12 +122,10 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Package and validate extracted plugin
-        env:
-          NEW_VERSION: ${{ needs.release.outputs.new_version }}
-        run: |
-          python3 .github/scripts/package_release.py "v${NEW_VERSION}" \
-            "dist/mobile-optimizer-plugin-${NEW_VERSION}.tar.gz"
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-${{ needs.release.outputs.new_version }}
+          path: dist/
 
       - name: Generate release notes
         id: release-notes
@@ -108,6 +150,11 @@ jobs:
 
           $COMMITS
 
+          ## macOS (Apple Silicon)
+
+          Extract the ZIP and drag Mobile Optimizer to Applications.
+          Python is included. The app guides you through Android Platform-Tools setup.
+
           ## Claude Code
 
           \`\`\`bash
@@ -128,24 +175,17 @@ jobs:
           Update: \`codex plugin marketplace upgrade codegeeks-mobile-optimizer\`, then
           \`codex plugin add mobile-optimizer@codegeeks-mobile-optimizer\`. Start a fresh session.
 
-          Prerequisites on the computer: adb (Android platform-tools) and Python 3.10 or later.
+          Standalone plugin prerequisites: adb (Android platform-tools) and Python 3.10 or later.
           Nothing is installed on the phone.
 
-          Release type: \`${RELEASE_TYPE}\`, plugin version \`${NEW_VERSION}\`.
+          Release type: \`${RELEASE_TYPE}\`, version \`${NEW_VERSION}\`.
 
           **Full Changelog**: ${CHANGELOG}
           EOF
 
-      - name: Create GitHub Release
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: v${{ needs.release.outputs.new_version }}
-          name: Release v${{ needs.release.outputs.new_version }}
-          body_path: release_notes.md
-          files: |
-            dist/*
-          draft: false
-          prerelease: false
-          generate_release_notes: false
+      - name: Publish the verified downloads together
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          NEW_VERSION: ${{ needs.release.outputs.new_version }}
+          RELEASE_RECEIPT: ${{ needs.stage.outputs.receipt }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: python3 .github/scripts/release_assets.py publish "v$NEW_VERSION"

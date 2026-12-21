@@ -153,6 +153,9 @@ The approved [desktop design](../../desktop.md) includes the interaction example
 
 ### Implementation tickets
 
+See the [acceptance record](acceptance.md) for the current development build,
+local test evidence and the remaining checks before distribution.
+
 Each ticket covers a demonstrable outcome. Follow its direct blockers before
 starting work. Model and thinking recommendations refer to the coding agent
 implementing the ticket. They do not set the model used by the desktop app.

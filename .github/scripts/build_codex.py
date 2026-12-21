@@ -20,6 +20,7 @@ PACKAGE = Path("plugins") / PLUGIN
 OPERATIONS = (
     "mobile-doctor",
     "mobile-storage",
+    "mobile-files",
     "mobile-cleanup",
     "mobile-performance",
     "mobile-apps",

@@ -1,0 +1,245 @@
+#!/usr/bin/env python3
+"""Simulated phone shared between the CLI and the native bridge tests."""
+
+import os
+import shlex
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from fakes import DF_OUTPUT, FIXTURES, PREVIEW_PHOTO, FakePhone, fixture, preview_png
+
+args = sys.argv[1:]
+state = os.environ["FAKE_ADB_STATE"]
+serials = [FakePhone.serial]
+if state == "pair":
+    serials.append("FAKE456")
+    state = "device"
+transfer = FakePhone({"/sdcard/DCIM/IMG_20220704.jpg": b"picture"})
+mode = os.environ.get("FAKE_SCAN", "")
+if mode == "combined":
+    transfer = FakePhone(
+        {
+            "/sdcard/DCIM/Camera/IMG_20230101.jpg": b"picture",
+            "/sdcard/Pictures/Screenshots/Screenshot_20230102.png": b"first",
+            "/sdcard/Pictures/Screenshots/Screenshot_20230103.png": b"second",
+            "/sdcard/DCIM/Camera/IMG_20240104.jpg": b"newer",
+        }
+    )
+
+
+def preview_library(serial):
+    files = {PREVIEW_PHOTO: preview_png(serial)}
+    if mode == "preview-media":
+        files["/sdcard/Download/Pages.pdf"] = (
+            FIXTURES / "preview-two-pages.pdf"
+        ).read_bytes()
+        files["/sdcard/Movies/Colors.mp4"] = (
+            FIXTURES / "preview-colors.mp4"
+        ).read_bytes()
+        files["/sdcard/Music/Tone.wav"] = (FIXTURES / "preview-note.wav").read_bytes()
+        files["/sdcard/Music/Invalid.wav"] = b"Not a WAV or any format we load"
+    return FakePhone(files)
+
+
+if args == ["version"]:
+    print("Android Debug Bridge version 1.0.41")
+elif args == ["devices"]:
+    print("List of devices attached")
+    if state != "absent":
+        for serial in serials:
+            print(f"{serial}\t{state}")
+elif mode == "restore" and args[:3] == ["-s", "FAKE123", "shell"] and state == "device":
+    import hashlib
+
+    target = Path(os.environ["MOBILE_OPTIMIZER_HOME"]) / "simulated-restore.jpg"
+    command = args[-1]
+    assert command.startswith("root=/sdcard\nfolder=/DCIM\nfile=./IMG_20220704.jpg\n")
+    if len(args) == 4:
+        assert command.endswith("echo ready") and "cat >" not in command
+        print("collision" if target.exists() else "ready")
+    else:
+        assert args[3] == "-T" and "set -C" in command
+        assert 'sha256sum < "$file"' in command
+        with target.open("xb") as output:
+            output.write(sys.stdin.buffer.read())
+        print(hashlib.sha256(target.read_bytes()).hexdigest() + "  -")
+elif (
+    args[:1] == ["-s"]
+    and args[1] in serials
+    and args[2] == "exec-out"
+    and os.environ.get("FAKE_SCAN", "").startswith("preview")
+):
+    command, flag, limit, path = shlex.split(args[3])
+    assert (command, flag) == ("head", "-c")
+    if os.environ.get("FAKE_SCAN") == "preview-blocked":
+        import time
+
+        time.sleep(20)
+    sys.stdout.buffer.write(preview_library(args[1]).files[path][: int(limit)])
+elif args[:3] == ["-s", "FAKE123", "pull"] and mode in {"transfer", "combined"}:
+    if os.environ.get("FAKE_TRANSFER_INTERRUPT"):
+        sys.exit("USB disconnected")
+    transfer.pull(args[3], args[4], 0)
+elif (
+    args[0] == "-s" and args[1] in serials and args[2] == "shell" and state == "device"
+):
+    command = args[3]
+    if command.startswith("content query "):
+        if mode == "ranking" and "datetaken" in command:
+            from datetime import datetime
+
+            for i, hour in enumerate((16, 9)):
+                stamp = int(datetime(2026, 12, 21, hour).timestamp()) * 1000
+                print(
+                    f"Row: {i} datetaken={stamp}, _size=10, date_modified=1700000000, _data=/sdcard/DCIM/Camera/photo_{i}.jpg"
+                )
+        if os.environ.get("FAKE_SCAN") == "dates":
+            from datetime import datetime
+
+            if "datetaken" in command:
+                for i, (path, day) in enumerate(
+                    [
+                        ("DCIM/Camera/IMG_20240530.jpg", "2024-06-01"),
+                        ("WhatsApp/Media/IMG-20260104-WA0001.jpg", "2025-12-15"),
+                        ("Pictures/Screenshots/example.png", "2024-08-31"),
+                    ]
+                ):
+                    stamp = int(datetime.fromisoformat(day).timestamp()) * 1000
+                    print(
+                        f"Row: {i} datetaken={stamp}, _size=10, date_modified=1700000000, _data=/storage/emulated/0/{path}"
+                    )
+            elif "lastmod" in command:
+                stamp = int(datetime(2024, 7, 5).timestamp()) * 1000
+                print(
+                    f"Row: 0 lastmod={stamp}, total_bytes=10, status=200, _data=/storage/emulated/0/Download/examples.pdf"
+                )
+    elif command.startswith("for root in /sdcard/"):
+        print("/sdcard/")
+        if os.environ.get("FAKE_SCAN", "").startswith("preview"):
+            print(
+                preview_library(args[1])._list("/sdcard/"),
+                end="",
+            )
+        elif mode in {"transfer", "combined"}:
+            print(transfer._list("/sdcard/"), end="")
+        elif os.environ.get("FAKE_SCAN") == "large":
+            print("/sdcard/DCIM")
+            for i in range(20000):
+                print(f"10\t1700000000\t/sdcard/DCIM/IMG_{i}.jpg")
+            print("find: /sdcard/Restricted: Permission denied", file=sys.stderr)
+        elif mode in {"space-goal", "ranking"}:
+            if mode == "ranking":
+                for name in (
+                    "photo_0",
+                    "photo_1",
+                    "IMG_20261220",
+                    "IMG_20261218",
+                    "IMG_20261219",
+                    "undated",
+                ):
+                    print(f"10\t1700000000\t/sdcard/DCIM/Camera/{name}.jpg")
+            for year, amount in [(2022, 2.5), (2023, 4.3), (2024, 6)]:
+                for day in (1, 2, 3):
+                    size = round(amount * 1024**3)
+                    print(
+                        f"{size}\t1700000000\t/sdcard/DCIM/Camera/VID_{year}010{day}.mp4"
+                    )
+            print("8000000000\t1700000000\t/sdcard/DCIM/Camera/VID_unknown.mp4")
+            print("8000000000\t1700000000\t/sdcard/DCIM/Camera/IMG_20220101.jpg")
+        elif mode == "goals":
+            for path in [
+                "DCIM/Camera/IMG_20240602.jpg",
+                "DCIM/Camera/IMG_20240713.jpg",
+                "DCIM/Camera/IMG_20240820.jpg",
+                "DCIM/Camera/IMG_20240902.jpg",
+                "DCIM/Camera/IMG_undated.jpg",
+                "Pictures/Screenshots/Example.png",
+                "WhatsApp/Media/IMG-20260104-WA0001.jpg",
+                "WhatsApp/Media/VID-20260104-WA0002.mp4",
+                "Movies/Mare.mp4",
+                "Movies/Barca_MARE.mp4",
+            ]:
+                print(f"10\t1700000000\t/sdcard/{path}")
+        elif os.environ.get("FAKE_SCAN") == "dates":
+            for path in [
+                "DCIM/Camera/IMG_20240530.jpg",
+                "DCIM/Camera/IMG_2024-08-31.jpg",
+                "DCIM/Camera/IMG_20240531.jpg",
+                "DCIM/Camera/IMG_20240901.jpg",
+                "DCIM/Camera/IMG_20240631.jpg",
+                "DCIM/Camera/IMG_1.jpg",
+                "WhatsApp/Media/IMG-20260104-WA0001.jpg",
+                "Pictures/Screenshots/example.png",
+                "Download/examples.pdf",
+                "Documents/trip.pdf",
+            ]:
+                print(f"10\t1700000000\t/sdcard/{path}")
+        elif os.environ.get("FAKE_SCAN") == "filters":
+            files = [
+                (
+                    100,
+                    "/sdcard/Android/media/com.whatsapp/WhatsApp/Media/WhatsApp Video/Sent/Mare.MP4",
+                ),
+                (110, "/storage/0A1B-2C3D/WHATSAPP/MEDIA/WhatsApp Video/mare.mp4"),
+                (
+                    100,
+                    "/sdcard/Android/media/com.whatsapp.w4b/WhatsApp Business/Media/WhatsApp Business Video/Mare.mp4",
+                ),
+                (100, "/sdcard/Download/WhatsApp/Mare.mp4"),
+                (
+                    200,
+                    "/sdcard/Android/media/org.telegram.messenger/Telegram/Telegram Documents/Mare.pdf",
+                ),
+                (9000, "/sdcard/Download/Example.APK"),
+                (60, "/sdcard/Pictures/Screenshots/2026/Screenshot_1.png"),
+                (60, "/sdcard/Download/Screenshot_1.png"),
+                (120, "/sdcard/DCIM/Screen recordings/Screen_Recording.mp4"),
+                (80, "/sdcard/DCIM/Camera/Travel/IMG_1.JPG"),
+                (200, "/sdcard/Music/Radio.opus"),
+            ]
+            for size, path in [*files, files[0]]:
+                print(f"{size}\t1700000000\t{path}")
+            print("done:0:/storage/0A1B-2C3D/")
+        elif os.environ.get("FAKE_SCAN") == "blocked":
+            import time
+
+            for i in range(200):
+                print(f"10\t1700000000\t/sdcard/DCIM/IMG_{i}.jpg")
+            sys.stdout.flush()
+            time.sleep(20)
+        elif os.environ.get("FAKE_SCAN") == "lost":
+            sys.exit(1)
+        print("done:0:/sdcard/")
+    elif os.environ.get("FAKE_SCAN", "").startswith("preview") and command.startswith(
+        "if [ ! -L "
+    ):
+        print(preview_library(args[1]).shell(command))
+    elif mode in {"transfer", "combined"} and command.startswith(
+        ("if [ ! -L ", "sha256sum ")
+    ):
+        print(transfer.shell(command))
+    elif command.startswith("getprop "):
+        print("Example\nTest Phone\n15\n35\n2026-01-01")
+    elif command == "dumpsys battery":
+        print("level: 75" if args[1] == FakePhone.serial else "level: 56")
+    elif command == "dumpsys diskstats":
+        if os.environ.get("FAKE_STORAGE") == "missing":
+            sys.exit("Can't find service: diskstats")
+        print(fixture("diskstats.txt"), end="")
+    elif command.startswith("find ") and "find exit %s" in command:
+        if os.environ.get("FAKE_STORAGE") == "partial":
+            print("find: /sdcard/Restricted: Permission denied")
+        if os.environ.get("FAKE_STORAGE") not in {"empty", "missing"}:
+            print("1280\t1700000000\t/sdcard/DCIM/Camera/test.jpg")
+            print("2048\t1700000000\t/sdcard/Movies/test.mp4")
+        code = 1 if os.environ.get("FAKE_STORAGE") == "partial" else 0
+        print(f"\nfind exit {code}")
+    elif command == "df -k /data":
+        if os.environ.get("FAKE_STORAGE") == "failed":
+            sys.exit("device disconnected")
+        print(DF_OUTPUT, end="")
+    else:
+        sys.exit("Unexpected shell command")
+else:
+    sys.exit("Unexpected adb arguments")

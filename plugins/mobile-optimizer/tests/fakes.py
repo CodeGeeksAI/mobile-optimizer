@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import hashlib
 import shlex
+import struct
+import zlib
 from pathlib import Path
 
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -16,6 +18,29 @@ DF_OUTPUT = (
 
 def fixture(name: str) -> str:
     return (FIXTURES / name).read_text(encoding="utf-8")
+
+
+PREVIEW_PHOTO = "/sdcard/DCIM/Sample.png"
+
+
+def preview_png(serial):
+    def chunk(kind, data):
+        content = kind + data
+        return (
+            struct.pack(">I", len(data))
+            + content
+            + struct.pack(">I", zlib.crc32(content))
+        )
+
+    rgb = b"\xfb\x25\x26" if serial == "FAKE123" else b"\x10\x8c\xeb"
+    return b"".join(
+        (
+            b"\x89PNG\r\n\x1a\n",
+            chunk(b"IHDR", struct.pack(">IIBBBBB", 1, 1, 8, 2, 0, 0, 0)),
+            chunk(b"IDAT", zlib.compress(b"\0" + rgb)),
+            chunk(b"IEND", b""),
+        )
+    )
 
 
 class FakePhone:
@@ -41,9 +66,26 @@ class FakePhone:
 
     def shell(self, command, timeout=0, tolerate_failure=False):
         self.commands.append(command)
+        if command.startswith("if [ ! -L ") and "then echo removed" in command:
+            path = shlex.split(command.split("&& rm -f ")[1].split(" && [ ! -e")[0])[0]
+            if path not in self.files:
+                return "refused"
+            identity = f"{len(self.files[path])}:{MODIFIED}:2:44:{MODIFIED}"
+            digest = hashlib.sha256(self.files[path]).hexdigest()
+            if f'= "{identity}"' not in command or f'= "{digest}"' not in command:
+                return "refused"
+            return "refused" if self._remove([path]) else "removed"
+        if command.startswith("if [ ! -L ") and "stat -c '%s:%Y:%d:%i:%Z'" in command:
+            path = shlex.split(command.split("; then stat -c ")[1].split("; elif")[0])[
+                1
+            ]
+            if path not in self.files:
+                return "missing"
+            return f"{len(self.files[path])}:{MODIFIED}:2:44:{MODIFIED}"
         words = shlex.split(command.split(";")[0])
         if words[:1] == ["find"] and "-type" in words and "f" in words:
-            return self._list(words[1])
+            listing = self._list(words[1])
+            return listing + "\nfind exit 0\n" if "find exit %s" in command else listing
         if words[:1] == ["sha256sum"]:
             return self._sha256(words[1])
         if words[:2] == ["rm", "-f"]:

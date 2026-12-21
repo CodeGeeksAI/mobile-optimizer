@@ -1,0 +1,12 @@
+.computer-trash { max-width: 930px; padding: 28px; overflow-wrap: anywhere; }
+.computer-trash article { margin: 18px 0; }
+.computer-trash header, .computer-trash article > div { display: grid; justify-items: start; gap: 7px; padding: 16px; }
+.computer-trash header { background: var(--sidebar); border-radius: 12px; }
+.computer-trash h3 { margin: 0; }
+.computer-trash article > div { border-bottom: 1px solid var(--border); }
+.computer-trash span, .computer-trash small { color: var(--muted); }
+.computer-trash fieldset { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; border: 0; margin: 10px 0; }
+.computer-trash article section { border: 1px solid var(--accent); margin: 14px 0; border-radius: 12px; padding: 16px; }
+.computer-trash ul { max-height: 200px; overflow-y: auto; }
+.computer-trash .primary { margin-left: 10px; }
+.computer-trash .recovery-actions { display: flex; flex-wrap: wrap; gap: 10px; }

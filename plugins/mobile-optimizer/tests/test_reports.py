@@ -109,6 +109,58 @@ def test_storage_report_ranks_files_types_and_folders():
     ]
     assert not any(command.startswith(("rm", "rmdir")) for command in phone.commands)
 
+    assert report.data["serial"] == "FAKE123"
+    assert report.data["measured_at"].endswith("+00:00")
+    assert report.data["files"]["bytes"] == 1350
+    assert report.data["android_categories"]["rows"][0] == {
+        "name": "Videos",
+        "bytes": 51563585536,
+    }
+    assert "cached Android category estimates" in to_markdown(report)
+
+
+@pytest.mark.parametrize(
+    ("listing", "coverage", "count", "size"),
+    [
+        ("\nfind exit 0\n", "complete", 0, 0),
+        ("find: permission denied\n\nfind exit 1\n", "unavailable", None, None),
+        (
+            "2048\t1700000000\t/sdcard/b.pdf\nfind: permission denied\n\nfind exit 1\n",
+            "partial",
+            1,
+            2048,
+        ),
+    ],
+)
+def test_storage_distinguishes_empty_from_unreadable(listing, coverage, count, size):
+    class FixturePhone(FakePhone):
+        def shell(self, command, **options):
+            if command.startswith("find "):
+                return listing
+            return super().shell(command, **options)
+
+    phone = FixturePhone(outputs={"dumpsys diskstats": "Permission Denial"})
+    report = storage.storage_report(phone, "/sdcard", top=5)
+    assert report.data["android_categories"] == {"status": "unavailable", "rows": []}
+    measured = report.data["files"]
+    assert (measured["status"], measured["count"], measured["bytes"]) == (
+        coverage,
+        count,
+        size,
+    )
+    assert "did not provide readable cached category estimates" in to_markdown(report)
+
+
+def test_storage_keeps_android_categories_when_app_array_is_malformed():
+    phone = FakePhone(
+        outputs={"dumpsys diskstats": "Videos Size: 42\nApp Sizes: [1, broken]"}
+    )
+    report = storage.storage_report(phone, "/sdcard", top=5)
+    assert report.data["android_categories"] == {
+        "status": "cached",
+        "rows": [{"name": "Videos", "bytes": 42}],
+    }
+
 
 def test_top_memory_reads_only_the_per_process_section():
     rows = performance.parse_top_memory(fixture("meminfo.txt"), 3)

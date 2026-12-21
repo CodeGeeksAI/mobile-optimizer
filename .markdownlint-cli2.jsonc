@@ -9,5 +9,5 @@
     "MD060": false                     // table-pipe-spacing: cosmetic
   },
   "globs": ["**/*.md"],
-  "ignores": ["node_modules", ".git"]
+  "ignores": ["**/node_modules/**", "desktop/src-tauri/target/**", "desktop/dist/**", ".git"]
 }

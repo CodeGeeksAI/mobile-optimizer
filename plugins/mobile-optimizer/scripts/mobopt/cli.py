@@ -9,7 +9,18 @@ from __future__ import annotations
 import argparse
 import sys
 
-from mobopt import runlog
+from mobopt import (
+    activity,
+    assistant,
+    combined,
+    conversations,
+    file_scan,
+    preview,
+    runlog,
+    selection,
+    storage_history,
+)
+from mobopt import deletion, transfer, trash_management
 from mobopt.android import (
     ad_check,
     apps,
@@ -22,11 +33,14 @@ from mobopt.android import (
     security,
     security_removal,
     storage,
+    storage_suggestions,
 )
-from mobopt.android.adb import require_usb, select_device
+from mobopt.android.adb import AdbError, require_usb, select_device
 from mobopt.android.doctor import doctor
 from mobopt.android.files import SHARED_STORAGE
+from mobopt.android.setup import SetupError, setup_adb
 from mobopt.errors import OptimizerError
+from mobopt.profiles import add_profiles, profile_report, saved_profiles
 from mobopt.render import Column, Report, Table, to_json, to_markdown
 
 CONFIRM_HELP = "apply the change; without this flag nothing is changed"
@@ -71,9 +85,41 @@ def build_parser() -> argparse.ArgumentParser:
 
     commands.add_parser("doctor", help="check adb and the connection to the phone")
 
+    setup_parser = commands.add_parser("setup", help="install local prerequisites")
+    setup_steps = setup_parser.add_subparsers(dest="step", required=True)
+    setup_adb_parser = setup_steps.add_parser(
+        "adb", help="install Platform-Tools on macOS"
+    )
+    setup_adb_parser.add_argument(
+        "--confirm",
+        action="store_true",
+        help="accept the Android SDK terms and install",
+    )
+
+    profiles_parser = commands.add_parser("profiles", help="list or name saved phones")
+    profiles_parser.add_argument("--name", help="local display name for --serial")
+    profiles_parser.add_argument("--confirm", action="store_true", help=CONFIRM_HELP)
+
+    assistant.arguments(commands)
+    conversations.arguments(commands)
+    file_scan.arguments(commands)
+    transfer.arguments(commands)
+    deletion.arguments(commands)
+    trash_management.arguments(commands)
+
     storage_parser = commands.add_parser("storage", help="report where the space went")
     storage_parser.add_argument("--top", type=int, default=DEFAULT_TOP_FILES)
     storage_parser.add_argument("--root", default=SHARED_STORAGE)
+    storage_mode = storage_parser.add_mutually_exclusive_group()
+    storage_mode.add_argument(
+        "--suggestions", action="store_true", help="measure browse-only storage groups"
+    )
+    storage_mode.add_argument(
+        "--save", action="store_true", help="save a dated report locally"
+    )
+    storage_mode.add_argument(
+        "--saved", action="store_true", help="open the latest report without adb"
+    )
 
     cleanup_parser = commands.add_parser("cleanup", help="find and delete junk")
     cleanup_steps = cleanup_parser.add_subparsers(dest="step", required=True)
@@ -198,7 +244,16 @@ def build_parser() -> argparse.ArgumentParser:
         dns_step.add_argument("--confirm", action="store_true", help=CONFIRM_HELP)
 
     commands.add_parser("health", help="check for signs of tampering or wear")
-    commands.add_parser("journal", help="list the changes applied so far")
+    journal = commands.add_parser(
+        "journal", help="list changes locally, optionally scoped by --serial"
+    )
+    journal.add_argument("--date-from", help="first day, inclusive (YYYY-MM-DD)")
+    journal.add_argument("--date-to", help="last day, inclusive (YYYY-MM-DD)")
+    journal.add_argument(
+        "--summary",
+        action="store_true",
+        help="only counts and known byte totals for one phone",
+    )
     return parser
 
 
@@ -268,10 +323,18 @@ def run_dns(device, arguments) -> Report:
     return dns.restore(device, arguments.plan, arguments.confirm)
 
 
+def run_storage(device, arguments) -> Report:
+    if arguments.suggestions:
+        return storage_suggestions.measure(device)
+    report = storage.storage_report(device, arguments.root, arguments.top)
+    if arguments.save:
+        storage_history.save(report)
+        saved_profiles(seen=device.serial)
+    return report
+
+
 DEVICE_COMMANDS = {
-    "storage": lambda device, arguments: storage.storage_report(
-        device, arguments.root, arguments.top
-    ),
+    "storage": run_storage,
     "security": run_security,
     "dns": run_dns,
     "cleanup": run_cleanup,
@@ -283,10 +346,37 @@ DEVICE_COMMANDS = {
 
 
 def build_report(arguments) -> Report:
+    if arguments.command == "storage" and arguments.saved:
+        return storage_history.latest(arguments.serial)
+    if arguments.command == "trash":
+        return trash_management.report(arguments)
+    if arguments.command == "delete":
+        return deletion.report(arguments)
+    if arguments.command == "transfer":
+        return transfer.report(arguments)
+    if arguments.command == "conversations":
+        return conversations.report(arguments)
+    if arguments.command == "assistant":
+        return assistant.run(arguments)
     if arguments.command == "doctor":
-        return doctor(arguments.serial)
+        report = doctor(arguments.serial)
+        add_profiles(report.data)
+        return report
+    if arguments.command == "setup":
+        return setup_adb(arguments.confirm)
+    if arguments.command == "profiles":
+        return profile_report(arguments.serial, arguments.name, arguments.confirm)
     if arguments.command == "journal":
-        return journal_report()
+        if (
+            arguments.serial is None
+            and not arguments.summary
+            and arguments.date_from is None
+            and arguments.date_to is None
+        ):
+            return journal_report()
+        return activity.report(
+            arguments.serial, arguments.date_from, arguments.date_to, arguments.summary
+        )
     device = select_device(arguments.serial)
     return DEVICE_COMMANDS[arguments.command](device, arguments)
 
@@ -294,8 +384,31 @@ def build_report(arguments) -> Report:
 def main(argv: list[str] | None = None) -> int:
     arguments = build_parser().parse_args(argv)
     try:
-        report = build_report(arguments)
+        if arguments.command == "files":
+            if arguments.step == "scan":
+                return file_scan.run(arguments)
+            if arguments.step == "select":
+                report = selection.report(arguments)
+            elif arguments.step == "combine":
+                report = combined.report(arguments)
+            elif arguments.step == "preview":
+                report = preview.report(arguments, file_scan.cancel_on_eof)
+            else:
+                report = file_scan.filter_report(arguments)
+        else:
+            report = build_report(arguments)
     except OptimizerError as problem:
+        if arguments.command == "doctor" and arguments.json:
+            status = problem.code if isinstance(problem, AdbError) else "adb_error"
+            data = {"status": status, "devices": []}
+            add_profiles(data)
+            print(to_json(Report("Connection check", data=data)))
+        if (
+            arguments.command == "setup"
+            and arguments.json
+            and isinstance(problem, SetupError)
+        ):
+            print(to_json(Report("ADB setup", data={"status": problem.status})))
         print(f"error: {problem}", file=sys.stderr)
         return 2
     print(to_json(report) if arguments.json else to_markdown(report))

@@ -1,6 +1,6 @@
 # 31. Verify the release candidate on Mac and Android
 
-**Status:** ready-for-agent
+**Status:** blocked
 
 [Specification](../spec.md) · [User stories 1, 45, 46](../spec.md#user-stories) · [Testing decisions](../spec.md#testing-decisions)
 
@@ -33,9 +33,16 @@ results while protecting test data.
 - [ ] Record candidate tag, platform, architecture, phone model, OS versions, actual
       passes, failures and untested cases. Verify English and Italian guidance, light
       and dark views and parity with both hosts.
-- [ ] Do not claim acceptance from simulations or missing hardware. Block release
+- [x] Do not claim acceptance from simulations or missing hardware. Block release
       readiness on required failures or unverified paths. This ticket records evidence
       without automatically publishing the release.
+
+## Evidence
+
+See the [acceptance record](../acceptance.md) for the development build,
+simulated checks and the remaining tests. The packaged engine matches
+the standalone CLI in the local scenarios. Live host, hardware and account
+checks remain outstanding. Publication requires an accepted signed candidate.
 
 ## Blocked by
 

@@ -1,0 +1,501 @@
+"""Owner-facing transfer commands with only an invented phone and archive."""
+
+import io
+import json
+import sys
+from pathlib import Path
+
+import pytest
+
+from fakes import MODIFIED, FakePhone
+from mobopt import runlog, selection, transfer_plan
+from mobopt.android.browser import file_id
+from mobopt.cli import main
+
+PHOTO = "/sdcard/DCIM/IMG_20220704.jpg"
+DOCUMENT = "/sdcard/Download/Notes.txt"
+OTHER = "/sdcard/Download/Other.pdf"
+
+
+@pytest.fixture
+def phone(monkeypatch):
+    device = FakePhone({PHOTO: b"picture", DOCUMENT: b"notes"})
+    monkeypatch.setattr("mobopt.transfer.select_device", lambda serial: device)
+    return device
+
+
+@pytest.fixture
+def archive(tmp_path):
+    folder = tmp_path / "Archive"
+    folder.mkdir()
+    return folder
+
+
+def snapshot(phone):
+    files = [
+        dict(
+            id=file_id(phone.serial, path),
+            path=path,
+            size=len(content),
+            modified=MODIFIED,
+        )
+        for path, content in phone.files.items()
+    ]
+    return selection.edit(
+        dict(
+            serial=phone.serial,
+            action="select-matching",
+            scan_status="complete",
+            files=files,
+        )
+    )
+
+
+@pytest.fixture
+def cli(capsys, monkeypatch, phone):
+    def invoke(*args, request=None, code=0, serial="FAKE123"):
+        monkeypatch.setattr(sys, "stdin", io.StringIO(json.dumps(request)))
+        result = main(["--serial", serial, "--json", "transfer", *map(str, args)])
+        output = capsys.readouterr()
+        assert result == code, output.err
+        if code:
+            return output.err
+        data = json.loads(output.out)["data"]
+        data["progress"] = [json.loads(line) for line in output.err.splitlines()]
+        return data
+
+    return invoke
+
+
+def plan(cli, phone, archive, mode="copy"):
+    return cli("plan", "--mode", mode, "--dest", archive, request=snapshot(phone))
+
+
+def run(cli, preview, *, code=0):
+    return cli(
+        "run",
+        "--mode",
+        preview["mode"],
+        "--plan",
+        preview["plan"],
+        "--confirm",
+        code=code,
+    )
+
+
+def outcomes(data):
+    return [row["outcome"] for row in data["items"]]
+
+
+def test_two_previews_copy_only_selected_and_reuse_renamed(cli, phone, archive):
+    first = plan(cli, phone, archive)
+    second = plan(cli, phone, archive)
+    assert first["plan"] != second["plan"]
+    assert first["count"] == 2 and first["bytes"] == 12 and first["estimate"] == 0
+    dry = cli("run", "--mode", "copy", "--plan", first["plan"])
+    assert dry["status"] == "dry_run"
+    assert not list(archive.iterdir()) and not runlog.read_journal()
+    (archive / "renamed").write_bytes(b"notes")
+    (archive / "equal size").write_bytes(b"differ!")
+    phone.files[OTHER] = b"late"
+    copied = run(cli, first)
+    assert outcomes(copied) == ["copied", "archived"]
+    assert [row["done"] for row in copied["progress"]] == [1, 2]
+    assert (archive / "2022/07/IMG_20220704.jpg").read_bytes() == b"picture"
+    assert not (archive / "Notes.txt").exists()
+    assert not (archive / "Other.pdf").exists()
+    assert outcomes(run(cli, second)) == ["archived", "archived"]
+    assert [entry["action"] for entry in runlog.read_journal()] == ["copy"] * 4
+    assert len(phone.files) == 3 and not phone.sent("rm ")
+
+
+def test_missing_changed_and_refused_files(cli, phone, archive):
+    preview = plan(cli, phone, archive)
+    phone.files[PHOTO] = b"changed"
+    del phone.files[DOCUMENT]
+    assert outcomes(run(cli, preview)) == ["changed", "missing"]
+    assert not list(archive.iterdir())
+    phone.files["/sdcard/Android/data/secret"] = b"private"
+    files = [
+        dict(
+            id=file_id(phone.serial, path),
+            path=path,
+            size=len(content),
+            modified=MODIFIED,
+        )
+        for path, content in phone.files.items()
+    ]
+    cli(
+        "plan",
+        "--mode",
+        "copy",
+        "--dest",
+        archive,
+        request=dict(serial=phone.serial, files=files, excluded=[], scope=None),
+        code=2,
+    )
+
+
+def test_no_overwrite_no_escape_and_hash_mismatch(cli, phone, archive, tmp_path):
+    preview = plan(cli, phone, archive)
+    (archive / "2022").symlink_to(tmp_path, target_is_directory=True)
+    (archive / "Notes.txt").write_bytes(b"other")
+    assert outcomes(run(cli, preview)) == ["collision", "collision"]
+    assert (archive / "Notes.txt").read_bytes() == b"other"
+    assert not (tmp_path / "07").exists()
+    (archive / "2022").unlink()
+    phone.corrupt_on_pull.add(PHOTO)
+    assert outcomes(run(cli, plan(cli, phone, archive))) == ["unverified", "collision"]
+    assert not list((archive / "2022/07").iterdir())
+
+
+def test_wrong_phone_tamper_replacement_disk_missing_and_full(
+    cli, phone, archive, monkeypatch
+):
+    preview = plan(cli, phone, archive)
+    phone.serial = "FAKE456"
+    run(cli, preview, code=2)
+    phone.serial = "FAKE123"
+    path = transfer_plan.directory(phone.serial) / preview["plan"] / "plan.json"
+    original = path.read_bytes()
+    path.write_bytes(original.replace(b'"copy"', b'"move"'))
+    run(cli, preview, code=2)
+    path.write_bytes(original)
+    disconnected = archive.rename(archive.with_name("unmounted"))
+    run(cli, preview, code=2)
+    archive.mkdir()
+    run(cli, preview, code=2)
+    assert not list(archive.iterdir())
+    archive.rmdir()
+    disconnected.rename(archive)
+    monkeypatch.setattr(transfer_plan, "available", lambda _: 0)
+    assert outcomes(run(cli, preview)) == ["full", "pending"]
+    assert not list(archive.iterdir()) and len(phone.files) == 2
+
+
+def test_preference_explicit_scoped_and_rechecked(cli, phone, archive):
+    change = ["destination", "--remember", archive]
+    assert cli(*change)["dry_run"]
+    assert cli("destination")["destination"] is None
+    cli(*change, "--confirm")
+    assert cli("destination", serial="FAKE456")["destination"] is None
+    assert (
+        Path(cli("plan", "--mode", "copy", request=snapshot(phone))["destination"])
+        == archive.resolve()
+    )
+    archive.rename(archive.with_name("old"))
+    archive.mkdir()
+    assert cli("destination")["free_bytes"] is None
+    cli("plan", "--mode", "copy", request=snapshot(phone), code=2)
+    cli("destination", "--forget", "--confirm")
+    assert cli("destination")["destination"] is None
+
+
+@pytest.mark.skipif(
+    sys.platform not in {"darwin", "linux"}, reason="native exclusive rename"
+)
+def test_nas_without_hardlinks_publishes_exclusively(archive, monkeypatch):
+    import errno
+    import os
+    from mobopt.android.transfer import publish
+
+    def no_link(*_):
+        raise OSError(errno.ENOTSUP, "no hard links")
+
+    monkeypatch.setattr(os, "link", no_link)
+    partial = archive / ".mobopt-sample"
+    target = archive / "Photo.jpg"
+    partial.write_bytes(b"first")
+    publish(partial, target)
+    assert not partial.exists()
+    partial.write_bytes(b"second")
+    with pytest.raises(FileExistsError):
+        publish(partial, target)
+    assert target.read_bytes() == b"first"
+
+
+def test_move_requires_fresh_approval_and_proof(cli, phone, archive):
+    copy = plan(cli, phone, archive)
+    cli("run", "--mode", "move", "--plan", copy["plan"], "--confirm", code=2)
+    assert not list(archive.iterdir()) and len(phone.files) == 2
+    move = plan(cli, phone, archive, "move")
+    assert move["estimate"] == move["bytes"] == 12
+    cli("run", "--mode", "move", "--plan", move["plan"])
+    assert not list(archive.iterdir()) and len(phone.files) == 2
+    (archive / "existing").write_bytes(b"notes")
+    phone.files[OTHER] = b"leave this alone"
+    result = run(cli, move)
+    assert outcomes(result) == ["copied", "archived"]
+    assert [item["removal"] for item in result["items"]] == ["removed", "removed"]
+    assert phone.files == {OTHER: b"leave this alone"}
+    assert result["measured_change_bytes"] == 0
+    assert result["phone_free_after"] == 129391136 * 1024
+    records = [json.loads(entry["detail"]) for entry in runlog.read_journal()]
+    assert [r["removal"] for r in records] == ["removed", "removed"]
+    assert records[-1]["measured_change_bytes"] == 0
+
+
+def test_move_refused_mismatch_and_unavailable_reading(cli, phone, archive):
+    phone.undeletable.add(DOCUMENT)
+    phone.corrupt_on_pull.add(PHOTO)
+    phone.outputs["df -k /data"] = ""
+    result = run(cli, plan(cli, phone, archive, "move"))
+    assert outcomes(result) == ["unverified", "copied"]
+    assert [item["removal"] for item in result["items"]] == ["retained", "refused"]
+    assert (
+        result["measured_change_bytes"] is None and result["phone_free_after"] is None
+    )
+    assert len(phone.files) == 2
+
+
+def test_move_rechecks_replacement_during_pull_and_at_rm(
+    cli, phone, archive, monkeypatch
+):
+    move = plan(cli, phone, archive, "move")
+    pull, shell = phone.pull, phone.shell
+
+    def replace_after_pull(path, target, timeout):
+        pull(path, target, timeout)
+        if path == PHOTO:
+            phone.files[path] = b"changed"
+
+    def replace_at_rm(command, **kwargs):
+        if "then echo removed" in command:
+            phone.files[DOCUMENT] = b"other"
+        return shell(command, **kwargs)
+
+    monkeypatch.setattr(phone, "pull", replace_after_pull)
+    monkeypatch.setattr(phone, "shell", replace_at_rm)
+    result = run(cli, move)
+    assert [item["removal"] for item in result["items"]] == ["retained", "refused"]
+    assert phone.files == {PHOTO: b"changed", DOCUMENT: b"other"}
+
+
+def test_move_refuses_collisions_missing_digest_and_private_substitution(
+    cli, phone, archive, monkeypatch
+):
+    from mobopt.android.files import REMOVE_FILE, remove_paths
+    from mobopt.errors import OptimizerError
+
+    move = plan(cli, phone, archive, "move")
+    (archive / "Notes.txt").write_bytes(b"other")
+    shell = phone.shell
+
+    def missing_digest(command, **kwargs):
+        return (
+            ""
+            if command.startswith("sha256sum") and PHOTO in command
+            else shell(command, **kwargs)
+        )
+
+    monkeypatch.setattr(phone, "shell", missing_digest)
+    result = run(cli, move)
+    assert outcomes(result) == ["unverified", "collision"]
+    assert len(phone.files) == 2
+    for private in [
+        "/sdcard/Android/data/secret",
+        "/data/other",
+        "/sdcard/../data/other",
+    ]:
+        with pytest.raises(OptimizerError):
+            remove_paths(
+                phone,
+                [private],
+                REMOVE_FILE,
+                expected={**move["items"][0], "path": private},
+            )
+    assert not any("then echo removed" in c for c in phone.commands)
+
+
+def resume(cli, preview, confirm=True, **kwargs):
+    return cli(
+        "resume",
+        "--mode",
+        preview["mode"],
+        "--plan",
+        preview["plan"],
+        *(["--confirm"] if confirm else []),
+        **kwargs,
+    )
+
+
+@pytest.mark.parametrize("point", ["pull", "publish", "verify", "remove", "reply"])
+def test_resume_usb_and_nas_rechecks_endpoints_without_double_removal(
+    cli, phone, archive, monkeypatch, point
+):
+    from mobopt.android import transfer as android
+    from mobopt.android.adb import AdbError
+
+    preview = plan(cli, phone, archive, "move")
+    assert cli("pending")["jobs"] == []
+    pulls = []
+    removals = []
+    pull, shell, publish, verified = (
+        phone.pull,
+        phone.shell,
+        android.publish,
+        android.verified,
+    )
+    interrupted = False
+
+    def stop_here(name):
+        nonlocal interrupted
+        if not interrupted and point == name:
+            interrupted = True
+            raise AdbError("simulated disconnect")
+
+    def unplug_pull(path, target, timeout):
+        pulls.append(path)
+        if path == DOCUMENT:
+            Path(target).write_bytes(b"partial")
+            stop_here("pull")
+        pull(path, target, timeout)
+
+    def unplug_publish(partial, target):
+        publish(partial, target)
+        if target.name == "Notes.txt":
+            stop_here("publish")
+
+    def unplug_verify(destination, path, item):
+        if path.name == "Notes.txt":
+            stop_here("verify")
+        return verified(destination, path, item)
+
+    def unplug_remove(command, **kwargs):
+        if "then echo removed" in command:
+            if DOCUMENT in command:
+                stop_here("remove")
+            removals.append(command)
+            result = shell(command, **kwargs)
+            if DOCUMENT in command:
+                stop_here("reply")
+            return result
+        return shell(command, **kwargs)
+
+    monkeypatch.setattr(phone, "pull", unplug_pull)
+    monkeypatch.setattr(phone, "shell", unplug_remove)
+    monkeypatch.setattr(android, "publish", unplug_publish)
+    monkeypatch.setattr(android, "verified", unplug_verify)
+    paused = run(cli, preview)
+    assert paused["status"] == "paused"
+    assert PHOTO not in phone.files and (
+        (DOCUMENT in phone.files) == (point != "reply")
+    )
+    assert not list(archive.glob(".mobopt-*"))
+    assert len(runlog.read_journal()) == 1
+    assert cli("pending", serial="FAKE456")["jobs"] == []
+    assert cli("pending")["jobs"][0]["done"] == 1
+    run(cli, preview, code=2)
+    cli("resume", "--mode", "copy", "--plan", preview["plan"], "--confirm", code=2)
+    unplugged = archive.rename(archive.with_name("disconnected"))
+    archive.mkdir()
+    assert not cli("pending")["jobs"][0]["available"]
+    resume(cli, preview, code=2)
+    archive.rmdir()
+    unplugged.rename(archive)
+    verified_photo = archive / "2022/07/IMG_20220704.jpg"
+    verified_photo.write_bytes(b"changed")
+    resume(cli, preview, code=2)
+    verified_photo.write_bytes(b"picture")
+    assert resume(cli, preview, False)["status"] == "dry_run"
+    final = resume(cli, preview)
+    assert final["status"] == "complete" and not phone.files
+    assert outcomes(final) == ["copied", "copied"]
+    assert final["items"][-1]["removal"] == (
+        "missing" if point == "reply" else "removed"
+    )
+    assert (archive / "Notes.txt").read_bytes() == b"notes"
+    assert len(removals) == 2 and pulls.count(PHOTO) == 1
+    assert len(runlog.read_journal()) == 2
+    assert cli("pending")["jobs"] == []
+    resume(cli, preview, code=2)
+
+
+def test_resume_refuses_changed_plan_and_preserves_replacement(
+    cli, phone, archive, monkeypatch
+):
+    from mobopt.android.adb import AdbError
+
+    move = plan(cli, phone, archive, "move")
+    pull = phone.pull
+
+    def fail(*args, **kwargs):
+        raise AdbError("disconnect")
+
+    monkeypatch.setattr(phone, "pull", fail)
+    assert run(cli, move)["status"] == "paused"
+    monkeypatch.setattr(phone, "pull", pull)
+    path = transfer_plan.directory(phone.serial) / move["plan"] / "plan.json"
+    original = path.read_bytes()
+    path.write_bytes(original.replace(b"Notes.txt", b"Other.txt"))
+    resume(cli, move, code=2)
+    path.write_bytes(original)
+    phone.files[PHOTO] = b"changed"
+    assert outcomes(resume(cli, move)) == ["changed", "copied"]
+    assert phone.files == {PHOTO: b"changed"}
+
+
+def test_copy_never_removes_even_with_a_modified_resume_checkpoint(
+    cli, phone, archive, monkeypatch
+):
+    from mobopt import transfer_job
+
+    preview = plan(cli, phone, archive)
+    with monkeypatch.context() as patch:
+        patch.setattr(transfer_plan, "available", lambda _: 0)
+        assert run(cli, preview)["status"] == "paused"
+    saved = transfer_plan.load(phone.serial, "copy", preview["plan"])
+    job = transfer_job.Job(saved)
+    target = archive / "existing.jpg"
+    target.write_bytes(phone.files[PHOTO])
+    job.intent(
+        {**saved["items"][0], "target": str(target), "outcome": "archived"}, "removing"
+    )
+    result = resume(cli, preview)
+    assert result["status"] == "paused" and PHOTO in phone.files
+    assert not any("then echo removed" in command for command in phone.commands)
+    job.header.write_text(job.header.read_text().replace("removing", "publishing"))
+    resume(cli, preview, code=2)
+
+
+def test_space_goal_manual_edit_only_moves_reviewed_items(
+    cli, phone, archive, monkeypatch, capsys
+):
+    """The goal never substitutes for the guarded plan or the post-move reading."""
+    current = snapshot(phone)
+    request = {"question": "Free 20 GB", "selection_count": current["count"]}
+    monkeypatch.setattr(sys, "stdin", io.StringIO(json.dumps(request)))
+    assert main(["--json", "assistant", "propose"]) == 0
+    proposal = json.loads(capsys.readouterr().out)["data"]["proposal"]
+    assert proposal == {
+        "action": "prepare",
+        "operation": "move",
+        "target_bytes": 20 * 1024**3,
+    }
+    edited = selection.edit(
+        {
+            "serial": phone.serial,
+            "selection": current,
+            "action": "unmark",
+            "id": file_id(phone.serial, DOCUMENT),
+        }
+    )
+    cli("destination", "--remember", archive, "--confirm")
+    preview = cli("plan", "--mode", proposal["operation"], request=edited)
+    assert [item["id"] for item in preview["items"]] == [file_id(phone.serial, PHOTO)]
+    assert preview["estimate"] == len(b"picture")
+    assert not list(archive.iterdir()) and PHOTO in phone.files
+    # Invent a block change independently of the size of the file itself.
+    shell = phone.shell
+
+    def measure(command, **kwargs):
+        output = shell(command, **kwargs)
+        if command == "df -k /data" and PHOTO not in phone.files:
+            return output.replace("129391136", "129391140")
+        return output
+
+    monkeypatch.setattr(phone, "shell", measure)
+    result = run(cli, preview)
+    assert result["measured_change_bytes"] == 4096
+    assert phone.files == {DOCUMENT: b"notes"}
+    assert (archive / "2022/07/IMG_20220704.jpg").read_bytes() == b"picture"

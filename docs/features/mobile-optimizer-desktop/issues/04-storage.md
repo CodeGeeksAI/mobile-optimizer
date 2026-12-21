@@ -1,6 +1,6 @@
 # 04. Inspect storage from Overview
 
-**Status:** ready-for-agent
+**Status:** done
 
 [Specification](../spec.md) · [User stories 7](../spec.md#user-stories) · [Testing decisions](../spec.md#testing-decisions)
 
@@ -19,14 +19,14 @@ straightforward arithmetic and rendering checks.
 
 ## Acceptance criteria
 
-- [ ] Expose timestamped totals, used and free space, categories, large files and heavy
+- [x] Expose timestamped totals, used and free space, categories, large files and heavy
       folders in the existing report and both host workflows.
-- [ ] Show the same values and units in Storage. Label cached Android categories
+- [x] Show the same values and units in Storage. Label cached Android categories
       separately from measured file totals. Explain unreadable or missing categories
       without treating them as zero.
-- [ ] Keep totals in bytes until presentation. Ensure that refreshing does not combine
+- [x] Keep totals in bytes until presentation. Ensure that refreshing does not combine
       old and new measurements, execute changes or invoke a model.
-- [ ] Compare CLI output and the desktop using captured disk reports, an empty
+- [x] Compare CLI output and the desktop using captured disk reports, an empty
       collection and missing category information. Check ordering, timestamps and
       refresh errors.
 

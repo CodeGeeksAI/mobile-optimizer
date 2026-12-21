@@ -7,7 +7,7 @@ import time
 import pytest
 
 from fakes import MODIFIED, FakePhone, fixture
-from mobopt import plans, runlog
+from mobopt import plans, runlog, trash
 from mobopt.android import apps, cleanup, offload, performance
 from mobopt.errors import OptimizerError
 
@@ -429,3 +429,30 @@ def test_offload_skips_files_that_left_the_phone_after_the_plan(
     phone.files.clear()
     offload.run(phone, plan_file, keep_on_phone=False, confirm=True)
     assert outcomes(optimizer_home) == {VIDEO: offload.MISSING_ON_PHONE}
+
+
+def test_offload_requires_archive_independent_of_managed_trash(tmp_path):
+    phone = FakePhone(files={PHOTO: MEDIA[PHOTO]})
+    managed = tmp_path / trash.FOLDER / "one"
+    managed.mkdir(parents=True)
+    expiring = managed / "temporary.jpg"
+    expiring.write_bytes(MEDIA[PHOTO])
+    with pytest.raises(OptimizerError, match="outside managed trash"):
+        offload_plan(phone, managed)
+    (tmp_path / "alias.jpg").symlink_to(expiring)
+    plan, _ = offload_plan(phone, tmp_path)
+    offload.run(phone, plan, keep_on_phone=False, confirm=True)
+    assert (tmp_path / "2019/03/IMG_20190315_101010.jpg").read_bytes() == MEDIA[PHOTO]
+    assert expiring.read_bytes() == MEDIA[PHOTO]
+    assert PHOTO not in phone.files
+
+
+def test_offload_refuses_archive_folder_redirected_to_trash(tmp_path):
+    phone = FakePhone(files={PHOTO: MEDIA[PHOTO]})
+    managed = tmp_path / trash.FOLDER
+    managed.mkdir()
+    (tmp_path / "2019").symlink_to(managed, target_is_directory=True)
+    plan, _ = offload_plan(phone, tmp_path)
+    offload.run(phone, plan, keep_on_phone=False, confirm=True)
+    assert phone.files[PHOTO] == MEDIA[PHOTO]
+    assert not list(managed.iterdir())

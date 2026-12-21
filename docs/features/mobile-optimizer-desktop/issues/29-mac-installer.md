@@ -1,6 +1,6 @@
 # 29. Install a self-contained macOS build
 
-**Status:** ready-for-agent
+**Status:** in-progress
 
 [Specification](../spec.md) · [User stories 1](../spec.md#user-stories) · [Testing decisions](../spec.md#testing-decisions)
 
@@ -19,13 +19,13 @@ discovery outside the developer environment.
 
 ## Acceptance criteria
 
-- [ ] Build a self-contained macOS package with its tested Python engine, runtime and
+- [x] Build a self-contained macOS package with its tested Python engine, runtime and
       rules. Locate resources from a normal application launch, including paths with
       spaces. Keep desktop dependencies out of the standalone plugin.
-- [ ] Deliver the guided ADB prerequisite path, with consent if installation is needed.
+- [x] Deliver the guided ADB prerequisite path, with consent if installation is needed.
       Verify redistribution rights before bundling any third-party tool. Do not require
       the owner's development environment.
-- [ ] Prepare signing and notarization for direct distribution with protected
+- [x] Prepare signing and notarization for direct distribution with protected
       credentials. Distinguish a development build from a verified distributable. Never
       publish an unsigned candidate as a signed release.
 - [ ] Smoke-test on a clean Mac without developer Python, from outside the checkout,
@@ -35,3 +35,14 @@ discovery outside the developer environment.
 ## Blocked by
 
 - [02 Guide first connection without a terminal](02-guided-setup.md)
+
+## Verification
+
+The arm64 development app ran outside the checkout in a path containing
+spaces, with a bundled runtime, no Python on PATH and isolated settings.
+A missing ADB produced the consent preview. The relocated window reached
+a simulated unauthorized phone. The standalone plugin also ran independently.
+See the [build guide](../../../../desktop/DEVELOPMENT.md) for reproduction.
+
+A clean Mac installation and Developer ID distribution are unverified.
+Keep release acceptance open until those checks have real evidence.

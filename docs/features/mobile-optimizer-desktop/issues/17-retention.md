@@ -1,6 +1,6 @@
 # 17. Manage trash space and retention
 
-**Status:** ready-for-agent
+**Status:** done
 
 [Specification](../spec.md) · [User stories 27](../spec.md#user-stories) · [Testing decisions](../spec.md#testing-decisions)
 
@@ -19,14 +19,14 @@ disconnected.
 
 ## Acceptance criteria
 
-- [ ] Display computer volume, availability, used space, recoverable items and expiry
+- [x] Display computer volume, availability, used space, recoverable items and expiry
       separately from phone storage. Expose the same policy through the plugin and UI.
-- [ ] Default to 30 days and support 7, 15, 30, 60, 90 days or manual-only retention.
+- [x] Default to 30 days and support 7, 15, 30, 60, 90 days or manual-only retention.
       Explain the effect of shortening retention before saving it.
-- [ ] Limit expiration to eligible managed trash entries. Show the impact and require
+- [x] Limit expiration to eligible managed trash entries. Show the impact and require
       confirmation for manual emptying. Never treat an unavailable volume as empty or
       purge an unrelated file.
-- [ ] Test exact boundaries with a controlled clock, manual-only mode, a disconnected
+- [x] Test exact boundaries with a controlled clock, manual-only mode, a disconnected
       disk, a failed purge and an unrelated neighbor. Record outcomes and update
       recovery availability only on verified success.
 

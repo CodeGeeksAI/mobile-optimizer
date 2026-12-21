@@ -1,6 +1,6 @@
 # 16. Confirm permanent deletion explicitly
 
-**Status:** ready-for-agent
+**Status:** done
 
 [Specification](../spec.md) · [User stories 30](../spec.md#user-stories) · [Testing decisions](../spec.md#testing-decisions)
 
@@ -19,14 +19,14 @@ accidental fallback.
 
 ## Acceptance criteria
 
-- [ ] Make permanent deletion an explicit alternative to local trash. Show the original
+- [x] Make permanent deletion an explicit alternative to local trash. Show the original
       phone, files, count, size and irreversibility before a dedicated confirmation.
-- [ ] A typed request, a saved preference or an unavailable trash disk can never grant
+- [x] A typed request, a saved preference or an unavailable trash disk can never grant
       approval. Changing the mode, device or selection invalidates the plan.
-- [ ] Require the engine's explicit media authorization, confirmation and guarded
+- [x] Require the engine's explicit media authorization, confirmation and guarded
       removal. Reject unsafe paths, skip changed or uncertain items, and distinguish
       refused removals from successes.
-- [ ] Test cancellation, missing confirmation, wrong device, path substitution, manual
+- [x] Test cancellation, missing confirmation, wrong device, path substitution, manual
       exclusions and new arrivals. Confirm actual removals in the journal and never
       offer recovery for permanently deleted files.
 

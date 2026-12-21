@@ -37,3 +37,9 @@ check: lint actions test validate ## Run every CI check locally
 clean: ## Remove local caches
 	rm -rf .pytest_cache .ruff_cache
 	find . -name __pycache__ -type d -prune -exec rm -rf {} +
+
+.PHONY: desktop-check
+desktop-check: ## Check the macOS app after npm ci in desktop/
+	cd desktop && npm test && npm run build
+	cargo fmt --manifest-path desktop/src-tauri/Cargo.toml --check
+	cargo test --locked --manifest-path desktop/src-tauri/Cargo.toml -- --test-threads=2

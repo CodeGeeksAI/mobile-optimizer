@@ -1,0 +1,10 @@
+.file-thumbnail { min-width: 0; }
+.file-thumbnail img { width: 100%; object-fit: cover; }
+.photo-preview { margin: 14px 0; }
+.photo-viewport { max-height: 360px; overflow: auto; border-radius: 10px; background: var(--sidebar); }
+.photo-viewport img { display: block; max-width: none; }
+.photo-preview > small { display: block; }
+
+.local-media-preview { display: grid; justify-items: start; gap: 8px; margin: 14px 0; }
+.local-media-preview video, .local-media-preview audio, .pdf-page { width: 100%; max-width: 100%; }
+.local-media-preview video, .pdf-page { border-radius: 8px; }

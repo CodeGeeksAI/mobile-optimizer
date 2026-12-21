@@ -1,6 +1,6 @@
 # 18. Recover a file without the phone
 
-**Status:** ready-for-agent
+**Status:** done
 
 [Specification](../spec.md) · [User stories 28](../spec.md#user-stories) · [Testing decisions](../spec.md#testing-decisions)
 
@@ -19,15 +19,15 @@ the surviving copy.
 
 ## Acceptance criteria
 
-- [ ] List available recoverable items for the chosen profile without ADB. Distinguish
+- [x] List available recoverable items for the chosen profile without ADB. Distinguish
       an unavailable volume, expired record and missing or corrupt copy.
-- [ ] Let the owner preview and choose a computer destination from either interface. Do
+- [x] Let the owner preview and choose a computer destination from either interface. Do
       not overwrite another file. Verify the recovered content and record its actual
       destination.
-- [ ] Preserve the recoverable source on cancellation or failure. Keep the history
+- [x] Preserve the recoverable source on cancellation or failure. Keep the history
       available while storage is disconnected and never report a failed recovery as
       successful.
-- [ ] Exercise a disconnected phone, a missing disk, a collision and an interrupted
+- [x] Exercise a disconnected phone, a missing disk, a collision and an interrupted
       copy. Compare contents and recovery status after each attempt.
 
 ## Blocked by

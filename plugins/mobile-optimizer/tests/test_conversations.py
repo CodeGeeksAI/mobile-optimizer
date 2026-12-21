@@ -1,0 +1,145 @@
+"""Restart with colliding profile names. No phone, provider or private data required."""
+
+import io
+import json
+import sys
+from datetime import date, datetime, timedelta, timezone
+
+import pytest
+
+from mobopt import cli, profiles, runlog, storage_history
+from mobopt.render import Report
+
+
+@pytest.fixture
+def call(monkeypatch, capsys):
+    monkeypatch.setattr(cli, "select_device", lambda serial: pytest.fail("opened adb"))
+
+    def invoke(phone, *args, data=None, fail=False):
+        monkeypatch.setattr(sys, "stdin", io.StringIO(json.dumps(data)))
+        code = cli.main(["--json", "--serial", phone, "conversations", *args])
+        output = capsys.readouterr()
+        if fail:
+            assert code == 2 and not output.out
+            return
+        assert code == 0, output.err
+        return json.loads(output.out)["data"]
+
+    return invoke
+
+
+def test_history_is_text_only_per_phone_and_cannot_revive_erased_threads(
+    call, optimizer_home
+):
+    a, b = "FAKE:A", "FAKE_A"
+    for serial in (a, b):
+        profiles.saved_profiles(seen=serial, rename=("Camera", serial))
+    runlog.record(a, "move", "detail", None, outcome="moved")
+    turn = dict(question="Move those", answer="Review a move")
+    call(a, "append", data=turn)
+    assert not (optimizer_home / "conversations").exists()
+    for data in (
+        {**turn, "api_key": "demo"},
+        {**turn, "proposal": {}},
+        {**turn, "approved": True},
+        {**turn, "answer": 1},
+    ):
+        call(a, "append", "--confirm", data=data, fail=True)
+    thread = call(a, "append", "--confirm", data=turn)["id"]
+    assert call(b, "list")["conversations"] == []
+    for step in ("open", "delete", "append"):
+        confirm = [] if step == "open" else ["--confirm"]
+        call(b, step, "--id", thread, *confirm, data=turn, fail=True)
+    call(a, "history", "--history", "off", "--confirm")
+    call(a, "append", "--confirm", data=turn, fail=True)
+    assert not call(a, "list")["history"] and call(b, "list")["history"]
+    assert call(a, "open", "--id", thread)["turns"][0]["answer"] == turn["answer"]
+    call(a, "history", "--history", "on", "--confirm")
+    result = call(a, "append", "--id", thread, "--confirm", data=turn)
+    assert len(result["turns"]) == 2
+    assert set(result["turns"][1]) == {"time", "question", "answer"}
+    call(a, "delete", "--id", thread)
+    assert call(a, "list")["conversations"][0]["count"] == 2
+    call(a, "delete", "--id", thread, "--confirm")
+    call(a, "append", "--id", thread, "--confirm", data=turn, fail=True)
+    assert not call(a, "list")["conversations"]
+    assert len(runlog.read_journal(a)) == 1
+    assert all(row["name"] == "Camera" for row in profiles.saved_profiles())
+    path = optimizer_home / "conversations" / "history.sqlite3"
+    assert path.stat().st_mode & 0o077 == 0
+    assert b"Move those" not in path.read_bytes()
+
+
+def test_ask_locally_for_yesterday_and_saved_space(call, optimizer_home):
+    a, b = "FAKE:A", "FAKE_A"
+    today = date.today()
+    yesterday = today - timedelta(days=1)
+    path = runlog.run_directory(a) / runlog.JOURNAL_NAME
+    path.write_text(
+        "".join(
+            json.dumps(
+                dict(
+                    time=f"{day} 08:15:00",
+                    serial=serial,
+                    action="move",
+                    detail="private.pdf",
+                    undo="private undo",
+                    outcome="moved",
+                    measured_change_bytes=value,
+                )
+            )
+            + "\n"
+            for day, serial, value in (
+                (today, a, 55),
+                (yesterday, a, 12),
+                (yesterday, b, 999),
+            )
+        )
+    )
+
+    def ask(question):
+        result = call(a, "ask", data={"question": question})
+        assert all(secret not in str(result) for secret in (a, b, "private"))
+        return result
+
+    empty = ask("Cosa è successo il 2001-01-01?")
+    assert (
+        empty["answer"]
+        == "2001-01-01 · Nessuna attività registrata per questo telefono."
+    )
+
+    result = ask("What changed yesterday?")
+    assert result["summary"]["records"] == 1
+    assert result["summary"]["measured_change_bytes"] == 12
+    assert str(yesterday) in result["answer"]
+    assert "Voci 2" in ask(f"Cosa è successo dal {yesterday} al {today}?")["answer"]
+    assert "No saved measurement" in ask("How much space is free now?")["answer"]
+    for serial, day, value in ((a, yesterday, 10), (a, today, 25), (b, yesterday, 80)):
+        measured = (
+            datetime.combine(day, datetime.min.time())
+            .astimezone(timezone.utc)
+            .isoformat()
+        )
+        storage_history.save(
+            Report(
+                "Test",
+                data=dict(
+                    serial=serial,
+                    measured_at=measured,
+                    free_bytes=value,
+                    path="private.pdf",
+                ),
+            )
+        )
+    result = ask("Quanto spazio avevo ieri?")
+    assert result["free_bytes"] == 10 and result["measured_at"] in result["answer"]
+    assert "Ricollega" in result["answer"]
+    current = ask("How much space is free now?")
+    assert current["free_bytes"] == 25 and "Reconnect" in current["answer"]
+    assert (
+        call(a, "ask", "--connected", data={"question": "Free 20 GB"})["status"]
+        == "unhandled"
+    )
+    call(a, "ask", data={"question": "Activity 2024-02-31"}, fail=True)
+    call(a, "ask", data={"question": "Activity", "serial": b}, fail=True)
+    assert not (optimizer_home / "conversations").exists()

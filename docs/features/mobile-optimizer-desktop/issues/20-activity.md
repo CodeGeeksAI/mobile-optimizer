@@ -1,6 +1,6 @@
 # 20. Review activity for one phone
 
-**Status:** ready-for-agent
+**Status:** done
 
 [Specification](../spec.md) · [User stories 42](../spec.md#user-stories) · [Testing decisions](../spec.md#testing-decisions)
 
@@ -19,16 +19,16 @@ reports or generating assistant context.
 
 ## Acceptance criteria
 
-- [ ] Add a device-scoped journal view to the engine and expose it in the CLI and
+- [x] Add a device-scoped journal view to the engine and expose it in the CLI and
       desktop. Preserve deliberate existing all-device access where compatible. A
       filtered query must never return another phone's records.
-- [ ] Show date, action, result, partial failures and recovery availability when known.
+- [x] Show date, action, result, partial failures and recovery availability when known.
       Distinguish measured free-space change from selected bytes. Do not invent missing
       fields on old records.
-- [ ] Support date ranges and use only the requested phone's results for assistant
+- [x] Support date ranges and use only the requested phone's results for assistant
       summaries. Do not display an undo or restore action unless supported and still
       available.
-- [ ] Create interleaved records for two phones with the same friendly name. Check
+- [x] Create interleaved records for two phones with the same friendly name. Check
       connected and disconnected queries, legacy entries and late responses after
       switching profiles.
 

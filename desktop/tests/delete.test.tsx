@@ -1,0 +1,104 @@
+// @vitest-environment jsdom
+import { afterEach, expect, test } from "vitest";
+import { cleanup, render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
+import { TransferActions } from "../src/Transfer";
+import type { FileSelection } from "../src/useSelection";
+
+afterEach(() => {
+  cleanup();
+  clearMocks();
+});
+
+const serial = "FAKE123";
+const file = { id: "fake", path: "/sdcard/Pictures/Screenshots/Example.png", size: 7, modified: 100 };
+const selected: FileSelection = {
+  files: [file], previous: null, excluded: [], serial, count: 1, bytes: 7, scope: null,
+};
+const trash = "/Volumes/Example/Mobile Optimizer Trash";
+
+function deletion(free: number | null = 1024) {
+  const applied: string[] = [];
+  mockIPC((command, data) => {
+    const payload = data as { serial: string; mode: string; plan: string; confirm: boolean; allowMedia: boolean };
+    if (command === "choose_folder") return "/Volumes/Example";
+    const preview = { serial, mode: payload.mode, plan: payload.mode + "-example", status: "preview",
+      count: 1, bytes: 7, destination: payload.mode === "trash" ? trash : null, free_bytes: payload.mode === "trash" ? free : null,
+      items: [{ ...file, outcome: "ready" }] };
+    if (command === "delete_plan") return preview;
+    if (command === "delete_run") {
+      expect(payload.serial).toBe(serial);
+      expect(payload.confirm && payload.allowMedia).toBe(true);
+      applied.push(payload.plan);
+      return { ...preview, status: "complete", removed: 1, outstanding: 0,
+        items: [{ ...file, outcome: payload.mode === "trash" ? "trashed" : "removed", removal: "removed" }] };
+    }
+    throw new Error(command);
+  });
+  return applied;
+}
+
+test("delete defaults to local trash and needs explicit media approval and confirmation", async () => {
+  const applied = deletion();
+  const user = userEvent.setup();
+  render(<TransferActions selection={selected} language="en" editing={false} />);
+  await user.click(screen.getByText("Delete"));
+  expect(screen.getByText("Local trash")).toBeTruthy();
+  await user.click(screen.getByText("Change trash folder"));
+  await user.click(screen.getByText("Review deletion"));
+  expect(await screen.findByText("FAKE123 → " + trash)).toBeTruthy();
+  expect(screen.getByText("Free on computer · 1.0 KB")).toBeTruthy();
+  expect(screen.getByText(file.path)).toBeTruthy();
+  await user.click(screen.getByText("Move to local trash"));
+  expect(applied).toEqual([]);
+  await user.click(screen.getByRole("checkbox", { name: /including media/ }));
+  expect(applied).toEqual([]);
+  await user.click(screen.getByText("Move to local trash"));
+  expect(await screen.findByText("Removed · 1 / Outstanding · 0")).toBeTruthy();
+  expect(applied).toEqual(["trash-example"]);
+});
+
+test.each([0, null])("unavailable trash cannot authorize a different operation (%s)", async free => {
+  const applied = deletion(free);
+  const user = userEvent.setup();
+  render(<TransferActions selection={selected} language="it" editing={false} suggestion={{ operation: "delete" }} />);
+  await user.click(await screen.findByText("Rivedi eliminazione"));
+  expect(await screen.findByRole("alert")).toBeTruthy();
+  expect(screen.queryByText("Sposta nel cestino locale")).toBeNull();
+  expect(applied).toEqual([]);
+});
+
+test("requesting deletion opens trash, switching to permanent deletion clears all approvals", async () => {
+  const applied = deletion();
+  const user = userEvent.setup();
+  render(<TransferActions selection={selected} language="it" editing={false} suggestion={{ operation: "delete" }} />);
+  expect((await screen.findByRole<HTMLInputElement>("radio", { name: "Cestino locale" })).checked).toBe(true);
+  await user.click(screen.getByText("Rivedi eliminazione"));
+  await user.click(await screen.findByRole("checkbox"));
+  await user.click(screen.getByRole("radio", { name: "Eliminazione definitiva" }));
+  expect(screen.queryByRole("checkbox")).toBeNull();
+  expect(screen.getByText(/irreversibile/)).toBeTruthy();
+  await user.click(screen.getByText("Rivedi eliminazione"));
+  expect((await screen.findByRole<HTMLInputElement>("checkbox")).checked).toBe(false);
+  await user.click(screen.getByText("Elimina definitivamente"));
+  expect(applied).toEqual([]);
+  await user.click(screen.getByRole("checkbox"));
+  await user.click(screen.getByText("Elimina definitivamente"));
+  expect(await screen.findByText("Rimossi · 1 / Da completare · 0")).toBeTruthy();
+  expect(applied).toEqual(["permanent-example"]);
+});
+
+test("cancel or edit a permanent deletion without executing", async () => {
+  const applied = deletion();
+  const user = userEvent.setup();
+  const { rerender } = render(<TransferActions selection={selected} language="en" editing={false} />);
+  await user.click(screen.getByText("Delete"));
+  await user.click(screen.getByRole("radio", { name: "Permanent deletion" }));
+  await user.click(screen.getByText("Review deletion"));
+  await user.click(await screen.findByRole("checkbox"));
+  rerender(<TransferActions selection={{ ...selected }} language="en" editing={false} />);
+  expect(screen.queryByText("Delete permanently")).toBeNull();
+  await user.click(screen.getByText("Cancel"));
+  expect(applied).toEqual([]);
+});

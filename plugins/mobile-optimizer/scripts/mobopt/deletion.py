@@ -1,0 +1,270 @@
+"""Review and explicitly approve an exact selection for deletion."""
+
+from __future__ import annotations
+
+import errno
+import json
+import secrets
+import sys
+from pathlib import Path
+
+from mobopt import (
+    runlog,
+    selection,
+    transfer_job,
+    transfer_plan,
+    trash,
+    trash_management,
+)
+from mobopt.android import files, transfer as android
+from mobopt.android.adb import AdbError, select_device
+from mobopt.errors import OptimizerError
+from mobopt.render import BYTES, Column, Report, Table, human_size
+from mobopt.transfer import phone_space
+
+
+def arguments(commands):
+    group = commands.add_parser("delete", help="delete only reviewed selected files")
+    actions = group.add_subparsers(dest="step", required=True)
+    plan = actions.add_parser("plan", help="review a files select data object on stdin")
+    plan.add_argument("--dest", help="existing root for managed local trash")
+    run = actions.add_parser("run", help="apply an exact deletion plan")
+    run.add_argument("--plan", required=True)
+    run.add_argument(
+        "--allow-media",
+        action="store_true",
+        help="authorize the reviewed files including media",
+    )
+    run.add_argument("--confirm", action="store_true")
+    for action in (plan, run):
+        action.add_argument(
+            "--permanent",
+            action="store_true",
+            help="irreversibly remove without creating a recoverable copy",
+        )
+
+
+def preview(device, request, folder, permanent=False):
+    selection.require(
+        isinstance(request, dict) and request.get("serial") == device.serial
+    )
+    files = selection.snapshot(device.serial, request)["files"]
+    selection.require(files, "select at least one file")
+    if permanent:
+        selection.require(
+            folder is None,
+            "a permanent deletion has no destination; review the requested mode",
+        )
+        items = [{**file, **android.evidence(device, file)} for file in files]
+        return transfer_plan.save(device.serial, "permanent", {}, items)
+    destination = trash.location(device.serial, folder)
+    batch = secrets.token_hex(16)
+    items = []
+    for file in files:
+        target = f"{trash.FOLDER}/{batch}/{file['id']}.bin"
+        items.append({**file, "target": target, **android.evidence(device, file)})
+    return transfer_plan.save(device.serial, "trash", destination, items)
+
+
+def result(plan, status, rows, free, before=None, after=None):
+    permanent = plan["mode"] == "permanent"
+    folder = (
+        None if permanent else str(Path(plan["destination"]["path"]) / trash.FOLDER)
+    )
+    totals = selection.totals(rows)
+    completed = sum(i.get("removal") == "removed" for i in rows)
+    data = dict(
+        serial=plan["serial"],
+        mode=plan["mode"],
+        status=status,
+        plan=plan["plan"],
+        destination=folder,
+        retention_days=None
+        if permanent
+        else trash_management.retention(
+            plan["serial"], transfer_plan.fingerprint(plan["destination"])
+        ),
+        free_bytes=free,
+        items=rows,
+        removed=completed,
+        outstanding=len(rows) - completed,
+        phone_free_before=before,
+        phone_free_after=after,
+        **totals,
+    )
+    report = Report("Delete selected files", data=data)
+    report.notes.extend(
+        [
+            f"{plan['serial']} · {totals['count']} files · {human_size(totals['bytes'])}",
+            f"Plan: {plan['plan']} ({status})",
+        ]
+    )
+    if permanent:
+        report.notes.append(
+            "Permanent deletion is irreversible. No recovery copy will be created. Review and repeat --permanent."
+        )
+    elif free is None:
+        report.notes.append("Trash unavailable. Reconnect the original disk.")
+    else:
+        report.notes.append(f"Available on the computer: {human_size(free)}.")
+        if free < totals["bytes"]:
+            report.notes.append(
+                "Insufficient trash space. Choose another location and review again."
+            )
+    if not permanent:
+        report.notes.append(
+            f"Local trash: {folder}. Retention (days): {data['retention_days']}. Each original requires a verified recoverable copy."
+        )
+    if status in {"preview", "dry_run"}:
+        report.notes.append(
+            "Nothing deleted. After explicit approval use --allow-media and --confirm."
+        )
+    else:
+        report.notes.append(
+            f"Removed {completed}. Outstanding {len(rows) - completed}."
+        )
+    report.tables.append(
+        Table(
+            "Reviewed files",
+            [
+                Column("Original"),
+                Column("Size", BYTES),
+                Column("Outcome"),
+                Column("Removal"),
+                Column("Recovery ID"),
+            ],
+            [
+                [
+                    i["path"],
+                    i["size"],
+                    i["outcome"],
+                    i.get("removal", "-"),
+                    i.get("record", "-"),
+                ]
+                for i in rows
+            ],
+        )
+    )
+    return report
+
+
+def process(device, plan, item):
+    row = {**item, "removal": "retained"}
+    if row["outcome"] == "ready":
+        row["outcome"] = android.evidence(device, item)["outcome"]
+    if row["outcome"] != "ready":
+        if row["outcome"] == "missing":
+            row["removal"] = "missing"
+        return row
+    if plan["mode"] == "permanent":
+        try:
+            refused = files.remove_paths(
+                device, [item["path"]], files.REMOVE_FILE, expected=item
+            )
+            row["removal"] = "refused" if refused else "removed"
+            row["outcome"] = row["removal"]
+        except AdbError:
+            row.update(removal="uncertain", outcome="unavailable")
+        return row
+    destination = plan["destination"]
+    outcome, path = android.archive(device, item, destination, {item["size"]: []})
+    if outcome != "copied":
+        return {**row, "outcome": "collision" if outcome == "archived" else outcome}
+    row.update(outcome="copied", record=trash.store(plan, item, path))
+    try:
+        row["removal"] = android.remove_verified(device, item, destination, path)
+        if row["removal"] == "removed":
+            row["outcome"] = "trashed"
+    except AdbError:
+        row["removal"] = "uncertain"
+    except (OptimizerError, OSError):
+        row["outcome"] = "unavailable"
+    return row
+
+
+def space(plan):
+    if plan["mode"] == "permanent":
+        return None
+    try:
+        return transfer_plan.available(plan["destination"])
+    except (OptimizerError, OSError):
+        return None
+
+
+def execute(device, job, free):
+    plan = job.plan
+    before = phone_space(device)
+    job.start(before)
+    rows = []
+    blocked = None
+    if plan["mode"] == "trash":
+        if free is None:
+            blocked = "unavailable"
+        elif free < selection.totals(plan["items"])["bytes"]:
+            blocked = "full"
+    for item in plan["items"]:
+        if blocked:
+            row = {**item, "outcome": blocked, "removal": "retained"}
+        else:
+            try:
+                row = process(device, plan, item)
+            except (OSError, OptimizerError) as exc:
+                outcome = (
+                    "full"
+                    if getattr(exc, "errno", None) == errno.ENOSPC
+                    else "unavailable"
+                )
+                row = {**item, "outcome": outcome, "removal": "retained"}
+        if (
+            row["outcome"] in {"unverified", "full", "unavailable"}
+            or row["removal"] == "uncertain"
+            or blocked
+        ):
+            blocked = "pending"
+        rows.append(row)
+        detail = dict(
+            plan=plan["plan"],
+            path=item["path"],
+            outcome=row["outcome"],
+            removal=row["removal"],
+            selected_bytes=item["size"],
+            record=row.get("record"),
+            recovery=bool(row.get("record")),
+        )
+        action = "delete" if plan["mode"] == "permanent" else "trash"
+        runlog.record(device.serial, action, json.dumps(detail), None)
+    status = "partial" if any(r["removal"] != "removed" for r in rows) else "complete"
+    job.save(status=status)
+    return result(plan, status, rows, free, before, phone_space(device))
+
+
+def report(args):
+    selection.require(
+        args.serial and args.serial not in {".", ".."},
+        "select the original phone with --serial",
+    )
+    try:
+        device = select_device(args.serial)
+        if args.step == "plan":
+            plan = preview(device, json.load(sys.stdin), args.dest, args.permanent)
+            return result(plan, "preview", plan["items"], space(plan))
+        mode = "permanent" if args.permanent else "trash"
+        plan = transfer_plan.load(device.serial, mode, args.plan)
+        free = space(plan)
+        with transfer_job.locked(plan) as job:
+            job.check(False)
+            if not args.confirm:
+                return result(
+                    plan, "dry_run", android.recheck(device, plan["items"]), free
+                )
+            selection.require(
+                args.allow_media,
+                "review these selected files and explicitly authorize media with --allow-media",
+            )
+            return execute(device, job, free)
+    except (KeyError, ValueError, TypeError) as exc:
+        raise OptimizerError("review the selection and trash settings again") from exc
+    except OSError as exc:
+        raise OptimizerError(
+            "check the destination and optimizer home folders and retry"
+        ) from exc

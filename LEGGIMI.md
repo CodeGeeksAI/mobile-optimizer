@@ -8,6 +8,15 @@ Oggi è supportato Android. Sul telefono non viene installato nulla.
 
 > Questa è l'edizione italiana. Il testo ufficiale è [README.md](README.md), in inglese.
 
+[Sviluppo desktop su macOS](desktop/DEVELOPMENT.md) · [Interfaccia, operazioni locali e ruolo dell’AI](docs/desktop.md)
+
+**App Mac in sviluppo** · Su Apple Silicon apri **Mobile Optimizer** e
+collega il telefono Android con un cavo dati. Python è incluso. Se manca
+ADB puoi leggere i termini e scegliere se scaricarlo. Segui le indicazioni
+per il debug USB e l’autorizzazione sul telefono. Per sfogliare i file in
+locale non occorre un account AI. Vedi la [guida alla build](desktop/DEVELOPMENT.md).
+Restano da verificare la distribuzione e l’uso con il telefono reale.
+
 ## Indice
 
 - [Cosa fa](#cosa-fa)
@@ -37,6 +46,7 @@ Oggi è supportato Android. Sul telefono non viene installato nulla.
 | --- | --- | --- |
 | `/mobile-doctor` | Controlla adb, il collegamento via cavo e l'autorizzazione | no |
 | `/mobile-storage` | Dove è finito lo spazio: totali, spazio per categoria, cartelle più pesanti, file più grandi | no |
+| `/mobile-files` | Esamina, copia, sposta o elimina file selezionati | spostamento o eliminazione dopo conferma |
 | `/mobile-cleanup` | Cosa si può eliminare, per gruppi: cache delle app, file temporanei, installer, copie dei media inviati, cartelle vuote | solo i gruppi che approvi |
 | `/mobile-performance` | Memoria e CPU, le prime 5 app per ciascuna, poi pulizia cache, chiusura delle app in background, animazioni più brevi, ricompilazione delle app | solo le azioni che approvi |
 | `/mobile-apps` | App per dimensione e ultimo utilizzo, app preinstallate rimovibili, disinstallazione e azzeramento dei dati | solo le app che approvi |
@@ -69,9 +79,9 @@ C'è un'altra differenza: questo plugin non ha nulla da venderti dopo la scansio
 
 ## Cosa non può fare
 
-- **Servono un computer e un cavo**, e un agente (Claude Code o Codex) che lo guidi. Gli script sono gratuiti; l'agente che usi può non esserlo.
+- **Per i dati aggiornati servono un computer e un cavo.** La CLI e i controlli locali dell’app funzionano senza account AI. Per usare il plugin serve un ambiente Codex o Claude Code.
 - **Niente root.** Le partizioni di sistema e i dati privati delle altre app (`/data/data`) restano fuori portata. Lo stesso vale per la Cartella sicura e per i profili di lavoro.
-- **I file cancellati non tornano.** Dietro `cleanup` e `apps clear-data` non c'è un cestino.
+- **La pulizia per gruppi e l’azzeramento dei dati delle app sono definitivi.** Il cestino si applica ai file selezionati con `/mobile-files`.
 - **Copertura antivirus.** `/mobile-health` riporta indicatori sul dispositivo. `/mobile-security scan` controlla gli APK installati accessibili con ClamAV e le firme configurate sul computer.
 - **Nessun miracolo di velocità.** Un telefono lento perché ha la memoria quasi piena, o perché un'app si comporta male, si può aiutare. Un telefono lento perché l'hardware è vecchio no. Il plugin riporta i numeri misurati e non promette percentuali.
 - **Solo Android, per ora.** iOS espone molto meno a un computer; il supporto non è ancora scritto.
@@ -101,6 +111,13 @@ Questo plugin invia comandi adb al posto tuo. Senza adb installato sul computer 
 | Tra i due | Un cavo USB che trasporti i dati; molti cavi economici servono solo a caricare |
 
 ## Passo 1: installare adb sul computer
+
+Su macOS, se ADB manca, puoi usare la procedura guidata dell’app o chiedere
+a `/mobile-doctor` di mostrarti l’anteprima di `setup adb`. Controlla la
+destinazione e leggi i [termini di Google](https://developer.android.com/studio/terms).
+Solo dopo il consenso esplicito, `setup adb --confirm` scarica e verifica
+Platform-Tools per Mobile Optimizer. Non serve modificare il `PATH`.
+Ripeti il controllo con `doctor`.
 
 **macOS** (con [Homebrew](https://brew.sh)):
 
@@ -134,7 +151,9 @@ winget install Google.PlatformTools
 
 **Qualsiasi sistema, a mano:** scarica "SDK Platform-Tools" da <https://developer.android.com/tools/releases/platform-tools>, estrai l'archivio e aggiungi la cartella al `PATH`.
 
-Verifica che funzioni:
+Se hai usato la procedura guidata, verifica ADB con `/mobile-doctor`
+anche nei passaggi successivi. Per un’installazione nel `PATH` puoi usare
+questi comandi.
 
 ```bash
 adb version
@@ -255,9 +274,22 @@ Puoi digitare un comando, oppure dire semplicemente cosa vuoi: "perché il telef
 
 Se il telefono non è pronto, la risposta lo dice in chiaro, per esempio: *"Il telefono risulta `unauthorized`: sblocca lo schermo e accetta la richiesta 'Consentire debug USB?'"*.
 
+La Panoramica dell’app desktop e il plugin usano lo stesso controllo locale,
+senza richiedere un account AI. Il controllo può terminare anche se manca
+l’autorizzazione. Per le automazioni usa `--json doctor` e verifica che
+`data.status` sia `ready` prima di leggere `data.phone`. Se ci sono più dispositivi,
+scegline uno con `--serial`. Se non compare nessun telefono, prova un cavo dati
+e controlla il debug USB. Accetta la richiesta di autorizzazione solo su un
+computer di cui ti fidi.
+
+Con `profiles` puoi vedere i telefoni salvati sul computer anche a cavo
+scollegato. Per assegnare un nome locale, chiedi all’agente di mostrarti
+l’anteprima con `--serial SERIAL profiles --name "Telefono di lavoro"` e
+conferma il dispositivo. Due profili possono avere lo stesso nome.
+
 ### `/mobile-storage`
 
-Un report di sola lettura in cinque tabelle: totali, spazio per categoria secondo i conti di Android, file per tipo, cartelle più pesanti, file più grandi.
+Il report di sola lettura mostra totali, stime di Android per categoria, copertura della scansione, file per tipo, cartelle più pesanti e file più grandi.
 
 ```text
 /mobile-storage
@@ -280,6 +312,204 @@ Il numero indica quanti file grandi elencare (20 se non lo scrivi).
 | /sdcard/DCIM/Camera/20230710_183000.mp4 | Video | 2023-07-10 | 2,7 GB |
 
 Dopo le tabelle l'agente indica cosa conviene fare: se lo spazio è preso da foto e video propone `/mobile-offload`, se è preso da cache e residui propone `/mobile-cleanup`, se è preso dalle app propone `/mobile-apps`. Da qui non si cancella nulla.
+
+Controlla quando è stato misurato lo spazio. Le categorie di Android possono
+essere meno recenti della scansione dei file. I valori mancanti restano
+sconosciuti e una scansione parziale mostra solo ciò che è stato possibile leggere.
+
+In Panoramica scegli **Cerca file da esaminare**. L’app misura in locale
+lo spazio occupato dagli screenshot e dai video di almeno 100 MiB.
+Apri un suggerimento per vedere i file corrispondenti. La selezione
+resta invariata e l’operazione non usa l’AI. Ottieni le stesse misure
+nel plugin con `storage --suggestions`.
+
+L’app salva le misure con la data in `storage-reports/` nella cartella
+dati locale. I report possono contenere nomi di file personali. Anche
+senza cavo, seleziona il profilo e apri Spazio per leggere l’ultimo report.
+Controlla la data e la copertura. Ricollega quel telefono per una misura
+aggiornata.
+
+### Assistente desktop e costi
+
+Controllo del telefono, scansione, filtri e anteprime funzionano sul Mac.
+Nel plugin la domanda fa già parte della conversazione con Codex o Claude Code.
+Nell’app desktop scegli tu quando inviare una domanda al provider.
+
+- **Codex** propone [Accedi con ChatGPT](https://developers.openai.com/siwc/token-sharing-open-source/sign-in)
+  per i piani idonei. Apri la pagina di autorizzazione nel browser e controlla
+  il nome dell’app prima di procedere.
+- **Claude** nell’app usa una chiave personale di Claude Console con
+  fatturazione API. Il plugin rimane utilizzabile nel client ufficiale
+  Claude Code con la sua [procedura di accesso](https://code.claude.com/docs/en/legal-and-compliance).
+  L’app non importa le credenziali del client.
+- **API personale** richiede una scelta separata e può comportare addebiti.
+  Inserisci la chiave nel campo dedicato. Non incollarla in chat. Un limite
+  del piano non attiva la fatturazione API.
+- Per spiegare lo spazio occupato, l’assistente riceve la domanda e le misure
+  aggregate. Evita dettagli personali nella richiesta. I risultati restano
+  disponibili sul computer se il provider non risponde.
+
+Il pallino verde accanto a Codex indica che la sessione ChatGPT è disponibile
+sul Mac. Alla riapertura l’app esegue `assistant status --provider codex --billing plan`
+in locale. OpenAI verifica l’accesso alla prossima richiesta. Scegli **Usa solo
+funzioni locali** per sospendere Codex anche dopo il riavvio.
+
+«Mostrami i 5 video più grandi» applica un filtro modificabile sul Mac. Nel
+plugin equivale a `files scan --category video --largest 5`. I risultati sono
+in ordine decrescente di dimensione. Nessun file viene selezionato e la domanda
+resta sul Mac. «Mostrami le ultime 5 foto» sostituisce il filtro precedente
+con `files scan --category image --latest 5`. Usa le date disponibili per
+ogni origine e tiene separati i file con data incerta. La selezione resta invariata.
+
+In **Filtri** puoi cambiare categoria, origine, ordine e quantità. Apri **Nome
+file**, **Date** o **Dimensioni** per affinare la ricerca. **Solo cartelle
+accessibili** spiega la copertura della scansione e indica, quando sono note,
+le cartelle escluse.
+
+Per una risposta di Codex prova «Che percentuale di spazio è libera?».
+
+Il modello predefinito è automatico. Puoi cambiarlo per la prossima domanda.
+La presenza nel catalogo non garantisce l’accesso. Apri i dettagli della
+risposta per controllare modello effettivo, dati condivisi e token della
+richiesta e della sessione. Un dato assente resta sconosciuto. Le eventuali
+stime dei costi non sostituiscono il conto del provider.
+
+Prova a scrivere «Sposta tutte le foto dell’estate 2024». La richiesta
+apre File e mostra i criteri e la selezione. Togli una foto e scrivi
+«Escludi luglio». Puoi annullare l’ultima modifica. Le richieste riconosciute
+localmente non richiedono un account. Per quelle più complesse il provider
+può proporre filtri che il motore convalida. La conferma finale resta tua.
+Cercare «mare» nel nome di un video è diverso da riconoscere il mare nelle
+immagini. Il riconoscimento del contenuto non è disponibile.
+
+Prova «Libera 20 GB senza toccare foto o video dal 2024 in poi».
+Puoi cambiare i file proposti o l’obiettivo e vedere quanto manca.
+Per esempio, escludendo il 2023 da una selezione di 20,4 GB potrebbero
+rimanere 7,5 GB. Mancherebbero ancora 12,5 GB. Copiare libera zero byte
+sul telefono. Per spostare i file scegli la destinazione, verifica la
+lista e confronta la variazione misurata alla fine con la stima iniziale.
+
+#### Conversazioni su questo computer
+
+Apri **Conversazioni** nel profilo del telefono per riaprire o eliminare
+una chat. La cronologia è attiva all’inizio. Puoi disattivarla o iniziare
+una chat temporanea. L’app salva i testi in `conversations/history.sqlite3`
+nella cartella dati locale, con accesso riservato al tuo utente e senza
+cifratura aggiuntiva. Riaprire una
+chat non ripristina le autorizzazioni. Eliminarla lascia intatti il registro
+attività, le preferenze salvate e l’eventuale cronologia del provider.
+
+A telefono scollegato prova «Cosa ho fatto ieri?» o «Quanto spazio libero
+avevo?». La risposta locale usa le attività del profilo scelto o l’ultima
+misura salvata con la sua data. Per conoscere lo spazio attuale ricollega
+il telefono.
+
+### `/mobile-files`
+
+«Mostrami i file del telefono». Puoi consultare l’elenco, inclusi i download e
+i media delle chat accessibili, senza selezionare nulla. L’app mostra i primi
+risultati durante la scansione. Se la interrompi o una cartella non è leggibile,
+i totali potrebbero essere incompleti.
+
+```sh
+python3 plugins/mobile-optimizer/scripts/mobile_optimizer.py --json files scan --stream
+```
+
+«Seleziona questi file» spunta le righe e calcola lo spazio. Puoi togliere
+elementi, restringere la ricerca e annullare l’ultima modifica. Se la scansione
+è in corso, «Seleziona tutti» include soltanto i risultati già disponibili.
+Per le automazioni, `--json files select` riceve la selezione su input standard.
+La selezione da sola non sposta né cancella file.
+
+«Mostrami i video di WhatsApp con mare nel nome». Combina origine, tipo,
+nome e dimensione. WhatsApp Business ha un’origine distinta. Un nome simile
+a quello di uno screenshot può essere un indizio. Controlla i risultati
+incerti prima di selezionarli.
+
+```sh
+python3 plugins/mobile-optimizer/scripts/mobile_optimizer.py files scan --source whatsapp --category video --name mare
+```
+
+«Mostrami le foto dell’estate 2024» usa l’intervallo modificabile dal
+1° giugno al 31 agosto, estremi inclusi. Per le foto della fotocamera
+contano prima i dati di scatto e poi una data valida nel nome. Per
+«WhatsApp del 2026» controlla l’origine della data. La data del file
+non dimostra quando hai ricevuto il messaggio. I casi incerti restano
+separati.
+
+```sh
+python3 plugins/mobile-optimizer/scripts/mobile_optimizer.py files scan --category camera-photo --date-from 2024-06-01 --date-to 2024-08-31
+```
+
+Per copiare, spunta i file, scegli **Copia** e indica una cartella del Mac,
+un disco esterno o una NAS montata. Puoi salvare o dimenticare la destinazione
+per quel telefono. Controlla elenco, percorso e dimensione prima di confermare.
+L’app verifica il contenuto con SHA-256 e lascia gli originali sul telefono.
+Una copia identica può già esistere con un altro nome. Un file diverso non
+viene mai sovrascritto.
+
+**Sposta** richiede una nuova anteprima e una conferma specifica. Anche un
+originale già archiviato con un altro nome può essere rimosso dopo la verifica.
+Se il file è cambiato o la verifica fallisce, l’originale resta sul telefono.
+In **Attività** puoi rivedere le operazioni del profilo scelto. Per un riepilogo
+locale usa `--serial SERIAL journal --summary` ed eventualmente indica
+`--date-from` e `--date-to`. Lo spazio libero misurato può variare anche per
+altre attività del telefono.
+
+Se un cavo si scollega, ricollega il telefono e l’unità originali. Controlla
+il trasferimento interrotto con `--serial SERIAL transfer pending` e rivedi
+il piano prima di riprendere. L’app verifica di nuovo le copie completate.
+
+Per vedere una foto, apri la griglia o scorri l’elenco. Aprire l’anteprima
+non spunta il file. Le miniature restano in memoria durante la sessione.
+In **Impostazioni** puoi conservarle sul computer per il singolo telefono
+o svuotarle senza cancellare cronologia e file recuperabili.
+
+Apri audio, video e PDF dal pannello dei dettagli. Per limitare l’uso della
+memoria, l’anteprima locale supporta fino a 16 MiB per foto o PDF e 48 MiB
+per audio o video. La riproduzione dipende anche dai codec del Mac. Puoi
+consultare i dettagli e selezionare un file anche quando non è riproducibile.
+
+«Seleziona tutti gli screenshot e cancellali dal telefono» prepara una
+selezione modificabile. Controlla la lista e la destinazione del cestino.
+Solo dopo la tua conferma il motore copia ogni file nel cestino sul computer
+o sul disco esterno scelto, ne verifica il contenuto e rimuove l’originale.
+Se l’unità manca o è piena, non passa alla cancellazione definitiva.
+
+**Eliminazione definitiva** richiede una scelta separata e una nuova
+conferma. Non crea copie e non si può annullare. Nella CLI, `--permanent`
+deve comparire sia nel piano sia nell’esecuzione.
+
+#### Cestino sul computer
+
+Apri **Cestino locale** per vedere lo spazio occupato dalle copie su
+ogni disco. La durata iniziale è di 30 giorni. Per ogni disco puoi scegliere
+7, 15, 30, 60 o 90 giorni oppure la sola rimozione manuale. Ridurre la durata
+anticipa la scadenza delle copie più vecchie. Per rimuovere le copie scadute
+o svuotare il cestino devi controllare l’elenco e confermare la cancellazione
+definitiva. Se manca un disco, ricollegalo per verificare le copie.
+
+Con **Recupera sul computer** salvi una copia verificata in una cartella
+anche senza USB. Controlla la destinazione prima di confermare. Se esiste
+già un file con lo stesso nome, scegli un’altra cartella. La copia nel
+cestino rimane intatta.
+
+**Ripristina sul telefono** è l’unico modo per scrivere un file sul dispositivo.
+Ricollega il telefono originale e verifica la singola voce del cestino e il
+percorso di provenienza nella memoria condivisa. La cartella deve esistere
+e il nome deve essere libero. Dopo la conferma l’app scrive e verifica il file.
+Serve spazio temporaneo sul computer per una copia. La copia nel cestino
+resta disponibile. Un’interruzione può lasciare un file
+incompleto. Controllalo prima di riprovare, oppure recuperalo sul computer.
+
+#### Più richieste insieme
+
+«Sposta le foto del 2023 sul NAS ed elimina gli screenshot dello stesso
+anno» può includere due volte lo stesso screenshot. Per i soli file in
+comune, scegli se spostarli, metterli nel cestino o saltarli. La stima li
+conta una volta sola. Verifica la cartella sul NAS e controlla ogni operazione
+separatamente. Rifiutarne una non autorizza l’altra. Se un file cambia o la
+destinazione diventa indisponibile, rivedi il piano prima di proseguire.
 
 ### `/mobile-cleanup`
 
@@ -683,6 +913,11 @@ Piani, report per file e registro vengono scritti sul computer, in:
 ```
 
 La scansione conserva localmente i risultati per pacchetto e componente. L'aggiornamento delle firme contatta il servizio database di ClamAV. Questi file elencano i nomi dei tuoi file e le app installate: tienili fuori da cartelle condivise e repository. Imposta `MOBILE_OPTIMIZER_HOME` per usare un'altra cartella.
+
+Nella stessa cartella di base, `profiles.sqlite3` contiene i nomi locali,
+`transfers/` conserva piani, avanzamento e riferimenti per il recupero e
+`chatgpt/` può contenere dati della sessione autorizzata. Proteggi l’intera
+cartella. Spostare il cestino su un altro disco lascia questi dati sul Mac.
 
 ## Usarlo senza un agente
 

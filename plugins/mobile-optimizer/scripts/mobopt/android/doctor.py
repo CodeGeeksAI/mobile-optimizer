@@ -6,8 +6,8 @@ from mobopt.android.adb import (
     READY_STATE,
     AdbError,
     attached_devices,
+    choose_device,
     run_adb,
-    select_device,
     state_hint,
 )
 from mobopt.android.disk import data_partition
@@ -25,7 +25,9 @@ PROPERTIES = {
 
 def doctor(serial: str | None) -> Report:
     report = Report("Connection check")
-    adb_version = run_adb(["version"]).splitlines()[0]
+    adb_version = run_adb(["version"]).partition("\n")[0]
+    if not adb_version:
+        raise AdbError("cannot read adb version; check Android platform-tools")
     report.notes.append(f"adb found: {adb_version}")
     attached = attached_devices()
     report.tables.append(
@@ -44,16 +46,38 @@ def doctor(serial: str | None) -> Report:
             ],
         )
     )
+    devices = [{"serial": item.serial, "state": item.state} for item in attached]
     try:
-        device = select_device(serial)
+        device = choose_device(attached, serial)
     except AdbError as problem:
+        report.data = {"status": problem.code, "devices": devices}
         report.notes.append(f"Not ready: {problem}")
         return report
     properties = read_properties(device, list(PROPERTIES.values()))
+    if len(properties) != len(PROPERTIES):
+        raise AdbError("incomplete phone properties; reconnect the phone")
     total, free = data_partition(device)
+    level = read_battery(device).get("level", "")
+    battery = (
+        int(level) if level.isascii() and level.isdigit() and len(level) <= 3 else None
+    )
+    if battery is not None and battery > 100:
+        battery = None
+    report.data = {
+        "status": "ready",
+        "devices": devices,
+        "phone": {
+            "serial": device.serial,
+            "model": properties["ro.product.model"],
+            "android": properties["ro.build.version.release"],
+            "battery": battery,
+            "total": total,
+            "free": free,
+        },
+    }
     rows = [[label, properties[name]] for label, name in PROPERTIES.items()]
     rows.append(["Serial", device.serial])
-    rows.append(["Battery", f"{read_battery(device).get('level', '?')}%"])
+    rows.append(["Battery", f"{battery if battery is not None else '?'}%"])
     report.tables.append(Table("Phone", [Column("Item"), Column("Value")], rows))
     report.tables.append(
         Table(

@@ -57,12 +57,23 @@ def read_diskstats(device) -> DiskStats:
     return parse_diskstats(device.shell("dumpsys diskstats"))
 
 
+def read_android_categories(device) -> dict[str, int]:
+    """Read cached category bytes independently of the app-size arrays."""
+    data = device.shell("dumpsys diskstats", tolerate_failure=True)
+    return {name: int(size) for name, size in CATEGORY_LINE.findall(data)}
+
+
 def data_partition(device) -> tuple[int, int]:
     """Total and free bytes of the user data partition, measured now."""
-    fields = device.shell("df -k /data").splitlines()[-1].split()
+    fields = device.shell("df -k /data").strip().rpartition("\n")[2].split()
     if len(fields) < 4 or not fields[1].isdigit() or not fields[3].isdigit():
         raise AdbError(f"unexpected `df` output: {fields}")
-    return int(fields[1]) * KILOBYTE, int(fields[3]) * KILOBYTE
+    total, free = int(fields[1]), int(fields[3])
+    if free > total:
+        raise AdbError(
+            "Android reported more free space than total space; retry the measurement"
+        )
+    return total * KILOBYTE, free * KILOBYTE
 
 
 def trim_app_caches(device) -> int:

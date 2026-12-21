@@ -1,6 +1,6 @@
 # 24. Choose models and inspect AI usage
 
-**Status:** ready-for-agent
+**Status:** done
 
 [Specification](../spec.md) · [User stories 33, 34](../spec.md#user-stories) · [Testing decisions](../spec.md#testing-decisions)
 
@@ -19,15 +19,15 @@ presentation without double-counting.
 
 ## Acceptance criteria
 
-- [ ] Default to the configured provider's automatic choice. Offer supported candidates
+- [x] Default to the configured provider's automatic choice. Offer supported candidates
       for manual selection and handle unavailable models without claiming catalog
       entries guarantee access.
-- [ ] In a secondary details view show provider, reported model, criteria, data shared
+- [x] In a secondary details view show provider, reported model, criteria, data shared
       and available input, output, request and session totals. Preserve the reported
       model of past requests when preferences change.
-- [ ] Do not count cumulative updates twice. Mark missing usage unavailable and costs as
+- [x] Do not count cumulative updates twice. Mark missing usage unavailable and costs as
       estimates when provided. Keep local-only suggestions distinct from AI usage.
-- [ ] Test both provider fixtures with repeated usage events, unavailable cost, a
+- [x] Test both provider fixtures with repeated usage events, unavailable cost, a
       rejected model and a change of model between two requests.
 
 ## Blocked by

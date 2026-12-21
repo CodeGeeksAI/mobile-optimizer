@@ -1,6 +1,6 @@
 # 02. Guide first connection without a terminal
 
-**Status:** ready-for-agent
+**Status:** done
 
 [Specification](../spec.md) · [User stories 3](../spec.md#user-stories) · [Testing decisions](../spec.md#testing-decisions)
 
@@ -19,14 +19,14 @@ platform-specific failures.
 
 ## Acceptance criteria
 
-- [ ] Distinguish a missing ADB executable, no detected phone, pending authorization and
+- [x] Distinguish a missing ADB executable, no detected phone, pending authorization and
       an offline device through the shared check. Retain the actionable CLI guidance.
-- [ ] Use one instruction at a time, checking again after a correction. For an empty
+- [x] Use one instruction at a time, checking again after a correction. For an empty
       list offer a data cable and USB debugging checks without claiming a proven cause.
-- [ ] Offer guided prerequisite installation through an approved distribution path, with
+- [x] Offer guided prerequisite installation through an approved distribution path, with
       consent before making changes and a way to retry after cancellation. Never unlock
       or tap the phone.
-- [ ] Simulate each condition through readiness in both languages. Verify that
+- [x] Simulate each condition through readiness in both languages. Verify that
       cancellation leaves setup recoverable and repeated events do not start parallel
       installations.
 

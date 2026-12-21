@@ -1,0 +1,122 @@
+"""Read-only answers from local measurements and activity, without a model."""
+
+import re
+from datetime import date, datetime, timedelta
+
+from mobopt import activity, storage_history
+from mobopt.android.file_dates import check_dates
+from mobopt.errors import OptimizerError
+from mobopt.render import Report, human_size
+
+
+def period(text):
+    dates = re.findall(r"\b\d{4}-\d{2}-\d{2}\b", text)
+    yesterday = re.search(r"\b(yesterday|ieri)\b", text)
+    today = re.search(r"\b(today|oggi)\b", text)
+    if len(dates) > 2 or (dates and (yesterday or today)):
+        raise OptimizerError("provide one day or a date range in YYYY-MM-DD format")
+    if dates:
+        check_dates(dates[0], dates[-1], "auto")
+        return dates[0], dates[-1]
+    if yesterday or today:
+        day = date.today()
+        start = day - timedelta(days=1) if yesterday else day
+        return start.isoformat(), day.isoformat() if today else start.isoformat()
+    return None, None
+
+
+def ask(serial, question, connected):
+    text = question.casefold()
+    it = bool(
+        re.search(
+            r"\b(ieri|oggi|cosa|quanto|quanta|quanti|quali|attività|operazioni|spazio|memoria|liberato|ultima|ultimo|ho|avevo)\b",
+            text,
+        )
+    )
+    changes = re.search(
+        r"\b(activity|operations?|changes?|changed|happened|did i do|freed|deleted|copied|moved|"
+        r"attività|operazioni|cambiato|successo|fatto|liberato|eliminato|copiato|spostato)\b",
+        text,
+    )
+    storage = re.search(
+        r"\b(space|storage|free|report|measurement|spazio|memoria|misura)\b", text
+    )
+    historical = re.search(
+        r"\b(saved|last|yesterday|today|had|was|did|ieri|oggi|avevo|ultima|ultimo|salvat[oa]|era|\d{4}-\d{2}-\d{2})\b",
+        text,
+    )
+    if not changes and (not storage or (connected and not historical)):
+        return Report(
+            "Local question",
+            notes=["Ask about activity or saved storage."],
+            data={"status": "unhandled"},
+        )
+    start, end = period(text)
+    scope = start if start == end else f"{start} – {end}"
+    if changes:
+        data = activity.report(serial, start, end, summary_only=True).data
+        stats = data["summary"]
+        period_label = scope or ("Tutte le date" if it else "All dates")
+        if not stats["records"]:
+            message = (
+                "Nessuna attività registrata per questo telefono."
+                if it
+                else "No activity recorded for this phone."
+            )
+            answer = f"{period_label} · {message}"
+        else:
+            labels = (
+                ("Voci", "completate", "parziali", "fallite", "esito ignoto")
+                if it
+                else ("Records", "completed", "partial", "failed", "unknown")
+            )
+            counts = " · ".join(
+                f"{label} {stats[field]}"
+                for label, field in zip(
+                    labels, ("records", "complete", "partial", "failed", "unknown")
+                )
+            )
+            answer = period_label + " · " + counts
+            value = stats["measured_change_bytes"]
+            label = (
+                "Variazione misurata dello spazio libero"
+                if it
+                else "Measured free space change"
+            )
+            amount = (
+                human_size(value)
+                if value is not None
+                else ("non disponibile" if it else "unavailable")
+            )
+            answer += f". {label}: {amount} ({stats['measured_change_bytes_records']}/{stats['records']})."
+    else:
+        snapshot = storage_history.latest(serial, start, end).data["report"]
+        data = dict(date_from=start, date_to=end)
+        if snapshot is None:
+            answer = "Nessuna misura salvata." if it else "No saved measurement."
+        else:
+            measured = snapshot.get("measured_at")
+            free = snapshot.get("free_bytes")
+            try:
+                stamp = datetime.fromisoformat(measured)
+                if stamp.tzinfo is None or type(free) is not int or free < 0:
+                    raise ValueError
+            except (TypeError, ValueError) as exc:
+                raise OptimizerError(
+                    "invalid saved measurement; scan storage again"
+                ) from exc
+            data.update(measured_at=measured, free_bytes=free)
+            label = "Spazio libero misurato" if it else "Measured free space"
+            answer = f"{label} ({measured}): {human_size(free)}."
+        if scope:
+            answer = f"{scope} · {answer}"
+        answer += (
+            " Ricollega il telefono per una misura aggiornata."
+            if it
+            else " Reconnect this phone for a current measurement."
+        )
+    return Report(
+        "Saved results",
+        notes=[answer],
+        data={**data, "status": "answered", "answer": answer},
+    )

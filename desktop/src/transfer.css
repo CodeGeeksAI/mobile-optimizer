@@ -1,0 +1,38 @@
+.transfer-actions {
+  display: grid;
+  gap: 8px;
+  font-size: 13px;
+  border-bottom: 1px solid var(--border);
+  padding-bottom: 16px;
+  margin-bottom: 16px;
+}
+.transfer-choices { display: flex; flex-wrap: wrap; gap: 5px; }
+.transfer-actions button { padding: 6px 9px; gap: 6px; font-weight: 600; color: var(--accent); }
+.transfer-actions button[aria-pressed=true] { background: var(--selected); }
+.transfer-actions button.primary { color: var(--canvas); background: var(--accent); padding: 10px; justify-content: center; }
+.transfer-actions ul { padding: 0; margin: 0; list-style: none; max-height: 200px; overflow-y: auto; }
+.transfer-actions li { padding: 6px 0; border-top: 1px solid var(--border); }
+.transfer-actions small, .transfer-actions progress { display: block; width: 100%; }
+.transfer-explanation { display: flex; gap: 8px; border-radius: 10px; padding: 10px; background: var(--sidebar); }
+.transfer-explanation svg { width: 18px; color: var(--accent); }
+.transfer-actions { --danger: #b31b33; }
+:root[data-theme="dark"] .transfer-actions { --danger: #ff9aab; }
+.transfer-explanation.danger, .transfer-explanation.danger svg { color: var(--danger); }
+.transfer-actions button.primary.danger { background: var(--danger); }
+.storage-goal { padding: 12px; background: var(--sidebar); border-radius: 10px; }
+.storage-goal label { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.storage-goal input { width: 75px; padding: 6px; border: 1px solid var(--border); border-radius: 7px; background: var(--canvas); }
+.storage-goal [role="status"] { margin-top: 9px; }
+.storage-goal small { margin-top: 5px; }
+.combined, .combined-step { grid-template-columns: minmax(0, 1fr); }
+.combined-step { display: grid; gap: 8px; border-top: 1px solid var(--border); padding-top: 12px; }
+.combined select {
+  display: block;
+  width: 100%;
+  margin-top: 5px;
+  padding: 6px;
+  border-radius: 7px;
+  border: 1px solid var(--border);
+  background: var(--canvas);
+  color: inherit;
+}

@@ -6,6 +6,15 @@ Use these steps when `doctor` reports that adb is missing or that no phone is re
 
 adb (Android Debug Bridge) is Google's official command line tool for talking to an Android device over USB. It ships in the "Android SDK Platform-Tools" package.
 
+When ADB is missing on macOS, offer the built-in `setup adb` preview.
+Show the version, installation directory and Google license URL. The owner
+must review and explicitly accept the terms and installation before you
+run `setup adb --confirm`. After cancellation keep the manual option and
+retry available. Use `doctor` to verify this private installation. It does
+not add `adb` to the shell’s search path.
+
+For a system-wide installation, use the appropriate package manager.
+
 | System | Command |
 | --- | --- |
 | macOS with Homebrew | `brew install --cask android-platform-tools` |
