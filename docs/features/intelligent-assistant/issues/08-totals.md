@@ -1,6 +1,6 @@
 # 08. Answer totals and explain incomplete results
 
-**Status:** ready-for-agent
+**Status:** done
 
 [Specification](../spec.md) · [User stories 10, 11, 12, 29](../spec.md#user-stories) · [Testing decisions](../spec.md#testing-decisions)
 
@@ -18,15 +18,15 @@ The shared counting and coverage rules must remain consistent under partial scan
 
 ## Acceptance criteria
 
-- [ ] Answer “quanto pesano in totale?” from the intended result or selection without
+- [x] Answer “quanto pesano in totale?” from the intended result or selection without
       navigating. Ask when scope is ambiguous. Deduplicate overlapping formats and
       report measured bytes locally.
-- [ ] On zero matches, test nearby supported alternatives locally and display actual
+- [x] On zero matches, test nearby supported alternatives locally and display actual
       counts as optional filters. Keep criteria unchanged until the owner chooses.
-- [ ] Distinguish no matches, unreadable sources, failure and cancellation. Explain the
+- [x] Distinguish no matches, unreadable sources, failure and cancellation. Explain the
       missing scope, known reason or uncertainty, and how to rescan even when zero
       matches are visible.
-- [ ] For “all” on a partial scan offer review of the exact found subset or rescan. Do
+- [x] For “all” on a partial scan offer review of the exact found subset or rescan. Do
       not mark automatically on failed or cancelled scans. Both interfaces report the
       same coverage.
 

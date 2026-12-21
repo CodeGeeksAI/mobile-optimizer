@@ -1,7 +1,34 @@
 .profiles { margin-bottom: 30px; }
-.profiles .identity { margin: 0 6px; gap: 9px; }
-.profiles button { margin: 0 0 0 auto; width: auto; padding: 6px; color: var(--accent); }
-.profiles form { display: flex; align-items: center; margin-top: 10px; }
+.profiles .identity {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 3px 8px;
+  margin: 0 6px;
+}
+.profiles .identity .handset { grid-row: span 2; }
+.profiles .identity strong {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: normal;
+  text-overflow: ellipsis;
+}
+.profiles .identity small {
+  grid-column: 2 / -1;
+  margin: 0;
+  overflow-wrap: normal;
+}
+.profiles .identity small::before { flex: none; }
+.sidebar .profiles button { margin: 0; width: auto; padding: 6px; color: var(--accent); }
+.profiles form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  gap: 3px;
+  align-items: center;
+  margin-top: 10px;
+}
+.profiles form small { grid-column: 1 / -1; }
 .profiles select, .profiles input {
   width: 100%;
   min-width: 0;

@@ -8,9 +8,17 @@ import subprocess
 import threading
 from collections.abc import Callable, Iterator
 
+from mobopt import sessions
 from mobopt.android import file_dates
 from mobopt.android.adb import AdbError, Device, adb_executable
-from mobopt.android.file_filters import Criteria, classify
+from mobopt.android.alternatives import Alternatives
+from mobopt.android.file_filters import (
+    PHOTO_EVIDENCE,
+    PHOTO_NOTE,
+    Criteria,
+    MatchTotals,
+    classify,
+)
 from mobopt.android.files import LIST_TIMEOUT_SECONDS, STAT_FORMAT
 from mobopt.render import BYTES, Column, Report, Table, human_size
 
@@ -85,6 +93,8 @@ def public_path(path: str) -> bool:
 
 
 def file_id(serial: str, path: str) -> str:
+    if session := sessions.current():
+        serial = f"{session}\0{serial}"
     return hashlib.sha256(f"{serial}\0{path}".encode()).hexdigest()
 
 
@@ -105,10 +115,13 @@ def scan(
 ) -> Report:
     sources = set()
     gaps = set()
+    gap_reasons = {}
+    alternatives = Alternatives(criteria) if criteria else None
     seen = set()
     files = []
     uncertain = []
-    count = uncertain_count = total = 0
+    uncertain_count = 0
+    totals = MatchTotals(criteria.extensions if criteria else ())
     limit = criteria.limit if criteria else None
     ranked = []
     completed = set()
@@ -118,10 +131,10 @@ def scan(
         data = dict(
             serial=device.serial,
             status=status,
-            count=count,
-            bytes=total,
+            **totals.report(),
             sources=sorted(sources),
             gaps=sorted(gaps),
+            gap_reasons=gap_reasons.copy(),
         )
         if criteria is not None:
             data.update(criteria=criteria.report(), uncertain_count=uncertain_count)
@@ -159,7 +172,14 @@ def scan(
             # Never include arbitrary adb diagnostics in results.
             _, _, diagnostic = line.removeprefix("error: ").partition(": ")
             path = diagnostic.rsplit(": ", 1)[0].strip("'")
-            gaps.add(path if public_path(path) else "Shared storage")
+            gap = path if public_path(path) else "Shared storage"
+            gaps.add(gap)
+            if diagnostic.endswith(": Permission denied"):
+                gap_reasons[gap] = "permission"
+            elif diagnostic.endswith(": No such file or directory"):
+                gap_reasons[gap] = "missing"
+            else:
+                gap_reasons.setdefault(gap, "unknown")
             continue
         path = fields[2]
         root_match = ROOT.match(path)
@@ -172,7 +192,8 @@ def scan(
         seen.add(path)
         sources.add(collection(path.rsplit("/", 1)[0] + "/"))
         size, modified = int(fields[0]), int(fields[1])
-        classified = classify(path)
+        captured = metadata.get((path, fields[0], fields[1]))
+        classified = classify(path, captured=bool(captured))
         record = dict(
             id=file_id(device.serial, path),
             path=path,
@@ -180,7 +201,6 @@ def scan(
             modified=modified,
             **classified,
         )
-        captured = metadata.get((path, fields[0], fields[1]))
         downloaded = metadata.get((path, fields[0], None))
         if captured:
             record["captured"], record["captured_ms"] = captured
@@ -189,6 +209,7 @@ def scan(
         match = "match"
         if criteria is not None:
             match, evidence = file_dates.evaluate(criteria, record, classified)
+            alternatives.consider(match, record, classified)
             if match == "excluded":
                 continue
             if evidence:
@@ -202,8 +223,7 @@ def scan(
             if len(ranked) >= 2 * limit:
                 ranked = sorted(ranked, key=criteria.rank)[:limit]
         else:
-            count += 1
-            total += size
+            totals.add(record)
             files.append(record)
         if emit and len(files) + len(uncertain) == BATCH_SIZE:
             send_batch()
@@ -214,8 +234,7 @@ def scan(
     if limit:
         for record in sorted(ranked, key=criteria.rank)[:limit]:
             files.append(record)
-            count += 1
-            total += record["size"]
+            totals.add(record)
             if emit and len(files) + len(uncertain) == BATCH_SIZE:
                 send_batch()
                 files, uncertain = [], []
@@ -224,11 +243,27 @@ def scan(
     data = summary("partial" if gaps else "complete")
     report = Report("Shared files", data=data)
     report.notes.append(
-        f"{data['status'].capitalize()}: {count} files, {human_size(total)}"
+        f"{data['status'].capitalize()}: {totals.count} files, {human_size(totals.bytes)}"
     )
+    for suffix, group in totals.formats.items():
+        report.notes.append(
+            f".{suffix}: {group['count']} files, {group['bytes']} bytes"
+        )
     report.notes.append("Searched: " + ", ".join(data["sources"]))
     if gaps:
-        report.notes.append("Incomplete coverage: " + ", ".join(data["gaps"]))
+        reasons = {
+            "permission": "permission denied",
+            "missing": "no longer available",
+            "unknown": "reason unknown",
+        }
+        for path in data["gaps"]:
+            reason = reasons[gap_reasons.get(path, "unknown")]
+            report.notes.append(f"Incomplete coverage: {path} ({reason})")
+        report.notes.append(
+            "Check phone access and repeat files scan, or review only the files found."
+        )
+    if alternatives:
+        alternatives.publish(report)
     if criteria is not None:
         applied = [
             f"{name}={value}"
@@ -236,6 +271,16 @@ def scan(
             if value is not None and value != ""
         ]
         report.notes.append("Criteria: " + ", ".join(applied))
+        if criteria.review_media or criteria.category in {
+            "image",
+            "photo",
+            "chat-photo",
+            "camera-photo",
+            "photo-or-screenshot",
+            "media",
+            "screenshot",
+        }:
+            report.notes.append(PHOTO_NOTE)
         if uncertain_count:
             report.notes.append(
                 f"Uncertain dates or classification: {uncertain_count} possible matches."
@@ -263,6 +308,7 @@ def scan(
                     Column("Size", BYTES),
                     Column("Source"),
                     Column("Categories"),
+                    Column("Image evidence"),
                     Column("Date evidence"),
                 ],
                 [
@@ -271,6 +317,7 @@ def scan(
                         item["size"],
                         item["origin"],
                         ", ".join(item["categories"]),
+                        PHOTO_EVIDENCE.get(item.get("photo_evidence")),
                         date_text(item),
                     ]
                     for item in files
@@ -285,6 +332,7 @@ def scan(
                         Column("Path"),
                         Column("Size", BYTES),
                         Column("Possible categories"),
+                        Column("Image evidence"),
                         Column("Date evidence"),
                     ],
                     [
@@ -292,6 +340,7 @@ def scan(
                             item["path"],
                             item["size"],
                             ", ".join(item["uncertain"]),
+                            PHOTO_EVIDENCE.get(item.get("photo_evidence")),
                             date_text(item),
                         ]
                         for item in uncertain

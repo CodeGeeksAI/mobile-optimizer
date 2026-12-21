@@ -499,3 +499,215 @@ def test_space_goal_manual_edit_only_moves_reviewed_items(
     assert result["measured_change_bytes"] == 4096
     assert phone.files == {DOCUMENT: b"notes"}
     assert (archive / "2022/07/IMG_20220704.jpg").read_bytes() == b"picture"
+
+
+def named_plan(cli, phone, name="nas", code=0):
+    return cli(
+        "plan", "--mode", "move", "--alias", name, request=snapshot(phone), code=code
+    )
+
+
+def register(cli, archive):
+    data = cli("aliases", "--register", "NAS", "--dest", archive, "--confirm")
+    return data["aliases"][0]
+
+
+def test_named_move_checks_the_whole_set_before_writing(cli, phone, archive):
+    register(cli, archive)
+    for number in range(90):
+        path = f"/sdcard/DCIM/Camera/L'estate à Roma {number}.jpg"
+        phone.files[path] = b"example"
+    preview = named_plan(cli, phone)
+    phone.commands.clear()
+    phone.files[path] = b"replaced"
+    assert "review again" in run(cli, preview, code=2)
+    checks = phone.sent("if [ ! -L ")
+    assert 1 < len(checks) < preview["count"]
+    assert all(len(check.encode()) <= 4096 for check in checks)
+    assert not phone.sent("sha256sum") and not list(archive.iterdir())
+    assert len(phone.files) == preview["count"]
+    assert not runlog.read_journal() and not cli("pending")["jobs"]
+
+
+def test_named_move_requires_confirmation_and_preserves_a_collision(
+    cli, phone, archive
+):
+    register(cli, archive)
+    (archive / "different name").write_bytes(b"picture")
+    (archive / "Notes.txt").write_bytes(b"other")
+    preview = named_plan(cli, phone)
+    assert (
+        cli("run", "--mode", "move", "--plan", preview["plan"])["status"] == "dry_run"
+    )
+    assert len(phone.files) == 2 and not runlog.read_journal()
+    result = run(cli, preview)
+    assert outcomes(result) == ["archived", "collision"]
+    assert [row["removal"] for row in result["items"]] == ["removed", "retained"]
+    assert phone.files == {DOCUMENT: b"notes"}
+    assert (archive / "Notes.txt").read_bytes() == b"other"
+    assert result["phone_free_after"] is not None
+    run(cli, preview, code=2)
+
+
+def test_named_folders_are_explicit_unique_and_per_phone(cli, phone, archive):
+    change = ["aliases", "--register", "NAS", "--dest", archive]
+    assert cli(*change)["dry_run"]
+    assert cli("aliases")["aliases"] == []
+    ref = register(cli, archive)["id"]
+    assert cli("aliases", serial="OTHER")["aliases"] == []
+    assert cli("destination")["destination"] is None
+    cli("aliases", "--register", " nas ", "--dest", archive, "--confirm", code=2)
+    cli("aliases", "--register", "smb://user@server", "--dest", archive, code=2)
+    review = named_plan(cli, phone)
+    assert review["alias"] == "nas"
+    assert review["capacity_bytes"] >= review["free_bytes"] >= review["bytes"]
+    assert review["destination"] == str(archive.resolve())
+    assert not list(archive.iterdir())
+    cli("aliases", "--rename", ref, "--name", "My drive", "--confirm")
+    run(cli, review, code=2)
+    named_plan(cli, phone, code=2)
+    assert not phone.sent("rm ")
+    changed = named_plan(cli, phone, "my DRIVE")
+    assert run(cli, changed)["status"] == "complete"
+    assert not phone.files
+    cli("aliases", "--forget", ref, "--confirm")
+    assert cli("aliases")["aliases"] == []
+    assert (archive / "Notes.txt").read_bytes() == b"notes"
+
+
+def test_named_folder_never_falls_back_to_saved_folder(cli, phone, archive, tmp_path):
+    from mobopt import destinations
+
+    cli("destination", "--remember", tmp_path, "--confirm")
+    named_plan(cli, phone, code=2)
+    named_plan(cli, phone, "", code=2)
+    ref = register(cli, archive)["id"]
+    preview = named_plan(cli, phone)
+    old = archive.rename(archive.with_name("disconnected"))
+    assert cli("aliases")["aliases"][0]["status"] == "unavailable"
+    named_plan(cli, phone, code=2)
+    run(cli, preview, code=2)
+    archive.mkdir()
+    named_plan(cli, phone, code=2)
+    run(cli, preview, code=2)
+    assert not list(archive.iterdir())
+    archive.rmdir()
+    old.rename(archive)
+    # A legacy/imported duplicate remains manageable by ID, never by position.
+    registry = destinations.registry(phone.serial)
+    entries = json.loads(registry.read_bytes())
+    entries["other"] = {**entries[ref], "name": "nas"}
+    registry.write_text(json.dumps(entries))
+    assert {e["status"] for e in cli("aliases")["aliases"]} == {"ambiguous"}
+    named_plan(cli, phone, code=2)
+    run(cli, preview, code=2)
+    cli("aliases", "--forget", "other", "--confirm")
+    assert cli("aliases")["aliases"][0]["status"] == "ready"
+    assert len(phone.files) == 2 and not list(archive.iterdir())
+
+
+@pytest.mark.parametrize("failure", ["volume", "capacity", "access", "full"])
+def test_named_storage_rechecked_before_review_and_execution(
+    cli, phone, archive, monkeypatch, failure
+):
+    register(cli, archive)
+    preview = named_plan(cli, phone)
+    if failure == "volume":
+        monkeypatch.setattr(transfer_plan, "volume_identity", lambda _: "replaced")
+    elif failure == "access":
+        monkeypatch.setattr(transfer_plan.os, "access", lambda *_: False)
+    elif failure == "capacity":
+
+        def offline(_):
+            raise OSError("unavailable")
+
+        monkeypatch.setattr(transfer_plan.shutil, "disk_usage", offline)
+    else:
+        usage = transfer_plan.shutil.disk_usage(archive)
+        monkeypatch.setattr(
+            transfer_plan.shutil, "disk_usage", lambda _: usage._replace(free=1)
+        )
+    named_plan(cli, phone, code=2)
+    run(cli, preview, code=2)
+    assert not list(archive.iterdir()) and len(phone.files) == 2
+    assert not phone.sent("rm ")
+    if failure != "full":
+        row = cli("aliases")["aliases"][0]
+        assert row["status"] == "unavailable" and row["free_bytes"] is None
+
+
+def test_full_named_volume_only_reuses_verified_identical_files(
+    cli, phone, archive, monkeypatch
+):
+    register(cli, archive)
+    (archive / "different name").write_bytes(b"notes")
+    (archive / "photo").write_bytes(b"changed")
+    usage = transfer_plan.shutil.disk_usage(archive)
+    monkeypatch.setattr(
+        transfer_plan.shutil, "disk_usage", lambda _: usage._replace(free=0)
+    )
+    named_plan(cli, phone, code=2)
+    assert len(phone.files) == 2
+    (archive / "photo").write_bytes(b"picture")
+    preview = named_plan(cli, phone)
+    assert preview["free_bytes"] == 0
+    assert outcomes(run(cli, preview)) == ["archived", "archived"]
+    assert not phone.files
+
+
+def test_smb_without_links_or_exclusive_rename(archive, monkeypatch):
+    import ctypes
+    import errno
+    import os
+    from types import SimpleNamespace
+    from mobopt.android import transfer
+
+    def no_link(*_):
+        raise OSError(errno.ENOTSUP, "no hard links")
+
+    def no_rename(*_):
+        ctypes.set_errno(errno.ENOTSUP)
+        return -1
+
+    monkeypatch.setattr(transfer.sys, "platform", "darwin")
+    monkeypatch.setattr(os, "link", no_link)
+    monkeypatch.setattr(
+        ctypes, "CDLL", lambda *a, **k: SimpleNamespace(renamex_np=no_rename)
+    )
+    target = archive / "Photo.jpg"
+    partial = archive / ".mobopt-sample"
+    partial.write_bytes(b"first")
+    transfer.publish(partial, target)
+    if os.name == "posix":
+        assert target.stat().st_mode & 0o077 == 0
+    assert target.read_bytes() == b"first"
+    partial.write_bytes(b"second")
+    with pytest.raises(FileExistsError):
+        transfer.publish(partial, target)
+    assert target.read_bytes() == b"first"
+
+
+@pytest.mark.parametrize("settles", [True, False])
+def test_smb_rechecks_bytes_after_a_metadata_refresh(archive, monkeypatch, settles):
+    import os
+    from mobopt.android import transfer
+
+    path = (archive / "Image.jpg").resolve()
+    path.write_bytes(b"sample")
+    digest = transfer.offload.local_sha256
+    item = dict(digest=digest(path), size=6)
+    count = 0
+
+    def refresh(file):
+        nonlocal count
+        count += 1
+        value = digest(file)
+        if count == 1 or not settles:
+            os.utime(file, (1000 + count, 1000 + count))
+        return value
+
+    monkeypatch.setattr(transfer.offload, "local_sha256", refresh)
+    assert (
+        transfer.verified(transfer_plan.identify(str(archive)), path, item) is settles
+    )
+    assert count == 2

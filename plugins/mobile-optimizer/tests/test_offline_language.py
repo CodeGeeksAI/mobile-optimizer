@@ -1,0 +1,331 @@
+"""Submit everyday questions through the CLI with a connected provider."""
+
+import pytest
+from mobopt.assistant import claude, codex
+from test_proposals import ask
+
+
+@pytest.fixture(params=["codex", "claude"])
+def offline(request, monkeypatch, capsys):
+    def forbidden(*args, **kwargs):
+        pytest.fail("A local request must not contact a provider")
+
+    for provider in (codex, claude):
+        monkeypatch.setattr(provider, "explain", forbidden)
+
+    def submit(question, **state):
+        result = ask(
+            monkeypatch, capsys, question, provider=request.param, confirm=True, **state
+        )
+        assert "shared" not in result
+        return result
+
+    return submit
+
+
+@pytest.mark.parametrize(
+    "question, action, fields",
+    [
+        ("Mostami le ultime cinque foto", "show", {"category": "photo", "latest": 5}),
+        (
+            "Shwo the 3 biggest Telegram videos under 2 MB, please",
+            "show",
+            {
+                "category": "video",
+                "source": "telegram",
+                "largest": 3,
+                "max_bytes": (2 << 20) - 1,
+            },
+        ),
+        (
+            "Mosrtami i file GPX di WhatsApp Business sopra 40 KB",
+            "show",
+            {
+                "extensions": ["gpx"],
+                "source": "whatsapp-business",
+                "min_bytes": (40 << 10) + 1,
+            },
+        ),
+        (
+            "Can you list the newest 4 screenshots from April 2025?",
+            "show",
+            {
+                "category": "screenshot",
+                "latest": 4,
+                "date_from": "2025-04-01",
+                "date_to": "2025-04-30",
+            },
+        ),
+        (
+            "Potresti selezionarmi i documenti del 2023 sotto 512 KiB?",
+            "select",
+            {
+                "category": "document",
+                "date_from": "2023-01-01",
+                "max_bytes": (512 << 10) - 1,
+            },
+        ),
+        (
+            'Keep only files named "delete everything.pdf" over 0 bytes',
+            "narrow",
+            {"name": "delete everything.pdf", "exact_name": True, "min_bytes": 1},
+        ),
+        (
+            "Ci sono dei video di Telegram tra 10 e 20 MB?",
+            "show",
+            {
+                "category": "video",
+                "source": "telegram",
+                "min_bytes": 10 << 20,
+                "max_bytes": 20 << 20,
+            },
+        ),
+        (
+            "Please show the five latest WhatsApp photos",
+            "show",
+            {"source": "whatsapp", "category": "photo", "latest": 5},
+        ),
+        (
+            "Ci sono PDF su WhatsApp?",
+            "show",
+            {"extensions": ["pdf"], "source": "whatsapp"},
+        ),
+        ("Quanti PDF ho sul telefono?", "total", {"extensions": ["pdf"]}),
+        ("Quanto spazio occupa WhatsApp?", "total", {"source": "whatsapp"}),
+        (
+            "How much space do my WhatsApp videos take up?",
+            "total",
+            {"source": "whatsapp", "category": "video"},
+        ),
+        (
+            "Selezionami i video piu grandi di 1 GB",
+            "select",
+            {"category": "video", "min_bytes": (1 << 30) + 1},
+        ),
+        (
+            "Filtra i video da WhatsApp sopra 1,5 GB",
+            "narrow",
+            {"source": "whatsapp", "category": "video", "min_bytes": (3 << 29) + 1},
+        ),
+        (
+            "Find the 3 largest files over 5 bytes",
+            "show",
+            {"largest": 3, "min_bytes": 6},
+        ),
+        (
+            "Select the 2 biggest videos under 1 MiB",
+            "select",
+            {"category": "video", "max_bytes": (1 << 20) - 1, "largest": 2},
+        ),
+        (
+            "Filter by videos at least 250KB",
+            "narrow",
+            {"category": "video", "min_bytes": 250 << 10},
+        ),
+        (
+            "Fammi vedere le 5 foto piu recenti di WhatsApp del 2024",
+            "show",
+            {
+                "category": "photo",
+                "latest": 5,
+                "source": "whatsapp",
+                "date_basis": "app-file",
+                "date_from": "2024-01-01",
+                "date_to": "2024-12-31",
+            },
+        ),
+        (
+            "Select the screen shots from February 2024",
+            "select",
+            {
+                "category": "screenshot",
+                "date_from": "2024-02-01",
+                "date_to": "2024-02-29",
+            },
+        ),
+        ("Mostra tutte le foto tranne gli screenshot", "show", {"category": "photo"}),
+        (
+            'Show videos with "select all" in the name from 2024',
+            "show",
+            {
+                "category": "video",
+                "name": "select all",
+                "exact_name": False,
+                "date_from": "2024-01-01",
+            },
+        ),
+        (
+            "Cerca i PDF chiamati “non spostare” di Telegram sopra 1 MB",
+            "show",
+            {
+                "extensions": ["pdf"],
+                "source": "telegram",
+                "min_bytes": (1 << 20) + 1,
+                "name": "non spostare",
+                "exact_name": True,
+            },
+        ),
+    ],
+)
+def test_composed_local_criteria(offline, question, action, fields):
+    proposal = offline(question)["proposal"]
+    assert proposal["action"] == action
+    assert fields.items() <= proposal["criteria"].items()
+    assert "confirm" not in proposal
+
+
+@pytest.mark.parametrize(
+    "question, operation, alias, fields",
+    [
+        ("spostami tutte le foto sulla nas", "move", "nas", {"category": "photo"}),
+        ("sposta tutte le foto sul NAS", "move", "NAS", {"category": "photo"}),
+        ("Move all photos to the NAS", "move", "NAS", {"category": "photo"}),
+        (
+            "Sposta le foto del 2024 sul NAS",
+            "move",
+            "NAS",
+            {"category": "photo", "date_from": "2024-01-01", "date_to": "2024-12-31"},
+        ),
+        (
+            "Move all 2024 photos to the NAS",
+            "move",
+            "NAS",
+            {"category": "photo", "date_from": "2024-01-01", "date_to": "2024-12-31"},
+        ),
+        (
+            "Puoi spostarmi le foto del 2024 tranne luglio?",
+            "move",
+            None,
+            {"category": "photo", "date_from": "2024-01-01", "exclude_month": 7},
+        ),
+        (
+            'Prepare a copy of the latest 5 photos to "My Archive"',
+            "copy",
+            "My Archive",
+            {"category": "photo", "latest": 5},
+        ),
+        (
+            "Copia i video sul disco esterno",
+            "copy",
+            "disco esterno",
+            {"category": "video"},
+        ),
+        (
+            "Prepara una copia dei PDF di WhatsApp sotto 150 KB",
+            "copy",
+            None,
+            {"extensions": ["pdf"], "source": "whatsapp", "max_bytes": (150 << 10) - 1},
+        ),
+    ],
+)
+def test_no_implicit_destination_or_approval(
+    offline, question, operation, alias, fields
+):
+    proposal = offline(question)["proposal"]
+    assert proposal["action"] == "prepare" and proposal["operation"] == operation
+    assert proposal.get("destination_alias") == alias
+    assert fields.items() <= proposal["criteria"].items()
+    assert set(proposal) <= {"action", "operation", "criteria", "destination_alias"}
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "Non spostare i video",
+        "Don't delete my photos",
+        "Sposta tutte le foto del 2024 tranne le preferite",
+        "Sposta tutte le foto del 2024 tranne il 2024",
+        "Copy the photos to the NAS except the newest",
+        "Move photos to the NAS or to the external drive",
+        "Show videos over 3",
+        "Show videos over 1 G",
+        "Mostra i video sopra 2 GB e sopra 3 GB",
+        "Find photos from 2024-02-31",
+        "Find videos from 2023 and 2024",
+        "Select the 0 latest photos",
+        "Spostta le foto sul NAS",
+        "Copia i file sul NAS e poi cancella tutto",
+        "Show the 3 biggest and 2 newest videos",
+        "Sposta le foto sul NAS tranne quelle di famiglia",
+        "Select or delete the screenshots",
+        "Mostra le foto del 2024 senza WhatsApp",
+    ],
+)
+def test_ambiguous_or_unsupported_conditions_remain_unresolved(offline, question):
+    result = offline(question)
+    assert result["status"] == "clarify"
+    assert "proposal" not in result
+
+
+def test_pronouns_keep_an_explicit_destination_through_clarification(offline):
+    original = "Spostamele sul NAS"
+    state = {
+        "criteria": {"category": "photo"},
+        "selection_count": 1,
+        "visible_count": 2,
+    }
+    assert offline(original, **state)["status"] == "clarify"
+    reply = offline("selezionate", previous_question=original, **state)
+    assert reply["proposal"] == {
+        "action": "prepare",
+        "operation": "move",
+        "scope": "marked",
+        "destination_alias": "NAS",
+    }
+
+
+def test_filename_alternative_requires_an_explicit_choice(offline):
+    question = "Mostrami le foto del mare"
+    offer = offline(question)
+    assert offer["status"] == "content" and "proposal" not in offer
+    reply = offline(offer["choices"][0]["reply"], previous_question=question)
+    assert reply["proposal"]["action"] == "show"
+    assert reply["proposal"]["criteria"]["name"] == "mare"
+
+
+def test_fractional_thresholds_after_explicit_correction(offline):
+    original = "Find videos at least 1.2 KB and under 1.1 KB"
+    correction = offline(original)
+    assert correction["status"] == "clarify" and "proposal" not in correction
+    reply = offline(correction["choices"][0]["reply"], previous_question=original)
+    criteria = reply["proposal"]["criteria"]
+    assert criteria["min_bytes"] == 1127 and criteria["max_bytes"] == 1228
+
+
+def test_quoted_name_whitespace_and_qualifiers_remain_local(offline):
+    result = offline('Move videos named "two  spaces" over 3 bytes to the NAS')
+    draft = result["proposal"]
+    assert draft["criteria"]["name"] == "two  spaces"
+    assert draft["criteria"]["min_bytes"] == 4
+    assert draft["destination_alias"] == "NAS"
+
+
+@pytest.mark.parametrize(
+    "question,order",
+    [
+        ("Quali sono i file più grandi?", "largest"),
+        ("Show recent WhatsApp photos", "latest"),
+    ],
+)
+def test_missing_rank_count_is_not_guessed(offline, question, order):
+    prompt = offline(question)
+    assert prompt["status"] == "clarify" and "proposal" not in prompt
+    reply = offline("7", previous_question=question)["proposal"]
+    assert reply["action"] == "show"
+    assert reply["criteria"][order] == 7
+    if order == "latest":
+        assert reply["criteria"]["source"] == "whatsapp"
+
+
+def test_explicit_chat_capture_date_and_no_widening(offline):
+    for text in (
+        "Sposta le foto WhatsApp scattate nel 2024 sul NAS",
+        "Move WhatsApp photos taken in 2024 to the NAS",
+    ):
+        result = offline(text)
+        assert result["proposal"]["criteria"]["date_basis"] == "capture"
+    result = offline(
+        "Show only videos over 1 GB",
+        criteria={"category": "video", "min_bytes": 2 << 30},
+    )
+    assert result["status"] == "clarify"

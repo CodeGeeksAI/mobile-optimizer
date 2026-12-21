@@ -11,7 +11,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from uuid import uuid4
 
-from mobopt import runlog
+from mobopt import runlog, sessions
 from mobopt.errors import OptimizerError
 
 PLAN_NAME = re.compile(r"dns-[0-9a-f]{64}-plan\.json")
@@ -22,7 +22,7 @@ def device_directory(serial: str) -> Path:
     if serial in {"", ".", ".."}:
         raise OptimizerError("invalid device serial for a local DNS plan")
     try:
-        return runlog.run_directory(serial).resolve().parent
+        return runlog.durable_directory(serial).resolve().parent
     except (OSError, RuntimeError) as exc:
         raise OptimizerError(
             "cannot access the local DNS recovery folder; check its permissions"
@@ -58,22 +58,28 @@ def save(serial: str, values: dict) -> Path:
     content = {"kind": "dns", "serial": serial, "id": uuid4().hex, **values}
     data = json.dumps(content, indent=2).encode("utf-8")
     path = (
-        runlog.run_directory(serial).resolve()
+        runlog.durable_directory(serial).resolve()
         / f"dns-{hashlib.sha256(data).hexdigest()}-plan.json"
     )
     _write(path, data)
     return path
 
 
-def load(serial: str, name: str) -> tuple[Path, dict]:
+def load(serial: str, name: str, *, restoring=False) -> tuple[Path, dict]:
     try:
         path = Path(name).resolve()
     except (OSError, RuntimeError) as exc:
         raise OptimizerError(
             "select a readable original DNS plan for the attached device"
         ) from exc
-    if path.parent.parent != device_directory(serial) or not PLAN_NAME.fullmatch(
-        path.name
+    directory = path.parent.parent
+    if not PLAN_NAME.fullmatch(path.name) or (
+        directory != device_directory(serial)
+        and not (
+            restoring
+            and directory.name == runlog.device_folder(serial)
+            and sessions.closed_records(directory.parent)
+        )
     ):
         raise OptimizerError("select the original DNS plan for the attached device")
     try:
@@ -145,9 +151,12 @@ class Recovery:
 
 @contextmanager
 def locked(serial: str):
-    directory = device_directory(serial)
+    # DNS state follows the phone across sessions. Keep one lock and undo
+    # order per phone, while plans and journal entries stay in their own scope.
+    directory = runlog.base_home() / runlog.device_folder(serial)
     # OS advisory locks are released even if the process is killed mid-write.
     try:
+        directory.mkdir(mode=0o700, parents=True, exist_ok=True)
         lock = (directory / "dns.lock").open("a+b")
     except OSError as exc:
         raise OptimizerError(f"cannot open the DNS lock in {directory}: {exc}") from exc

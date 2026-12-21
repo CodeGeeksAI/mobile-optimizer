@@ -21,7 +21,7 @@ export interface FileSelection extends SelectionSnapshot {
 type SelectionEdit =
   | { action: "mark"; id: string; files: FileIdentity[] }
   | { action: "unmark"; id: string }
-  | { action: "select-matching" | "narrow"; files: FileIdentity[]; scan_status: ScanStatus }
+  | { action: "select-matching" | "add-matching" | "narrow"; files: FileIdentity[]; scan_status: ScanStatus }
   | { action: "clear" | "undo" };
 
 export function useSelection(serial: string) {
@@ -31,14 +31,19 @@ export function useSelection(serial: string) {
   const editing = useRef(false);
   const selectedIds = useMemo(() => new Set(selection?.files.map(file => file.id)), [selection]);
 
+  async function prepare(update: SelectionEdit, base: FileSelection | null | undefined = selection) {
+    const next = await invoke<FileSelection>("edit_selection", { edit: { ...update, serial, selection: base } });
+    if (next.serial !== serial) throw new Error("invalid_selection");
+    return next;
+  }
+
   async function edit(update: SelectionEdit) {
     if (editing.current) return;
     editing.current = true;
     setBusy(true);
     setFailed(false);
     try {
-      const next = await invoke<FileSelection>("edit_selection", { edit: { ...update, serial, selection } });
-      if (next.serial !== serial) throw new Error("invalid_selection");
+      const next = await prepare(update);
       setSelection(next);
       return next;
     } catch {
@@ -60,5 +65,5 @@ export function useSelection(serial: string) {
     if (!editing.current && (!snapshot || snapshot.serial === serial)) setSelection(snapshot);
   }
 
-  return { selection, selectedIds, busy, failed, edit, toggle, restore };
+  return { selection, selectedIds, busy, failed, edit, toggle, restore, prepare };
 }

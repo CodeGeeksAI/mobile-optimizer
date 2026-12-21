@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { act, cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
 import App from "../src/App";
@@ -87,6 +87,69 @@ test("storage uses plugin units", () => {
   expect(size(800, "en")).toBe("800 B");
   expect(size(1024, "it")).toBe("1,0 KB");
   expect(size(2 ** 40, "en")).toBe("1.0 TB");
+});
+
+test.each([
+  ["en", "light", "Choose phone", "Rename phone", "Phone name", "Save name", "Connected"],
+  ["it", "dark", "Scegli telefono", "Rinomina telefono", "Nome telefono", "Salva nome", "Connesso"],
+])("active alias updates both views, survives reconnect and can be cleared in %s", async (
+  locale, theme, choose, rename, name, save, connected,
+) => {
+  vi.spyOn(localStorage, "getItem").mockImplementation(key => key === "theme" ? theme : null);
+  vi.spyOn(navigator, "language", "get").mockReturnValue(locale);
+  const serial = ready.phone!.serial;
+  const second = "FAKE456";
+  const profiles = [
+    { serial, name: "", last_seen: "2026-03-05T12:00+00:00" },
+    { serial: second, name: "Second phone", last_seen: "2026-03-05T12:00+00:00" },
+  ];
+  const devices = profiles.map(item => ({ serial: item.serial, state: "device" }));
+  const names: string[] = [];
+  mockIPC((command, args) => {
+    const request = (args ?? {}) as { serial?: string; name?: string };
+    if (command === "codex_status") return { status: "disconnected" };
+    if (command === "rename_profile") {
+      expect(request.serial).toBe(serial);
+      names.push(request.name!);
+      profiles[0].name = request.name!;
+      return { profiles: [{ ...profiles[0] }] };
+    }
+    expect(command).toBe("connection");
+    return {
+      status: "ready", devices, profiles: profiles.map(profile => ({ ...profile })),
+      phone: { ...ready.phone, serial: request.serial ?? serial },
+    };
+  });
+  const user = userEvent.setup();
+  const sidebar = () => within(screen.getByRole("complementary"));
+  const overview = () => within(screen.getByRole("main"));
+  const title = (displayName: string) => waitFor(() => overview().getByRole("heading", { name: displayName }));
+  const alias = "My family tablet with a very long name for testing the sidebar";
+  const app = render(<App />);
+  await title("Test Phone");
+  expect(document.documentElement.dataset.theme).toBe(theme);
+  expect(sidebar().getByText(connected)).toBeTruthy();
+  await user.click(sidebar().getByRole("button", { name: rename }));
+  expect(document.activeElement).toBe(sidebar().getByLabelText(name));
+  await user.type(sidebar().getByLabelText(name), alias);
+  await user.click(sidebar().getByRole("button", { name: save }));
+  await title(alias);
+  expect(sidebar().getByTitle(alias).textContent).toBe(alias);
+  expect(overview().getByText("Test Phone")).toBeTruthy();
+  await user.selectOptions(sidebar().getByLabelText(choose), second);
+  await title("Second phone");
+  expect(sidebar().queryByTitle(alias)).toBeNull();
+  await user.selectOptions(sidebar().getByLabelText(choose), serial);
+  await title(alias);
+  app.unmount();
+  render(<App />);
+  await title(alias);
+  await user.click(sidebar().getByRole("button", { name: rename }));
+  await user.clear(sidebar().getByLabelText(name));
+  await user.click(sidebar().getByRole("button", { name: save }));
+  await title("Test Phone");
+  expect(sidebar().getByTitle("Test Phone")).toBeTruthy();
+  expect(names).toEqual([alias, ""]);
 });
 
 test.each([

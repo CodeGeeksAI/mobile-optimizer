@@ -3,6 +3,7 @@ import { History, Trash2, Folder, HardDrive, LayoutGrid, SlidersHorizontal } fro
 import { labels } from "./i18n";
 import { Settings, usePreferences } from "./Settings";
 import { ProfilePicker } from "./ProfilePicker";
+import { SessionButton, useOperator } from "./OperatorSession";
 import { useConnection } from "./useConnection";
 import { ConnectionGuide } from "./ConnectionGuide";
 import { Capacity, Overview } from "./Overview";
@@ -25,7 +26,8 @@ export default function App() {
 }
 
 function Workspace({ connection }: { connection: ReturnType<typeof useConnection> }) {
-  const [view, show] = useState<View>("overview");
+  const operator = useOperator();
+  const [committedView, show] = useState<View>("overview");
   const [storage, setStorage] = useState<StorageReport>();
   const [filesOpened, setFilesOpened] = useState(false);
   function setView(next: View) {
@@ -33,7 +35,8 @@ function Workspace({ connection }: { connection: ReturnType<typeof useConnection
     if (next !== "storage" && (next !== "overview" || connection.result.status === "ready")) setStorage(undefined);
     show(next);
   }
-  const goals = useGoals(view, setView);
+  const goals = useGoals(committedView, setView, filesOpened);
+  const view = goals.request && goals.request.proposal.action !== "total" ? "files" : committedView;
   const preferences = usePreferences();
   const { language } = preferences;
   const t = labels[language];
@@ -44,13 +47,14 @@ function Workspace({ connection }: { connection: ReturnType<typeof useConnection
 
   function navButton(section: View) {
     const Icon = sections[section];
-    return <button aria-current={section === view ? "page" : undefined} onClick={() => setView(section)}>
+    return <button aria-current={section === view ? "page" : undefined} onClick={() => { goals.stop(); setView(section); }}>
       <Icon size={18} /> {t[section]}
     </button>;
   }
 
   return <div className="workspace">
     <aside className="sidebar">
+      {operator && <SessionButton language={language} />}
       <ProfilePicker language={language} connection={connection} />
       <nav aria-label={t.device}>
         <h2>{t.device}</h2>
@@ -69,10 +73,12 @@ function Workspace({ connection }: { connection: ReturnType<typeof useConnection
       <Assistant serial={activeSerial} goals={phone ? goals : undefined} language={language} title={t[view]} measuredAt={storage?.measured_at}
         report={storage ? {
           serial: storage.serial, total_bytes: storage.total_bytes, free_bytes: storage.free_bytes,
+          phone_name: connection.profile?.name, phone_model: phone?.model,
           measured_at: storage.measured_at, historical: !phone,
           files: { status: storage.files.status, categories: storage.files.categories },
         } : phone && view !== "storage" ? {
           serial: phone.serial, total_bytes: phone.total, free_bytes: phone.free,
+          phone_name: connection.profile?.name, phone_model: phone.model,
         } : undefined} />
       <div className="content">
         {view === "settings" ? <Settings {...preferences} serial={activeSerial} /> :
@@ -82,10 +88,11 @@ function Workspace({ connection }: { connection: ReturnType<typeof useConnection
             <Storage key={activeSerial} serial={activeSerial} language={language} onReport={setStorage} connected={false} /> :
           result.status !== "ready" ? <ConnectionGuide key={result.status} status={result.status}
             language={language} retry={connection.retry} /> :
-          view === "overview" ? <Overview phone={result.phone} language={language} open={setView} goals={goals} /> :
+          view === "overview" ? <Overview phone={result.phone} displayName={connection.displayName}
+            language={language} open={setView} goals={goals} /> :
           view === "storage" ? <Storage onReport={setStorage} key={result.phone.serial} serial={result.phone.serial} language={language} /> :
           null}
-        {phone && filesOpened && <div hidden={view !== "files"} className="files-tab">
+        {phone && (filesOpened || goals.request) && <div hidden={view !== "files"} className="files-tab">
           <Files key={phone.serial} goals={goals} serial={phone.serial} language={language} active={view === "files"} />
         </div>}
       </div>

@@ -56,6 +56,17 @@ def read_memory(device) -> dict[str, int]:
     return {name: int(kilobytes) * KILOBYTE for name, kilobytes in values}
 
 
+def cpu_sample(device) -> tuple[int, int]:
+    """Busy and total capacity from the second sample, without process names."""
+    samples = TOTAL_CPU.findall(device.shell(TOP_COMMAND))
+    if len(samples) != 2:
+        raise OptimizerError("missing CPU sample; repeat the performance check")
+    capacity, idle = map(int, samples[-1])
+    if not capacity or idle > capacity:
+        raise OptimizerError("invalid CPU totals; repeat the performance check")
+    return capacity - idle, capacity
+
+
 def parse_top_memory(meminfo_dump: str, count: int) -> list[list]:
     """Processes with the most memory, from `dumpsys meminfo`."""
     section = meminfo_dump.split(PSS_SECTION, 1)[-1]

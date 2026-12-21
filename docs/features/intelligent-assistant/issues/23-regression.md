@@ -1,6 +1,6 @@
 # 23. Verify at least 200 bilingual scenarios
 
-**Status:** ready-for-agent
+**Status:** done
 
 [Specification](../spec.md) · [User stories 4, 6, 9, 22, 26, 28, 34, 36, 38, 40](../spec.md#user-stories) · [Testing decisions](../spec.md#testing-decisions)
 
@@ -18,17 +18,22 @@ This verification connects the shared behavior introduced with each earlier slic
 
 ## Acceptance criteria
 
-- [ ] Collect at least 200 distinct, traceable scenarios across Italian and English.
+- [x] Collect at least 200 distinct, traceable scenarios across Italian and English.
       Avoid inflating counts by replaying the same case through multiple runners.
-- [ ] Cover the reported search sequence, typos, conflicts, partial scans, hidden
+- [x] Cover the reported search sequence, typos, conflicts, partial scans, hidden
       selections, stale replies, budget exhaustion, personal data and hostile metadata.
       Add regressions for newly reported failures.
-- [ ] Compare plugin and desktop effects with fake phones, scripted providers and
+- [x] Compare plugin and desktop effects with fake phones, scripted providers and
       temporary storage. Report time to first feedback, clicks, calls and usage. Check
       local reuse and the configured NAS flow have zero provider traffic.
-- [ ] Exercise both customer isolation and personal history. Run the existing plugin and
+- [x] Exercise both customer isolation and personal history. Run the existing plugin and
       desktop checks, document reproducible outcomes and list outstanding real-device
       checks separately.
+
+## Verification
+
+See the [regression replay](../regression.md) for the 225 distinct cases,
+the measured desktop workflows and the separate hardware checks.
 
 ## Blocked by
 

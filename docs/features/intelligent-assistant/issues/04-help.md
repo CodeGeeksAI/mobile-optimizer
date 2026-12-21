@@ -1,6 +1,6 @@
 # 04. Offer only available phone actions
 
-**Status:** ready-for-agent
+**Status:** done
 
 [Specification](../spec.md) · [User stories 2, 3, 40](../spec.md#user-stories) · [Testing decisions](../spec.md#testing-decisions)
 
@@ -18,14 +18,14 @@ The initial capability descriptions must serve both local help and later validat
 
 ## Acceptance criteria
 
-- [ ] Expose the installed and currently usable phone capabilities with supported
+- [x] Expose the installed and currently usable phone capabilities with supported
       inputs, outputs, permissions, side effects and available presentations.
       Demonstrate a working help action for browsing files.
-- [ ] Explain missing prerequisites and disconnected or unsupported tools. Never
+- [x] Explain missing prerequisites and disconnected or unsupported tools. Never
       advertise an unavailable diagnostic as a measured result.
-- [ ] Answer only phone management questions. Redirect an unrelated prompt briefly
+- [x] Answer only phone management questions. Redirect an unrelated prompt briefly
       without invoking a general chat or changing state.
-- [ ] Test Italian questions on English UI and the reverse. Keep permanent controls in
+- [x] Test Italian questions on English UI and the reverse. Keep permanent controls in
       the configured language and assistant messages in the question language.
 
 ## Blocked by

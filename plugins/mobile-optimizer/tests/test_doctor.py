@@ -76,5 +76,11 @@ def test_profiles_use_serial_even_with_duplicate_names(monkeypatch, capsys, tmp_
     saved = read("profiles")["profiles"]
     assert [item["serial"] for item in saved] == ["FAKE123", "FAKE456"]
     assert all(item["name"] == "Camera" and item["last_seen"] for item in saved)
+    clear = ["--serial", "FAKE123", "profiles", "--name="]
+    assert read(*clear)["profiles"][0]["name"] == "Camera"
+    assert read(*clear, "--confirm")["profiles"][0]["name"] == ""
+    after_clear = read("profiles")["profiles"]
+    assert after_clear[0] == {**saved[0], "name": ""}
+    assert after_clear[1] == saved[1]
     assert main(["profiles", "--name", "No target", "--confirm"]) == 2
     assert "--serial" in capsys.readouterr().err

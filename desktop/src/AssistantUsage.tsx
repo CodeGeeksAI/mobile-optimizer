@@ -3,6 +3,7 @@ import type { AssistantResult, Usage } from "./assistantBridge";
 
 const details = {
   en: {
+    local: "Local only", none: "None", calls: "Model calls", waited: "Provider wait", estimate: "Total including estimates",
     title: "Request details", provider: "Provider", model: "Reported model", unavailable: "Unavailable",
     criteria: "Question", data: "Data shared", total: "Total storage", free: "Free storage", measured: "Measured at", coverage: "Coverage",
     complete: "Complete", partial: "Partial", files: "files", categories: "File categories",
@@ -10,6 +11,7 @@ const details = {
     cost: "Estimated request cost", prompt: "Question and storage aggregates",
   },
   it: {
+    local: "Solo locale", none: "Nessuno", calls: "Chiamate al modello", waited: "Attesa del fornitore", estimate: "Totale incluse le stime",
     title: "Dettagli della richiesta", provider: "Fornitore", model: "Modello riportato", unavailable: "Non disponibile",
     criteria: "Domanda", data: "Dati condivisi", total: "Spazio totale", free: "Spazio libero", measured: "Misurato il", coverage: "Copertura",
     complete: "Completa", partial: "Parziale", files: "file", categories: "Categorie di file",
@@ -18,33 +20,41 @@ const details = {
   },
 };
 
-const missing: Usage = { input_tokens: null, output_tokens: null, total_tokens: null };
+const zero: Usage = { input_tokens: 0, output_tokens: 0, total_tokens: 0 };
 
 export function addUsage(session: Usage | undefined, usage: Usage | undefined): Usage {
-  const request = usage ?? missing;
+  const request = usage ?? zero;
   if (!session) return request;
   function sum(field: keyof Usage) {
     const prior = session?.[field];
     const next = request[field];
     return prior != null && next != null ? prior + next : null;
   }
-  return { input_tokens: sum("input_tokens"), output_tokens: sum("output_tokens"), total_tokens: sum("total_tokens") };
+  const estimatedTotal = session.estimatedTotal || request.estimatedTotal
+    ? (session.estimatedTotal || session.total_tokens || 0) + (request.estimatedTotal || request.total_tokens || 0)
+    : undefined;
+  return { estimatedTotal, input_tokens: sum("input_tokens"), output_tokens: sum("output_tokens"), total_tokens: sum("total_tokens") };
 }
 
 export function AssistantUsage({ answer, session, language }: {
-  answer: AssistantResult; session: Usage | undefined; language: Language;
+  answer?: AssistantResult; session: Usage | undefined; language: Language;
 }) {
   const t = details[language];
-  const { shared, model, usage, provider, estimated_cost_usd: cost } = answer;
+  const { shared, model, provider, budget, estimated_cost_usd: cost } = answer ?? {};
+  const usage = answer?.usage ?? zero;
+  session ??= zero;
+  const calls = budget?.calls ?? (shared || answer?.status === "answered" ? 1 : 0);
   const tokens = (value?: number | null) => value?.toLocaleString(language) ?? t.unavailable;
   const currency = new Intl.NumberFormat(language, { style: "currency", currency: "USD", maximumFractionDigits: 8 });
   return <details className="assistant-usage">
     <summary>{t.title}</summary>
     <dl>
-      <dt>{t.provider}</dt><dd>{provider === "codex" ? "Codex" : "Claude"}</dd>
-      <dt>{t.model}</dt><dd>{model || t.unavailable}</dd>
-      <dt>{t.criteria}</dt><dd>{shared?.question || t.unavailable}</dd>
-      <dt>{t.data}</dt><dd>{shared ? shared.total_bytes == null ? t.criteria : t.prompt : t.unavailable}</dd>
+      <dt>{t.provider}</dt><dd>{!calls ? t.local : provider === "codex" ? "Codex" : "Claude"}</dd>
+      <dt>{t.calls}</dt><dd>{calls}</dd>
+      <dt>{t.waited}</dt><dd>{((budget?.wait_ms ?? 0) / 1000).toLocaleString(language)} s</dd>
+      {calls > 0 && <><dt>{t.model}</dt><dd>{model || t.unavailable}</dd></>}
+      {shared && <><dt>{t.criteria}</dt><dd>{shared.question}</dd></>}
+      <dt>{t.data}</dt><dd>{shared ? shared.total_bytes == null ? t.criteria : t.prompt : calls ? t.unavailable : t.none}</dd>
       {shared && shared.total_bytes != null && shared.free_bytes != null && <>
         <dt>{t.total}</dt><dd>{size(shared.total_bytes, language)}</dd>
         <dt>{t.free}</dt><dd>{size(shared.free_bytes, language)}</dd>
@@ -56,7 +66,7 @@ export function AssistantUsage({ answer, session, language }: {
           {shared.categories.map(row => <div key={row.name}>{row.name} · {row.count.toLocaleString(language)} {t.files} · {size(row.bytes, language)}</div>)}
         </dd></>}
       </>}
-      <dt>{t.cost}</dt><dd>{cost != null ? currency.format(cost) : t.unavailable}</dd>
+      <dt>{t.cost}</dt><dd>{!calls ? currency.format(0) : cost != null ? currency.format(cost) : t.unavailable}</dd>
     </dl>
     <table>
       <thead><tr><td /><th scope="col">{t.request}</th><th scope="col">{t.session}</th></tr></thead>
@@ -64,6 +74,8 @@ export function AssistantUsage({ answer, session, language }: {
         <tr><th scope="row">{t.input}</th><td>{tokens(usage?.input_tokens)}</td><td>{tokens(session?.input_tokens)}</td></tr>
         <tr><th scope="row">{t.output}</th><td>{tokens(usage?.output_tokens)}</td><td>{tokens(session?.output_tokens)}</td></tr>
         <tr><th scope="row">{t.tokens}</th><td>{tokens(usage?.total_tokens)}</td><td>{tokens(session?.total_tokens)}</td></tr>
+        {!!(usage.estimatedTotal || session.estimatedTotal) && <tr><th scope="row">{t.estimate}</th>
+          <td>{tokens(usage.estimatedTotal || usage.total_tokens)}</td><td>{tokens(session.estimatedTotal || session.total_tokens)}</td></tr>}
       </tbody>
     </table>
   </details>;

@@ -135,7 +135,8 @@ progress::-webkit-progress-value { background: var(--accent); border-radius: 8px
 .overview { display: grid; grid-template-columns: minmax(0, 1fr) clamp(265px, 30%, 355px); min-height: 100%; }
 .phone-overview { padding: 36px; }
 .phone-hero { display: flex; align-items: center; gap: 28px; margin: 4px 0 40px; }
-.phone-hero h2 { margin-top: 6px; overflow-wrap: anywhere; }
+.phone-hero-name { min-width: 0; overflow-wrap: anywhere; }
+.phone-hero h2 { margin-top: 6px; }
 .phone-hero .handset { width: 78px; border-width: 5px; box-shadow: 0 10px 18px #3a578633; }
 .overview dl > div { padding: 17px 0; border-top: 1px solid var(--border); }
 .overview dt { color: var(--muted); }

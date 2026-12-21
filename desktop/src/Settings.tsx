@@ -1,5 +1,7 @@
 import { useEffect, useState } from "react";
 import { clearThumbnails, keepThumbnails, setKeepThumbnails } from "./photoCache";
+import { NamedDestinations } from "./NamedDestinations";
+import { SessionButton, useOperator } from "./OperatorSession";
 import { previewLabels } from "./PhotoPreview";
 import { labels, type Language } from "./i18n";
 
@@ -50,7 +52,9 @@ function ThumbnailSettings({ serial, language }: { serial: string; language: Lan
 
 export function Settings({ language, locale, setLocale, theme, setTheme, serial }: ReturnType<typeof usePreferences> & { serial?: string }) {
   const t = labels[language];
+  const operator = useOperator();
   return <section className="settings">
+    {!operator && <SessionButton language={language} />}
     <label>{t.language}
       <select value={locale} onChange={event => setLocale(event.target.value)}>
         <option value="system">{t.system}</option>
@@ -65,6 +69,7 @@ export function Settings({ language, locale, setLocale, theme, setTheme, serial 
         <option value="dark">{t.dark}</option>
       </select>
     </label>
-    {serial && <ThumbnailSettings key={serial} serial={serial} language={language} />}
+    {serial && <NamedDestinations key={`destinations-${serial}`} serial={serial} language={language} />}
+    {!operator && serial && <ThumbnailSettings key={serial} serial={serial} language={language} />}
   </section>;
 }

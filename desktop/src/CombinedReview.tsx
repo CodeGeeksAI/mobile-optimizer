@@ -3,9 +3,10 @@ import { useEffect, useState } from "react";
 import { FolderOpen } from "lucide-react";
 import { size } from "./i18n";
 import type { FileIdentity, FileSelection } from "./useSelection";
-import { chooseFolder, confirmTransfer, review, savedDestination,
+import { usePlanStage } from "./useGoals";
+import { chooseFolder, confirmTransfer, review, reviewResume, savedDestination,
   type Destination, type Mode, type Progress, type Transfer } from "./transferBridge";
-import { TransferActions, transferLabels, TransferSummary, type TransferProps } from "./Transfer";
+import { DestinationPicker, useDestinationChoice, TransferActions, transferLabels, TransferSummary, type TransferProps } from "./Transfer";
 import { confirmDeletion, deletionLabels, DeletionSummary, reviewDeletion, trashBlocked, type Deletion } from "./DeleteActions";
 
 const labels = {
@@ -15,6 +16,8 @@ const labels = {
     edit: "Change choices", pending: "Awaiting a choice", skipStep: "Skip", skipped: "Skipped",
     stale: "Files or storage changed. Check the phone and disks, then review again.",
     failed: "Check the phone, archive and trash folders. Review activity before retrying.",
+    waiting: "Waiting for a successful, verified transfer. Deletion needs separate approval.",
+    partial: "Check unconfirmed removals on the phone and in Activity. Review only retained or pending files again.",
     measured: "Overall measured change", results: "Results", none: "No screenshots in this selection.",
   },
   it: {
@@ -23,6 +26,8 @@ const labels = {
     edit: "Modifica le scelte", pending: "Da decidere", skipStep: "Salta", skipped: "Saltata",
     stale: "File o spazio cambiati. Controlla il telefono e i dischi, poi rivedi le operazioni.",
     failed: "Controlla il telefono, l’archivio e il cestino. Verifica le attività prima di riprovare.",
+    waiting: "In attesa del trasferimento verificato. L’eliminazione richiede un’approvazione separata.",
+    partial: "Verifica le rimozioni incerte sul telefono e in Attività. Rivedi solo i file conservati o in attesa.",
     measured: "Variazione complessiva misurata", results: "Esiti", none: "La selezione non contiene screenshot.",
   },
 };
@@ -35,18 +40,18 @@ type Split = {
   transfer: FileSelection | null; trash: FileSelection | null;
 };
 type Plan = Transfer | Deletion;
-type Start = { mode: Mode; folder?: string };
+type Start = { mode: Mode; folder?: string; alias?: string; label?: string };
 
 export function FileActions({ hasScreenshot, ...props }: TransferProps & { hasScreenshot: boolean }) {
   const { suggestion } = props;
   const [manual, setManual] = useState<Start | null>();
   const request = suggestion?.delete_category === "screenshot" && suggestion.operation !== "delete"
-    ? { mode: suggestion.operation } : undefined;
+    ? { mode: suggestion.operation, alias: suggestion.destination_alias } : undefined;
   const combined = manual === undefined ? request : manual;
   return combined
     ? <CombinedReview {...props} start={combined} close={() => setManual(null)} />
     : <TransferActions {...props} suggestion={request ? undefined : suggestion}
-        onCombine={hasScreenshot ? (mode, folder) => setManual({ mode, folder }) : undefined} />;
+        onCombine={hasScreenshot ? (mode, folder, alias, label) => setManual({ mode, folder, alias, label }) : undefined} />;
 }
 
 function CombinedReview(props: TransferProps & { start: Start; close: () => void }) {
@@ -54,25 +59,30 @@ function CombinedReview(props: TransferProps & { start: Start; close: () => void
   const { serial } = selection;
   const { mode } = start;
   const t = labels[language], transfer = transferLabels[language], deletion = deletionLabels[language];
-  const [folder, setFolder] = useState(start.folder);
+  const choice = useDestinationChoice(start.folder, start.alias, start.label);
+  const { folder, alias, archiveLabel } = choice;
   const [trashFolder, setTrashFolder] = useState<string>();
   const [saved, setSaved] = useState<Destination>();
   const [choices, setChoices] = useState<Choices>({});
   const [group, setGroup] = useState<{ snapshot: FileSelection; choices: Choices; data: Split }>();
-  const [preview, setPreview] = useState<{ group: Split; plans: Plan[] }>();
+  const [preview, setPreview] = useState<{ group: Split; plans: Plan[]; scope: TransferProps["reviewScope"] }>();
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState(false);
   const split = group?.snapshot === selection ? group.data : undefined;
   const resolving = group?.choices !== choices;
   const disabled = editing || busy;
-  const destination = folder ?? saved?.destination;
-  const unavailable = !folder && !!saved?.destination && saved.free_bytes === null;
+  // Wait for a running step to finish before dismissing its controls.
+  if (!editing && preview && preview.scope !== props.reviewScope) setPreview(undefined);
+  usePlanStage(props.onPlan, preview ? "review" : "draft");
+  const destination = alias ?? folder ?? saved?.destination;
+  const unavailable = alias === undefined && !folder && !!saved?.destination && saved.free_bytes === null;
 
   useEffect(() => {
     let stale = false;
+    if (props.suggestion || alias !== undefined) return;
     savedDestination(serial).then(result => { if (!stale) setSaved(result); }).catch(() => {});
     return () => { stale = true; };
-  }, [serial]);
+  }, [serial, props.suggestion, alias]);
 
   useEffect(() => {
     let stale = false;
@@ -128,12 +138,17 @@ function CombinedReview(props: TransferProps & { start: Start; close: () => void
     </>;
   }
 
-  async function plan() {
+  async function plan(skipTransfer = false) {
     if (!split?.transfer || !split.trash || split.unresolved || disabled || resolving) return;
     const plans: Plan[] = [];
-    if (split.transfer.count) plans.push(await review(split.transfer, mode, folder));
-    if (split.trash.count) plans.push(await reviewDeletion(split.trash, "trash", trashFolder));
-    if (plans.length) setPreview({ group: split, plans });
+    if (!skipTransfer && split.transfer.count) plans.push(await review(split.transfer, mode, folder, alias, archiveLabel));
+    if (split.trash.count) {
+      // Declining the transfer before it starts creates a new, independent review.
+      const { serial, files, count, bytes, excluded, scope } = split.trash;
+      const selected = skipTransfer ? { serial, files, count, bytes, excluded, scope, previous: null } : split.trash;
+      plans.push(await reviewDeletion(selected, "trash", trashFolder, plans[0]?.plan));
+    }
+    if (plans.length) setPreview({ group: split, plans, scope: props.reviewScope });
   }
 
   return <section className="transfer-actions combined" aria-label={t.title}>
@@ -141,7 +156,8 @@ function CombinedReview(props: TransferProps & { start: Start; close: () => void
     {failure && <small role="alert">{t.failed}</small>}
     {((!split || resolving) && !failure || busy) && <small role="status">{transfer.working}</small>}
     {split && (preview?.group === split
-      ? <ReviewedSteps {...props} plans={preview.plans} edit={() => setPreview(undefined)} close={close} />
+      ? <ReviewedSteps {...props} key={preview.plans[0].plan} editing={disabled} plans={preview.plans}
+          edit={() => setPreview(undefined)} skipTransfer={() => perform(() => plan(true))} close={close} />
       : <>
         <strong>{transfer[mode]} · {split.transfer_count} / {deletion.trash} · {split.trash_count}</strong>
         <small role="status">{split.count} {transfer.files} · {transfer.estimate} · {size(split.estimate, language)}</small>
@@ -160,10 +176,8 @@ function CombinedReview(props: TransferProps & { start: Start; close: () => void
           </li>)}</ul>
         </> : <small>{t.none}</small>}
         {split.transfer_count > 0 && <>
-          <button disabled={disabled} onClick={() => perform(async () => {
-            const chosen = await chooseFolder();
-            if (chosen) setFolder(chosen);
-          })}><FolderOpen />{transfer.folder}</button>
+          <DestinationPicker serial={serial} language={language} disabled={disabled}
+            primary={!destination || unavailable} perform={perform} choice={choice} clearFailure={() => setFailure(false)} />
           {destination && <small>{transfer[mode]} → {destination}</small>}
           {unavailable && <small role="alert">{transfer.removedDisk}</small>}
         </>}
@@ -185,8 +199,8 @@ function isTrash(plan: Plan): plan is Deletion {
   return plan.mode === "trash" || plan.mode === "permanent";
 }
 
-function ReviewedSteps({ plans, language, editing, edit, close, onApplying, onPause }: TransferProps & {
-  plans: Plan[]; edit: () => void; close: () => void;
+function ReviewedSteps({ plans, language, editing, edit, close, skipTransfer, onApplying, onPause }: TransferProps & {
+  plans: Plan[]; edit: () => void; close: () => void; skipTransfer: () => void;
 }) {
   const t = labels[language], transfer = transferLabels[language], deletion = deletionLabels[language];
   const [approved, approve] = useState(false);
@@ -194,8 +208,10 @@ function ReviewedSteps({ plans, language, editing, edit, close, onApplying, onPa
   const [running, setRunning] = useState<string>();
   const [progress, setProgress] = useState<Progress>();
   const [results, setResults] = useState<Plan[]>([]);
+  const [resume, setResume] = useState<Transfer>();
+  const [checking, setChecking] = useState(false);
   const [failure, setFailure] = useState<"failed" | "stale">();
-  const disabled = editing || !!running;
+  const disabled = editing || !!running || checking;
   const before = results[0]?.phone_free_before;
   const after = results.at(-1)?.phone_free_after;
   const included = plans.filter(plan => !skipped.includes(plan.plan));
@@ -204,16 +220,36 @@ function ReviewedSteps({ plans, language, editing, edit, close, onApplying, onPa
     .reduce((total, plan) => total + plan.items.reduce((sum, item) =>
       item.outcome === "ready" ? sum + item.size : sum, 0), 0);
 
+  function waiting(plan: Plan) {
+    return isTrash(plan) && !!plan.after_transfer &&
+      !results.some(row => row.plan === plan.after_transfer && row.status === "complete");
+  }
+
+  async function recheck(paused: Transfer) {
+    setChecking(true);
+    setFailure(undefined);
+    try { setResume(await reviewResume(paused.serial, paused)); }
+    catch { setFailure("stale"); }
+    finally { setChecking(false); }
+  }
+
   async function confirm(plan: Plan) {
-    if (disabled || failure || (isTrash(plan) && (!approved || trashBlocked(plan)))) return;
+    if (disabled || failure || waiting(plan) || (isTrash(plan) && (!approved || trashBlocked(plan)))) return;
     setRunning(plan.plan);
+    setProgress(undefined);
     approve(false);
     onApplying?.(true);
     try {
       const result = isTrash(plan) ? await confirmDeletion(plan) : await confirmTransfer(plan, setProgress);
-      const completed = [...results, result];
+      const completed = [...results.filter(row => row.plan !== plan.plan), result];
       setResults(completed);
-      if (result.status === "paused") onPause?.();
+      setResume(undefined);
+      if (result.status !== "complete") return;
+      if (!isTrash(result) && result.items.some(item =>
+        !["copied", "archived"].includes(item.outcome) || (result.mode === "move" && item.removal !== "removed"))) {
+        setFailure("failed");
+        return;
+      }
       // Recheck the original plan reference, never replace it with a fresh file list.
       const next = plans.find(p => !skipped.includes(p.plan) && !completed.some(row => row.plan === p.plan));
       if (next) {
@@ -223,6 +259,7 @@ function ReviewedSteps({ plans, language, editing, edit, close, onApplying, onPa
       }
     } catch {
       setFailure("failed");
+      onPause?.();
     } finally {
       setRunning(undefined);
       onApplying?.(false);
@@ -233,7 +270,7 @@ function ReviewedSteps({ plans, language, editing, edit, close, onApplying, onPa
     {!results.length && <strong>{count} {transfer.files} · {transfer.estimate} · {size(estimate, language)}</strong>}
     {plans.map(plan => {
       const result = results.find(item => item.plan === plan.plan);
-      const report = result ?? plan;
+      const report = resume?.plan === plan.plan ? resume : result ?? plan;
       const title = isTrash(report) ? deletion.trash : transfer[report.mode];
       if (skipped.includes(plan.plan)) return <small key={plan.plan}>{title} · {t.skipped}</small>;
       const blocked = isTrash(report) && trashBlocked(report);
@@ -243,27 +280,40 @@ function ReviewedSteps({ plans, language, editing, edit, close, onApplying, onPa
           <small>{report.serial} → {report.destination}</small>
           {!result && <p className="transfer-explanation">{deletion.keep}</p>}
           <DeletionSummary report={report} language={language} />
+          {report.status === "partial" && <small role="alert">{t.partial}</small>}
         </> : <>
-          {!result && <p className="transfer-explanation">{report.mode === "move" ? transfer.warning : transfer.keep}</p>}
-          <TransferSummary report={report} language={language} running={!result && running === plan.plan} progress={progress} />
+          {(!result || resume) && <p className="transfer-explanation">{report.mode === "move" ? transfer.warning : transfer.keep}</p>}
+          <TransferSummary report={report} language={language} running={(!result || !!resume) && running === plan.plan} progress={progress} />
+          {report.status === "paused" &&
+            <button disabled={disabled} onClick={() => recheck(report)}>{transfer.reviewResume}</button>}
+          {report.status === "dry_run" && !failure &&
+            <button className="primary" disabled={disabled} onClick={() => confirm(report)}>{transfer.confirmResume}</button>}
         </>}
+        {waiting(plan) && <small>{t.waiting}</small>}
         {!result && !failure && <>
           {!blocked && plan.items.some(i => i.outcome === "ready") && <>
-            {isTrash(plan) && <label><input type="checkbox" checked={approved} disabled={disabled}
+            {isTrash(plan) && <label><input type="checkbox" checked={approved} disabled={disabled || waiting(plan)}
               onChange={event => approve(event.target.checked)} /> {deletion.approve}</label>}
-            <button className="primary" disabled={disabled || (isTrash(plan) && !approved)}
+            <button className="primary" disabled={disabled || waiting(plan) || (isTrash(plan) && !approved)}
               onClick={() => confirm(plan)}>{isTrash(plan) ? deletion.confirm : plan.mode === "move" ? transfer.confirmMove : transfer.confirm}</button>
           </>}
-          <button disabled={disabled} onClick={() => { approve(false); setSkipped([...skipped, plan.plan]); }}>
+          <button disabled={disabled} onClick={() => {
+            approve(false);
+            if (!isTrash(plan) && included.some(isTrash)) skipTransfer();
+            else setSkipped([...skipped, plan.plan]);
+          }}>
             {t.skipStep} · {title}
           </button>
         </>}
       </section>;
     })}
-    {running && <small role="status">{transfer.working}</small>}
+    {(running || checking) && <small role="status">{transfer.working}</small>}
     {failure && <small role="alert">{t[failure]}</small>}
     {!!results.length && <strong role="status">{t.measured} · {before == null || after == null ? transfer.unknown : size(after - before, language)}</strong>}
     {!results.length && !failure && <button disabled={disabled} onClick={edit}>{t.edit}</button>}
-    <button disabled={disabled} onClick={close}>{results.length || failure ? transfer.close : transfer.cancel}</button>
+    <button disabled={disabled} onClick={() => {
+      if (results.some(row => row.status === "paused")) onPause?.();
+      close();
+    }}>{results.length || failure ? transfer.close : transfer.cancel}</button>
   </>;
 }

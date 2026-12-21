@@ -10,8 +10,9 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+from mobopt import sessions
 from mobopt.errors import OptimizerError
-from mobopt.runlog import run_directory
+from mobopt.runlog import home, run_directory
 
 
 def save_plan(serial: str, kind: str, content: dict) -> Path:
@@ -23,6 +24,10 @@ def save_plan(serial: str, kind: str, content: dict) -> Path:
 
 def load_plan(path: str, serial: str, kind: str) -> dict:
     try:
+        if sessions.current() and not Path(path).resolve().is_relative_to(
+            home().resolve()
+        ):
+            raise OptimizerError("prepare a plan in this customer session")
         plan = json.loads(Path(path).read_text(encoding="utf-8"))
     except (OSError, ValueError) as exc:
         raise OptimizerError(f"cannot read plan {path}: {exc}") from exc

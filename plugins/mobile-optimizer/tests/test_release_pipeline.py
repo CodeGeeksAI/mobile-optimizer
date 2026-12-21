@@ -303,3 +303,17 @@ def test_stage_and_retry_one_draft_with_both_downloads(tagged, monkeypatch):
     release_assets.main("publish", tagged)
     assert len(records) == 1 and not records[0]["isDraft"]
     assert set(uploaded) == {plugin.name, installer.name}
+
+
+def test_finder_metadata_does_not_hide_unexpected_skill_files(repo_copy):
+    generated = repo_copy / build_codex.PACKAGE / "codex-skills"
+    metadata = generated / ".DS_Store"
+    metadata.write_bytes(b"finder")
+    assert build_codex.main(["--check"], repo=repo_copy) == 0
+    stray = generated / ".unexpected"
+    stray.write_text("extra")
+    assert build_codex.main(["--check"], repo=repo_copy) == 2
+    stray.unlink()
+    metadata.unlink()
+    metadata.symlink_to("mobile-optimizer/SKILL.md")
+    assert build_codex.main(["--check"], repo=repo_copy) == 2

@@ -5,6 +5,7 @@ from datetime import date, datetime, timedelta
 
 from mobopt import activity, storage_history
 from mobopt.android.file_dates import check_dates
+from mobopt.assistant import capabilities, investigation, proposals
 from mobopt.errors import OptimizerError
 from mobopt.render import Report, human_size
 
@@ -26,6 +27,20 @@ def period(text):
 
 
 def ask(serial, question, connected):
+    if connected and proposals.literal(question.strip().rstrip("?!. "))[1]:
+        return Report("Local question", data={"status": "unhandled"})
+    guidance = capabilities.guide(question, connected=connected, profile=bool(serial))
+    if guidance:
+        return Report("Phone assistant", notes=[guidance["answer"]], data=guidance)
+    if investigation.request(question):
+        if not connected:
+            guidance = capabilities.unavailable(question)
+            return Report("Phone assistant", notes=[guidance["answer"]], data=guidance)
+        return Report(
+            "Phone assistant",
+            notes=["Use assistant propose to check the connected phone."],
+            data={"status": "unhandled", "investigating": True},
+        )
     text = question.casefold()
     it = bool(
         re.search(
@@ -45,7 +60,10 @@ def ask(serial, question, connected):
         r"\b(saved|last|yesterday|today|had|was|did|ieri|oggi|avevo|ultima|ultimo|salvat[oa]|era|\d{4}-\d{2}-\d{2})\b",
         text,
     )
-    if not changes and (not storage or (connected and not historical)):
+    if not serial or (not changes and (not storage or (connected and not historical))):
+        if not connected:
+            guidance = capabilities.unavailable(question)
+            return Report("Phone assistant", notes=[guidance["answer"]], data=guidance)
         return Report(
             "Local question",
             notes=["Ask about activity or saved storage."],

@@ -1,8 +1,9 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { FolderOpen, ShieldCheck, TriangleAlert } from "lucide-react";
 import { size, type Language } from "./i18n";
 import type { FileIdentity, FileSelection } from "./useSelection";
+import { usePlanStage, type PlanListener } from "./useGoals";
 import { chooseFolder } from "./transferBridge";
 
 type Mode = "trash" | "permanent";
@@ -12,6 +13,7 @@ type Removal = "retained" | "removed" | "missing" | "uncertain" | "refused";
 export type Deletion = {
   phone_free_before: number | null; phone_free_after: number | null;
   serial: string; mode: Mode; plan: string; status: "preview" | "complete" | "partial";
+  after_transfer?: string | null;
   count: number; bytes: number; removed: number; outstanding: number;
   destination: string | null; retention_days: string | null; free_bytes: number | null;
   items: (FileIdentity & { outcome: Outcome; removal?: Removal; record?: string })[];
@@ -70,11 +72,11 @@ export function DeletionSummary({ language, report }: { language: Language; repo
   </>;
 }
 
-export async function reviewDeletion(selection: FileSelection, mode: Mode, folder?: string) {
+export async function reviewDeletion(selection: FileSelection, mode: Mode, folder?: string, afterTransfer?: string) {
   const { serial } = selection;
   const permanent = mode === "permanent";
-  const result = await invoke<Deletion>("delete_plan", { serial, mode, selection, destination: permanent ? null : folder });
-  if (result.serial !== serial || result.mode !== mode || result.status !== "preview" ||
+  const result = await invoke<Deletion>("delete_plan", { serial, mode, selection, destination: permanent ? null : folder, afterTransfer });
+  if (result.serial !== serial || result.mode !== mode || result.status !== "preview" || (result.after_transfer ?? undefined) !== afterTransfer ||
     result.items.length !== selection.count || result.items.some((item, index) => {
       const file = selection.files[index];
       return item.id !== file.id || item.path !== file.path || item.modified !== file.modified || item.size !== file.size;
@@ -92,24 +94,28 @@ export async function confirmDeletion(report: Deletion) {
   return result;
 }
 
-export function DeleteActions({ language, selection, editing, close, onApplying }: {
-  language: Language; selection: FileSelection; editing: boolean; close: () => void;
+export function DeleteActions({ language, snapshot, editing, close, onApplying, onPlan, autoReview }: {
+  autoReview?: boolean;
+  language: Language; snapshot: { selection: FileSelection }; editing: boolean; close: () => void;
   onApplying?: (active: boolean) => void;
+  onPlan?: PlanListener;
 }) {
   const t = deletionLabels[language];
+  const { selection } = snapshot;
   const { serial } = selection;
   const [mode, setMode] = useState<Mode>("trash");
   const permanent = mode === "permanent";
   const [folder, setFolder] = useState<string>();
-  const [plan, setPlan] = useState<{ report: Deletion; snapshot: FileSelection }>();
+  const [plan, setPlan] = useState<{ report: Deletion; snapshot: typeof snapshot }>();
   const [approved, approve] = useState(false);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState(false);
   const report = plan?.report;
   const preview = report?.status === "preview";
   const disabled = editing || busy;
+  usePlanStage(onPlan, preview ? "review" : !report ? "draft" : undefined);
   const blocked = report && trashBlocked(report);
-  if (preview && plan?.snapshot !== selection) {
+  if (preview && plan?.snapshot !== snapshot) {
     setPlan(undefined);
     approve(false);
   }
@@ -131,16 +137,25 @@ export function DeleteActions({ language, selection, editing, close, onApplying 
   function review() {
     void perform(async () => {
       const result = await reviewDeletion(selection, mode, folder);
-      setPlan({ report: result, snapshot: selection });
+      setPlan({ report: result, snapshot });
     });
   }
 
+  // Only the initial request can open a trash preview. An edit
+  // invalidates that preview and can never trigger a permanent deletion.
+  const initialReview = useRef(autoReview);
+  useEffect(() => {
+    if (!initialReview.current) return;
+    initialReview.current = false;
+    review();
+  }, []);
+
   async function confirm() {
-    if (!approved || !preview || plan?.snapshot !== selection || blocked || disabled) return;
+    if (!approved || !preview || plan?.snapshot !== snapshot || blocked || disabled) return;
     onApplying?.(true);
     await perform(async () => {
       const result = await confirmDeletion(report);
-      setPlan({ report: result, snapshot: selection });
+      setPlan({ report: result, snapshot });
     });
     onApplying?.(false);
   }

@@ -1,7 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { CalendarDays, ChevronDown, FileText, HardDrive, SlidersHorizontal, X } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import type { Language } from "./i18n";
+import { size, type Language } from "./i18n";
 import type { PhoneFile } from "./useFileScan";
 import "./fileFilters.css";
 
@@ -10,6 +10,14 @@ const labels = {
     from: "From date", to: "Through date", basis: "Date basis", date: "Date used", exclude: "Exclude month", excludeYear: "Exclude year",
     dateError: "Check the date range. The first day must precede or equal the last.",
     dateWarning: "A file date cannot prove when a message was received. Timestamps use local time.",
+    photoCriteria: "How photos are identified", imageEvidence: "Image evidence", review: "Set uncertain images aside", browseImages: "Browse all images",
+    photoNote: "Photos use JPEG, HEIC, HEIF or DNG with camera or chat evidence. Elsewhere both a camera filename and capture metadata are required. No visual content is recognized.",
+    photoEvidence: {
+      "camera-name": "Camera folder and camera filename", "camera-capture": "Camera folder and capture metadata",
+      "chat-folder": "Chat image folder and photo format", "chat-name": "WhatsApp media folder and app filename",
+      "capture-name": "Capture metadata and camera filename", "screen-folder": "Screenshots folder",
+      "screen-hint": "Screenshot hint outside a Screenshots collection", unknown: "Insufficient evidence of photo origin",
+    },
     undated: "Files without a reliable date", ambiguous: "Uncertain dates or classification",
     bases: { auto: "By file type", capture: "Capture", acquisition: "Acquisition", "app-file": "App file",
       download: "Download", modified: "Modified", filename: "Filename" },
@@ -21,6 +29,10 @@ const labels = {
     results: "Show", all: "All matches", latest: "Most recent", count: "How many", dates: "Dates", sizes: "File size", anyDate: "Any date",
     largest: "Largest files", filters: "Filters", source: "Source", category: "Category", any: "Any",
     name: "File name", exact: "Exact name", min: "Min. size", max: "Max. size", unit: "Size unit",
+    extensions: "File extensions", breakdown: "Totals by extension", within: "Within previous results",
+    invalidExtension: "Enter final extensions separated by commas, such as pdf, zip.",
+    relax: { source: "Any source", size: "Any size", name: "Any name", date: "Any date", format: "Any extension", category: "Any category" },
+    alternatives: "Try a different filter",
     apply: "Apply filters", clear: "Clear filters", active: "Active filters",
     error: "Could not apply the filters. Check the size range and try again.",
     uncertain: "Uncertain classification", more: "Show more", atLeast: "at least",
@@ -29,6 +41,7 @@ const labels = {
       whatsapp: "WhatsApp", "whatsapp-business": "WhatsApp Business", telegram: "Telegram",
       downloads: "Downloads", shared: "Shared storage",
     }, categories: {
+      photo: "Identifiable photos", "chat-photo": "Chat photos", media: "All media", "photo-or-screenshot": "Photos and screenshots",
       image: "Images", "camera-photo": "Camera photos", screenshot: "Screenshots",
       "screen-recording": "Screen recordings", video: "Videos", "messaging-media": "Messaging media",
       download: "Downloads", document: "Documents", audio: "Audio", apk: "APK installers",
@@ -39,6 +52,14 @@ const labels = {
     from: "Dal giorno", to: "Al giorno", basis: "Criterio data", date: "Data usata", exclude: "Escludi mese", excludeYear: "Escludi anno",
     dateError: "Controlla le date. La prima deve precedere o coincidere con l’ultima.",
     dateWarning: "La data del file non prova quando è arrivato il messaggio. Gli orari sono locali.",
+    photoCriteria: "Come identifichiamo le foto", imageEvidence: "Indizi sull’immagine", review: "Separa le immagini incerte", browseImages: "Sfoglia tutte le immagini",
+    photoNote: "Le foto sono JPEG, HEIC, HEIF o DNG riconducibili alla fotocamera o alle chat. Altrove servono sia un nome da fotocamera sia i metadati dello scatto. Il contenuto visivo non viene analizzato.",
+    photoEvidence: {
+      "camera-name": "Cartella e nome da fotocamera", "camera-capture": "Cartella della fotocamera e metadati dello scatto",
+      "chat-folder": "Cartella immagini della chat e formato fotografico", "chat-name": "Cartella multimediale e nome di WhatsApp",
+      "capture-name": "Metadati dello scatto e nome da fotocamera", "screen-folder": "Cartella degli screenshot",
+      "screen-hint": "Possibile screenshot fuori dalle cartelle di acquisizione", unknown: "Origine fotografica incerta",
+    },
     undated: "File senza data certa", ambiguous: "Date o classificazione incerte",
     bases: { auto: "Per tipo di file", capture: "Scatto o ripresa", acquisition: "Acquisizione", "app-file": "File dell’app",
       download: "Download", modified: "Modifica", filename: "Nome file" },
@@ -50,6 +71,10 @@ const labels = {
     results: "Mostra", all: "Tutti i risultati", latest: "Più recenti", count: "Quanti", dates: "Date", sizes: "Dimensioni", anyDate: "Qualsiasi data",
     largest: "File più grandi", filters: "Filtri", source: "Origine", category: "Categoria", any: "Qualsiasi",
     name: "Nome file", exact: "Nome esatto", min: "Dimensione min.", max: "Dimensione max.", unit: "Unità di misura",
+    extensions: "Estensioni file", breakdown: "Totali per estensione", within: "Fra i risultati precedenti",
+    invalidExtension: "Inserisci le estensioni finali separate da virgole, ad esempio pdf, zip.",
+    relax: { source: "Qualsiasi origine", size: "Qualsiasi dimensione", name: "Qualsiasi nome", date: "Qualsiasi data", format: "Qualsiasi estensione", category: "Qualsiasi categoria" },
+    alternatives: "Prova un altro filtro",
     apply: "Applica filtri", clear: "Azzera filtri", active: "Filtri attivi",
     error: "Impossibile applicare i filtri. Controlla l’intervallo di dimensioni e riprova.",
     uncertain: "Classificazione incerta", more: "Mostra altro", atLeast: "almeno",
@@ -58,6 +83,7 @@ const labels = {
       whatsapp: "WhatsApp", "whatsapp-business": "WhatsApp Business", telegram: "Telegram",
       downloads: "Download", shared: "Memoria condivisa",
     }, categories: {
+      photo: "Foto identificabili", "chat-photo": "Foto delle chat", media: "Tutti i media", "photo-or-screenshot": "Foto e screenshot",
       image: "Immagini", "camera-photo": "Foto della fotocamera", screenshot: "Screenshot",
       "screen-recording": "Registrazioni schermo", video: "Video", "messaging-media": "Media delle chat",
       download: "Download", document: "Documenti", audio: "Audio", apk: "Installer APK",
@@ -88,14 +114,25 @@ export type Criteria = {
   latest?: number | null;
   source: Source | null;
   category: Category | null;
+  extensions?: string[];
+  review_media?: boolean;
   name: string;
   exact_name: boolean;
   min_bytes: number | null;
   max_bytes: number | null;
 };
 const units = { B: 1, MB: 1024 ** 2, GB: 1024 ** 3 };
-const empty = { order: "", count: "", from: "", to: "", basis: "auto", exclude: "", excludeYear: "", source: "", category: "", name: "", exact: false, min: "", max: "", unit: "MB" };
+type Alternative = { relax: "source" | "size" | "date" | "name" | "category" | "format"; count: number; criteria: Criteria };
+type FormatTotals = Record<string, { count: number; bytes: number }>;
+const empty = { order: "", count: "", from: "", to: "", basis: "auto", exclude: "", excludeYear: "", source: "", category: "", extensions: "", name: "", exact: false, min: "", max: "", unit: "MB" };
 const noFiles: PhoneFile[] = [];
+
+function parseExtensions(text: string) {
+  const values = text.trim().split(/[,\s]+/);
+  if (!text.trim()) return [];
+  if (values.some(value => !/^\.?[\p{L}\p{N}_][\p{L}\p{N}_+-]{0,254}$/u.test(value))) return null;
+  return [...new Set(values.map(value => value.replace(/^\./, "").toLowerCase()))];
+}
 
 function bytes(value: string, unit: keyof typeof units, round: (bytes: number) => number) {
   if (value === "") return null;
@@ -107,11 +144,16 @@ function bytes(value: string, unit: keyof typeof units, round: (bytes: number) =
 export function useFileFilters(serial: string, files: PhoneFile[], scanning: boolean) {
   const [draft, setDraft] = useState(empty);
   const [applied, setApplied] = useState<Criteria>();
+  const [within, setWithin] = useState<PhoneFile[]>();
   const [invalid, setInvalid] = useState(false);
   const [result, setResult] = useState<{
     files: PhoneFile[];
     criteria: Criteria;
     matching: PhoneFile[];
+    comparisonMax?: number;
+    formats?: FormatTotals;
+    bytes?: number;
+    alternatives?: Alternative[];
     uncertain: PhoneFile[];
     failed?: boolean;
   }>();
@@ -121,10 +163,11 @@ export function useFileFilters(serial: string, files: PhoneFile[], scanning: boo
     const unit = draft.unit as keyof typeof units;
     const min = bytes(draft.min, unit, Math.ceil), max = bytes(draft.max, unit, Math.floor);
     const wrongSize = (value: number | null) => value !== null && (!Number.isSafeInteger(value) || value < 0);
+    const extensions = parseExtensions(draft.extensions);
     const invalid = wrongSize(min) || wrongSize(max) || (min !== null && max !== null && min > max);
     setInvalid(invalid);
-    if (invalid || (draft.from && draft.to && draft.from > draft.to)) return;
-    if (!draft.order && !draft.from && !draft.to && !draft.exclude && !draft.excludeYear && draft.basis === "auto" && !draft.source && !draft.category && !draft.name && min === null && max === null) {
+    if (!extensions || invalid || (draft.from && draft.to && draft.from > draft.to)) return;
+    if (!within && !draft.order && !draft.from && !draft.to && !draft.exclude && !draft.excludeYear && draft.basis === "auto" && !draft.source && !draft.category && !extensions.length && !draft.name && min === null && max === null) {
       setApplied(undefined);
       return;
     }
@@ -133,6 +176,7 @@ export function useFileFilters(serial: string, files: PhoneFile[], scanning: boo
       latest: draft.order === "latest" ? Number(draft.count) : null,
       source: draft.source ? draft.source as Source : null,
       category: draft.category ? draft.category as Category : null,
+      extensions,
       name: draft.name,
       exact_name: draft.exact,
       date_from: draft.from || null,
@@ -148,15 +192,46 @@ export function useFileFilters(serial: string, files: PhoneFile[], scanning: boo
   function clear() {
     setDraft(empty);
     setApplied(undefined);
+    setWithin(undefined);
     setInvalid(false);
   }
 
-  function show(criteria?: Criteria) {
+  // Prepare an assistant result off-screen. Commit only after the scan,
+  // filter and any proposed selection have all succeeded.
+  async function prepare(criteria: Criteria, scope?: PhoneFile[], snapshot = files) {
+    // Intersect before ranking. A file outside the frozen results can never
+    // take a place vacated by a new filter, including a manual adjustment.
+    const candidates = scope ?? snapshot;
+    const result = await invoke<{
+      serial: string; matching: string[]; uncertain: string[];
+      comparison_max_bytes?: number;
+      bytes: number; alternatives?: Alternative[];
+      dates: Record<string, PhoneFile["date"]>; formats?: FormatTotals;
+    }>("filter_files", { serial, criteria, files: candidates });
+    if (result.serial !== serial) throw new Error("invalid_filter_result");
+    const matches = new Set(result.matching);
+    const byId = new Map(candidates.map(file => [file.id, file]));
+    const possible = new Set(result.uncertain);
+    function annotate(file?: PhoneFile) {
+      if (!file) throw new Error("invalid_filter_result");
+      const date = result.dates?.[file.id];
+      return date ? { ...file, date } : file;
+    }
+    return {
+      files: snapshot, criteria, formats: result.formats, bytes: result.bytes, alternatives: result.alternatives,
+      comparisonMax: result.comparison_max_bytes,
+      matching: result.matching.map(id => annotate(byId.get(id))),
+      uncertain: candidates.filter(file => possible.has(file.id) && !matches.has(file.id)).map(annotate),
+    };
+  }
+
+  function show(criteria?: Criteria, prepared?: typeof result, scope?: PhoneFile[]) {
     if (!criteria) return clear();
     const updated = {
       order: criteria.latest ? "latest" : criteria.largest ? "largest" : "",
       count: (criteria.latest ?? criteria.largest)?.toString() ?? "",
       source: criteria.source ?? "", category: criteria.category ?? "",
+      extensions: criteria.extensions?.join(", ") ?? "",
       name: criteria.name, exact: criteria.exact_name,
       from: criteria.date_from ?? "", to: criteria.date_to ?? "",
       excludeYear: criteria.exclude_year?.toString() ?? "",
@@ -165,6 +240,8 @@ export function useFileFilters(serial: string, files: PhoneFile[], scanning: boo
       unit: criteria.min_bytes != null || criteria.max_bytes != null ? "B" : "MB",
     };
     setInvalid(false);
+    if (prepared) setResult(prepared);
+    setWithin(scope);
     setDraft(updated);
     setApplied(criteria);
     return updated;
@@ -173,37 +250,24 @@ export function useFileFilters(serial: string, files: PhoneFile[], scanning: boo
   useEffect(() => {
     // A later batch can change the ranking. Only rank the final snapshot.
     if (!applied || !files.length || (scanning && (applied.largest || applied.latest))) return;
+    if (result?.criteria === applied && result.files === files) return;
     let stale = false;
     const timer = window.setTimeout(async () => {
       try {
-        const result = await invoke<{ serial: string; matching: string[]; uncertain: string[]; dates: Record<string, PhoneFile["date"]> }>(
-          "filter_files", { serial, criteria: applied, files },
-        );
-        if (stale) return;
-        if (result.serial !== serial) throw new Error("invalid_filter_result");
-        const matches = new Set(result.matching);
-        const byId = new Map(files.map(file => [file.id, file]));
-        const possible = new Set(result.uncertain);
-        function annotate(file: PhoneFile) {
-          const date = result.dates?.[file.id];
-          return date ? { ...file, date } : file;
-        }
-        setResult({
-          files, criteria: applied,
-          matching: result.matching.map(id => annotate(byId.get(id)!)),
-          uncertain: files.filter(file => possible.has(file.id) && !matches.has(file.id)).map(annotate),
-        });
+        const next = await prepare(applied, within);
+        if (!stale) setResult(next);
       } catch {
         if (!stale) setResult({ files, criteria: applied, matching: noFiles, uncertain: noFiles, failed: true });
       }
     }, scanning ? 100 : 0);
     return () => { stale = true; window.clearTimeout(timer); };
-  }, [applied, files, serial, scanning]);
+  }, [applied, files, serial, scanning, within]);
 
   const matches = applied && result?.criteria === applied ? result : undefined;
   return {
-    draft, setDraft, apply, clear, applied, show,
+    draft, setDraft, apply, clear, applied, show, prepare, within, result: matches,
     matching: applied ? matches?.matching ?? noFiles : files,
+    formats: matches?.formats,
     uncertain: matches?.uncertain ?? noFiles,
     pending: Boolean(applied && files.length && matches?.files !== files),
     failed: Boolean(matches?.failed),
@@ -211,7 +275,29 @@ export function useFileFilters(serial: string, files: PhoneFile[], scanning: boo
   };
 }
 
-export function FileFilters({ filters, language }: {
+export function filterSummary(applied: Criteria, language: Language, within?: number) {
+  const t = labels[language];
+  const month = new Intl.DateTimeFormat(language, { month: "long" });
+  return [
+    within !== undefined && [t.within, within.toLocaleString(language)].join(" · "),
+    applied.date_basis !== "auto" && t.bases[applied.date_basis],
+    (applied.date_from || applied.date_to) && [applied.date_from ?? "…", "–", applied.date_to ?? "…"].join(" "),
+    applied.exclude_year && [t.excludeYear, applied.exclude_year].join(" · "),
+    applied.exclude_month && [t.exclude, month.format(new Date(2024, applied.exclude_month - 1, 1))].join(" · "),
+    applied.source && t.sources[applied.source],
+    applied.category && t.categories[applied.category],
+    applied.review_media && t.review,
+    applied.extensions?.map(value => "." + value).join(", "),
+    applied.largest && [t.largest, applied.largest].join(" · "),
+    applied.latest && [t.latest, applied.latest].join(" · "),
+    applied.name && (applied.exact_name ? `${t.exact} “${applied.name}”` : `“${applied.name}”`),
+    applied.min_bytes !== null && `${t.atLeast} ${applied.min_bytes.toLocaleString(language)} B`,
+    applied.max_bytes !== null && `${t.atMost} ${applied.max_bytes.toLocaleString(language)} B`,
+  ].filter(Boolean);
+}
+
+export function FileFilters({ filters, language, completed }: {
+  completed?: boolean;
   filters: ReturnType<typeof useFileFilters>;
   language: Language;
 }) {
@@ -234,19 +320,7 @@ export function FileFilters({ filters, language }: {
   const messagingPossible = applied && (applied.date_basis === "app-file" ||
     (!applied.source || ["whatsapp", "whatsapp-business", "telegram"].includes(applied.source)) &&
     !["camera-photo", "screenshot", "screen-recording", "download"].includes(applied.category ?? ""));
-  const summary = applied && [
-    applied.date_basis !== "auto" && t.bases[applied.date_basis],
-    (applied.date_from || applied.date_to) && [applied.date_from ?? "…", "–", applied.date_to ?? "…"].join(" "),
-    applied.exclude_year && [t.excludeYear, applied.exclude_year].join(" · "),
-    applied.exclude_month && [t.exclude, months[applied.exclude_month - 1]].join(" · "),
-    applied.source && t.sources[applied.source],
-    applied.category && t.categories[applied.category],
-    applied.largest && [t.largest, applied.largest].join(" · "),
-    applied.latest && [t.latest, applied.latest].join(" · "),
-    applied.name && (applied.exact_name ? `${t.exact} “${applied.name}”` : `“${applied.name}”`),
-    applied.min_bytes !== null && `${t.atLeast} ${applied.min_bytes.toLocaleString(language)} B`,
-    applied.max_bytes !== null && `${t.atMost} ${applied.max_bytes.toLocaleString(language)} B`,
-  ].filter(Boolean);
+  const summary = applied && filterSummary(applied, language, filters.within?.length);
   const sections = [
     { id: "name", title: t.name, icon: FileText, used: !!draft.name },
     { id: "dates", title: t.dates, icon: CalendarDays, used: !!(draft.from || draft.to || draft.exclude || draft.excludeYear || draft.basis !== "auto") },
@@ -261,7 +335,7 @@ export function FileFilters({ filters, language }: {
           {summary.map((text, index) => <small key={index}>{text}</small>)}
         </span>}
       </summary>
-      <form onSubmit={apply}>
+      <form autoComplete="off" onSubmit={apply}>
         <div className="filter-fields">
           <label>{t.category}<select value={draft.category} onChange={event => update("category", event.target.value)}>
             <option value="">{t.any}</option>
@@ -271,6 +345,8 @@ export function FileFilters({ filters, language }: {
             <option value="">{t.any}</option>
             {Object.entries(t.sources).map(([id, title]) => <option key={id} value={id}>{title}</option>)}
           </select></label>
+          <label>{t.extensions}<input placeholder="pdf, zip, gpx" value={draft.extensions}
+            onChange={event => update("extensions", event.target.value)} /></label>
           <label>{t.results}<select value={draft.order} onChange={event =>
             setDraft({ ...draft, order: event.target.value, count: draft.count || "5" })}>
             <option value="">{t.all}</option>
@@ -322,11 +398,33 @@ export function FileFilters({ filters, language }: {
     </details>
     {applied && <button className="filter-clear" type="button" onClick={clear} aria-label={t.clear} title={t.clear}><X size={15} />{t.clear}</button>}
     {draft.from && draft.to && draft.from > draft.to && <small role="alert">{t.dateError}</small>}
+    {!parseExtensions(draft.extensions) && <small role="alert">{t.invalidExtension}</small>}
     {dated && messagingPossible && <small>{t.dateWarning}</small>}
+    {applied && (applied.review_media || ["photo", "camera-photo", "chat-photo", "photo-or-screenshot", "image", "media", "screenshot"].includes(applied.category ?? "")) &&
+      <details className="file-uncertain"><summary>{t.photoCriteria}</summary><small>{t.photoNote}</small></details>}
     {(failed || invalid) && <p role="alert">{t.error}</p>}
+    {filters.formats && !filters.pending && Object.keys(filters.formats).length > 1 &&
+      <details className="file-uncertain">
+        <summary>{t.breakdown}</summary>
+        <ul>{Object.entries(filters.formats).map(([suffix, group]) =>
+          <li key={suffix}>.{suffix} · {group.count.toLocaleString(language)} · {size(group.bytes, language)}</li>)}</ul>
+      </details>}
+    {completed && !filters.pending && !failed && filters.result?.alternatives?.length ?
+      <div className="filter-options">
+        <small>{t.alternatives}</small>
+        {filters.result.alternatives.map(({ relax, criteria, count }) =>
+          <button key={relax} onClick={() => filters.show(criteria, undefined, filters.within)}>
+            {t.relax[relax]} ({count.toLocaleString(language)})
+          </button>)}
+      </div> : null}
     {uncertain.length > 0 && <details className="file-uncertain">
-      <summary>{applied?.latest && applied.category === "image" ? t.undated : dated || applied?.latest ? t.ambiguous : t.uncertain} ({uncertain.length.toLocaleString(language)})</summary>
-      <ul>{uncertain.slice(0, limit).map(file => <li key={file.id}>{file.path} {explain(file, language)}</li>)}</ul>
+      <summary>{applied?.latest && uncertain.every(file => !file.date?.day) ? t.undated : dated || applied?.latest ? t.ambiguous : t.uncertain} ({uncertain.length.toLocaleString(language)})</summary>
+      <ul>{uncertain.slice(0, limit).map(file => <li key={file.id}>{file.path} {explain(file, language)}
+        {file.photo_evidence && <> · {t.photoEvidence[file.photo_evidence as keyof typeof t.photoEvidence]}</>}
+      </li>)}</ul>
+      {uncertain.some(file => file.uncertain?.includes("photo")) &&
+        <button onClick={() => filters.show({ category: "image", source: null, name: "", exact_name: false,
+          min_bytes: null, max_bytes: null, date_basis: "auto", date_from: null, date_to: null })}>{t.browseImages}</button>}
       {limit < uncertain.length && <button onClick={() => setLimit(limit + 12)}>{t.more}</button>}
     </details>}
   </section>;
@@ -335,6 +433,7 @@ export function FileFilters({ filters, language }: {
 export function FileOrigin({ file, language }: { file: PhoneFile; language: Language }) {
   const t = labels[language];
   return <>
+    {file.photo_evidence && <div><dt>{t.imageEvidence}</dt><dd>{t.photoEvidence[file.photo_evidence as keyof typeof t.photoEvidence]}</dd></div>}
     {file.date && <div><dt>{t.date}</dt><dd>{explain(file, language)}</dd></div>}
     {file.origin && <div><dt>{t.source}</dt><dd>{t.sources[file.origin as Source] ?? file.origin}</dd></div>}
     {!!file.categories?.length && <div><dt>{t.category}</dt><dd>{file.categories.map(category =>

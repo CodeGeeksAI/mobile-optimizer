@@ -14,6 +14,7 @@ import re
 import time
 from pathlib import Path
 
+from mobopt import sessions
 from mobopt.errors import OptimizerError
 
 HOME_VARIABLE = "MOBILE_OPTIMIZER_HOME"
@@ -22,9 +23,17 @@ JOURNAL_NAME = "journal.jsonl"
 UNSAFE_NAME_CHARACTERS = re.compile(r"[^A-Za-z0-9._-]")
 
 
-def home() -> Path:
+def base_home() -> Path:
     override = os.environ.get(HOME_VARIABLE)
     return Path(override) if override else Path.home() / DEFAULT_HOME_NAME
+
+
+def home() -> Path:
+    return sessions.recovery_home() / "work" if sessions.current() else base_home()
+
+
+def journal_home() -> Path:
+    return sessions.recovery_home() / "records" if sessions.current() else base_home()
 
 
 def device_folder(serial: str) -> str:
@@ -35,16 +44,22 @@ def device_folder(serial: str) -> str:
 
 
 @functools.lru_cache(maxsize=None)
-def run_directory(serial: str) -> Path:
+def run_directory(serial: str, *, durable: bool = False) -> Path:
     """Directory of this run for one device, created on first use."""
     device_name = device_folder(serial)
-    root = home()
+    root = journal_home() if durable else home()
     root.mkdir(mode=0o700, parents=True, exist_ok=True)
     device_directory = root / device_name
     device_directory.mkdir(mode=0o700, exist_ok=True)
     directory = device_directory / time.strftime("%Y%m%d-%H%M%S")
     directory.mkdir(mode=0o700, exist_ok=True)
     return directory
+
+
+def durable_directory(serial: str) -> Path:
+    if sessions.current():
+        return run_directory(serial, durable=True)
+    return run_directory(serial)
 
 
 def record(
@@ -78,7 +93,7 @@ def record(
     ):
         if value is not None:
             entry[key] = value
-    path = run_directory(serial) / JOURNAL_NAME
+    path = durable_directory(serial) / JOURNAL_NAME
     descriptor = os.open(path, os.O_APPEND | os.O_CREAT | os.O_WRONLY, 0o600)
     with os.fdopen(descriptor, "a", encoding="utf-8") as journal:
         journal.write(json.dumps(entry, ensure_ascii=False) + "\n")
@@ -93,7 +108,7 @@ def read_journal(
     entries = []
     folder = "*" if serial is None else device_folder(serial)
     try:
-        for journal in sorted(home().glob(f"{folder}/*/{JOURNAL_NAME}")):
+        for journal in sorted(journal_home().glob(f"{folder}/*/{JOURNAL_NAME}")):
             with open(journal, encoding="utf-8") as lines:
                 for line in lines:
                     if not line.strip():

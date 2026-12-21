@@ -1,6 +1,6 @@
 # 14. Reuse explicitly taught interpretations offline
 
-**Status:** ready-for-agent
+**Status:** done
 
 [Specification](../spec.md) · [User stories 21, 22, 23, 25, 26](../spec.md#user-stories) · [Testing decisions](../spec.md#testing-decisions)
 
@@ -19,16 +19,16 @@ have distinct authority.
 
 ## Acceptance criteria
 
-- [ ] Offer to remember a displayed meaning only after explicit confirmation or
+- [x] Offer to remember a displayed meaning only after explicit confirmation or
       correction. Never infer learning from silence, provider confidence, viewing
       results or executing an operation.
-- [ ] Store a local inspectable pattern and validated intent with safe typed parameters.
+- [x] Store a local inspectable pattern and validated intent with safe typed parameters.
       Omit private values, paths, files, answers, conversation text, resolved
       destinations and approvals. Refuse unsafe patterns.
-- [ ] Teach a novel phrase, change the available files, disconnect the provider and
+- [x] Teach a novel phrase, change the available files, disconnect the provider and
       repeat it. Verify fresh results, zero provider calls and a new preview for any
       operation. Test both interfaces.
-- [ ] Check negation, value and unit changes, conflicting patterns, stale capabilities
+- [x] Check negation, value and unit changes, conflicting patterns, stale capabilities
       and a different phone. Clarify or reinterpret uncertainty. Allow edit, disable and
       forget. Temporary chats leave no lasting rules.
 

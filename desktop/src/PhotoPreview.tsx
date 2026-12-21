@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Minus, Plus } from "lucide-react";
 import { readPreview, type Preview } from "./previewBridge";
+import { useOperator } from "./OperatorSession";
 import { cachedThumbnail, cacheThumbnail, makeThumbnail, useThumbnailRevision } from "./photoCache";
 import type { Language } from "./i18n";
 import type { PhoneFile } from "./useFileScan";
@@ -55,6 +56,7 @@ function schedule(work: (complete: () => void) => () => void) {
 interface PhotoProps { serial: string; file: PhoneFile; fallback: ReactNode }
 
 export function PhotoThumbnail({ serial, file, fallback }: PhotoProps) {
+  const operator = useOperator();
   const element = useRef<HTMLSpanElement>(null);
   const [visible, show] = useState(false);
   const [source, setSource] = useState<string>();
@@ -73,7 +75,7 @@ export function PhotoThumbnail({ serial, file, fallback }: PhotoProps) {
   useEffect(() => {
     if (!visible) return;
     let active = true;
-    const known = cachedThumbnail(serial, file);
+    const known = operator ? undefined : cachedThumbnail(serial, file);
     setSource(known);
     if (known) return;
     return schedule(complete => {
@@ -82,7 +84,7 @@ export function PhotoThumbnail({ serial, file, fallback }: PhotoProps) {
           if (result.status !== "ready") return;
           const photo = await makeThumbnail(result.source);
           if (active) {
-            cacheThumbnail(serial, file, photo);
+            if (!operator) cacheThumbnail(serial, file, photo);
             setSource(photo);
           }
         } catch { /* Leave the file icon in place when a photo cannot be decoded. */ }
@@ -90,7 +92,7 @@ export function PhotoThumbnail({ serial, file, fallback }: PhotoProps) {
       });
       return () => { active = false; stop(); };
     });
-  }, [serial, file, visible, revision]);
+  }, [serial, file, visible, revision, operator]);
   return <span ref={element} className="file-thumbnail">
     {source ? <img alt="" className="file-icon" src={source} /> : fallback}
   </span>;

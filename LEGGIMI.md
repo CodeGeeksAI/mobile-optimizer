@@ -329,6 +329,33 @@ senza cavo, seleziona il profilo e apri Spazio per leggere l’ultimo report.
 Controlla la data e la copertura. Ricollega quel telefono per una misura
 aggiornata.
 
+### Gestire più clienti sullo stesso Mac
+
+Prima di collegare il telefono del cliente scegli **Impostazioni → Avvia
+sessione cliente**. Registra tra le destinazioni professionali solo cartelle
+principali condivise. Se il cavo si stacca, ricollega il telefono originale
+e scegli se riprendere il lavoro o chiudere la sessione.
+
+In **Destinazioni professionali** usa un modello come
+`{date}_{device}_{session}`. Verifica il nome proposto e modifica
+l’etichetta del dispositivo se necessario. Alla conferma l’app crea una
+cartella separata che conserva la struttura originale. Se nel frattempo
+il nome è stato occupato, serve una nuova anteprima.
+
+Per riusare una richiesta apri **Chat temporanea → Scorciatoie
+professionali**. Scegli un nome neutro e inserisci una richiesta autonoma,
+per esempio «Mostrami i 5 video più grandi». Verifica il significato e
+scegli **Salva per tutti i clienti**. Usa solo destinazioni professionali.
+La scorciatoia ripete la ricerca sul telefono attivo e richiede una nuova
+verifica prima di ogni operazione sui file.
+
+Scegli **Termina sessione** prima di passare al cliente successivo. L’app
+elimina chat temporanea, ricerche, selezioni e anteprime. Restano sul disco
+gli archivi, il registro isolato, il cestino gestito e i dati di recupero.
+La modalità operatore separa le sessioni nell’app. Chi ha accesso all’account
+del Mac potrebbe comunque leggere i file locali. Tieni sotto controllo
+il computer e i supporti di archiviazione.
+
 ### Assistente desktop e costi
 
 Controllo del telefono, scansione, filtri e anteprime funzionano sul Mac.
@@ -349,17 +376,40 @@ Nell’app desktop scegli tu quando inviare una domanda al provider.
   aggregate. Evita dettagli personali nella richiesta. I risultati restano
   disponibili sul computer se il provider non risponde.
 
+Le ricerche più comuni sono locali. Dopo il collegamento, l’app può inviare
+le normali domande sul telefono e le misure necessarie per rispondere.
+In caso di dubbi sulla riservatezza, controlla il destinatario e i dati
+proposti prima di autorizzare l’invio. L’app può sostituire i valori
+riconosciuti con riferimenti locali. Il riconoscimento ha limiti, quindi
+evita di inserire segreti. Stop interrompe la richiesta all’assistente.
+I trasferimenti hanno comandi separati.
+
 Il pallino verde accanto a Codex indica che la sessione ChatGPT è disponibile
 sul Mac. Alla riapertura l’app esegue `assistant status --provider codex --billing plan`
 in locale. OpenAI verifica l’accesso alla prossima richiesta. Scegli **Usa solo
 funzioni locali** per sospendere Codex anche dopo il riavvio.
 
+Con la matita nella barra laterale puoi salvare un nome sul Mac.
+In Panoramica trovi anche il modello originale. Salva il nome vuoto
+per tornare al modello.
+
+«Ci sono dei PDF?» mostra i documenti trovati e lo spazio che occupano.
+Nel plugin usa `files scan --extension pdf`. Ripeti l’opzione per includere
+altri formati come GPX. Conta solo l’estensione finale.
+
 «Mostrami i 5 video più grandi» applica un filtro modificabile sul Mac. Nel
 plugin equivale a `files scan --category video --largest 5`. I risultati sono
 in ordine decrescente di dimensione. Nessun file viene selezionato e la domanda
 resta sul Mac. «Mostrami le ultime 5 foto» sostituisce il filtro precedente
-con `files scan --category image --latest 5`. Usa le date disponibili per
-ogni origine e tiene separati i file con data incerta. La selezione resta invariata.
+con `files scan --category photo --latest 5`. Usa le date disponibili per
+ogni origine e tiene separati i file con data incerta. Per includere gli
+screenshot chiedi tutte le immagini. Una nuova ricerca riuscita azzera le
+spunte precedenti. Puoi annullarla. Quando restringi una ricerca, le
+esclusioni manuali restano valide.
+
+Per le foto più recenti di tutte le origini, se manca la data di download
+l’app può usare quella di scatto. Se chiedi espressamente la data di
+download, i file privi del dato restano separati.
 
 In **Filtri** puoi cambiare categoria, origine, ordine e quantità. Apri **Nome
 file**, **Date** o **Dimensioni** per affinare la ricerca. **Solo cartelle
@@ -367,6 +417,41 @@ accessibili** spiega la copertura della scansione e indica, quando sono note,
 le cartelle escluse.
 
 Per una risposta di Codex prova «Che percentuale di spazio è libera?».
+
+Prova «Perché il telefono è lento?» per controllare spazio, memoria,
+temperatura della batteria e attività della CPU. Una sola lettura non
+permette di stabilire la causa. «Libera 20 GB senza toccare le foto»
+cerca video, audio e pacchetti di installazione nella memoria condivisa
+interna. Controlla quanto manca all’obiettivo e rivedi i file proposti.
+La sola copia non libera spazio.
+
+Il budget iniziale è di 10.000 token per richiesta. Puoi cambiarlo nelle
+impostazioni dell’assistente. I dettagli indicano il consumo comunicato
+dal provider o la stima disponibile. Con il piano ChatGPT il limite locale
+è indicativo e il consumo effettivo può superarlo. Le ricerche locali non
+chiamano il provider. Se una risposta è parziale, leggi il motivo e le
+verifiche già svolte. Continuare dopo un limite rinnova il budget con lo
+stesso provider e la stessa modalità di pagamento.
+
+Chiedi «Cosa puoi fare?» per vedere le funzioni disponibili con il
+telefono attivo. «Torna ai PDF» recupera una ricerca dopo aver verificato
+i file. Ogni conversazione conserva fino a 20 viste locali. Se i file
+sono cambiati o la vista non è disponibile, ripeti la ricerca.
+Le autorizzazioni precedenti non vengono ripristinate.
+
+In **Conversazioni → Frasi salvate** prova «pezzi grossi» con il
+significato «Mostrami i 5 video più grandi». Verifica il significato
+e salvalo esplicitamente. Ripeti la frase per rifare la ricerca sul
+telefono in locale. Nello stesso pannello puoi modificare, disattivare
+o dimenticare la frase. Evita nomi e percorsi. Confermare un trasferimento
+non insegna frasi all’app. Una frase salvata può aprire l’anteprima,
+ma la conferma spetta sempre a te.
+
+Per usare un NAS già montato sul Mac, registra la cartella con il nome NAS
+in Impostazioni. Scrivi «Spostami tutte le foto sulla NAS» e controlla
+telefono, destinazione e quantità. Lo spostamento rimuove ogni originale
+solo dopo averne verificato la copia. Scegli Copia per tenere gli originali.
+Se la condivisione non è disponibile, ricollegala o scegli una destinazione.
 
 Il modello predefinito è automatico. Puoi cambiarlo per la prossima domanda.
 La presenza nel catalogo non garantisce l’accesso. Apri i dettagli della
@@ -455,6 +540,16 @@ In **Attività** puoi rivedere le operazioni del profilo scelto. Per un riepilog
 locale usa `--serial SERIAL journal --summary` ed eventualmente indica
 `--date-from` e `--date-to`. Lo spazio libero misurato può variare anche per
 altre attività del telefono.
+
+Se interrompi un trasferimento, attendi il risultato prima di scollegare
+il telefono. L’app può dover terminare la verifica del file in corso.
+Se il trasferimento fallisce, l’eventuale eliminazione successiva resta
+bloccata. Rivedila separatamente dopo il recupero.
+Alcune condivisioni NAS richiedono spazio temporaneo per due copie del
+file più grande. Dopo un’interruzione può rimanere un file incompleto.
+Controlla i conflitti prima di riprendere. Se necessario, scegli una
+nuova cartella e rivedi il piano. Se la copia non è verificabile,
+l’originale resta sul telefono.
 
 Se un cavo si scollega, ricollega il telefono e l’unità originali. Controlla
 il trasferimento interrotto con `--serial SERIAL transfer pending` e rivedi

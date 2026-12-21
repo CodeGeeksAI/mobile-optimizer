@@ -11,11 +11,15 @@ export type Progress = { serial: string; plan: string; done: number; count: numb
 export type Transfer = {
   serial: string; plan: string; mode: Mode; destination: string; estimate: number;
   status: "preview" | "dry_run" | "complete" | "paused"; count: number; bytes: number;
-  free_bytes: number | null; items: Item[];
+  cause?: "stopped" | Outcome | Removal | null;
+  free_bytes: number | null; items: Item[]; alias?: string | null; capacity_bytes?: number | null;
+  archive_label?: string | null;
   phone_free_before: number | null; phone_free_after: number | null; measured_change_bytes: number | null;
 };
 
 export const chooseFolder = () => invoke<string | null>("choose_folder");
+export const stopTransfer = ({ serial, mode, plan }: Transfer) =>
+  invoke<void>("transfer_stop", { serial, mode, plan });
 
 export async function savedDestination(serial: string, change?: string | null) {
   const result = await invoke<Destination>("transfer_destination", {
@@ -25,10 +29,15 @@ export async function savedDestination(serial: string, change?: string | null) {
   return result;
 }
 
-export async function review(selection: FileSelection, mode: Mode, destination?: string) {
+export async function review(selection: FileSelection, mode: Mode, destination?: string, alias?: string, label?: string) {
   const { serial } = selection;
-  const result = await invoke<Transfer>("transfer_plan", { serial, mode, selection, destination });
+  if (alias !== undefined && (!alias.trim() || destination !== undefined)) throw new Error("invalid_destination");
+  const result = await invoke<Transfer>("transfer_plan", { serial, mode, selection, destination, alias, label });
+  if ((result.alias ?? undefined) !== alias ||
+      (label !== undefined && result.archive_label !== label.trim().normalize()) ||
+      (alias !== undefined && (!result.capacity_bytes || result.free_bytes == null))) throw new Error("invalid_destination");
   if (result.status !== "preview" || result.serial !== serial || result.mode !== mode ||
+    !result.plan || !result.destination || result.count !== selection.count || result.bytes !== selection.bytes ||
     result.items.length !== selection.count || result.items.some((item, index) => {
       const file = selection.files[index];
       return item.id !== file.id || item.path !== file.path || item.modified !== file.modified || item.size !== file.size;
@@ -37,17 +46,21 @@ export async function review(selection: FileSelection, mode: Mode, destination?:
 }
 
 export async function confirmTransfer(preview: Transfer, progress: (event: Progress) => void) {
+  if (preview.status !== "preview" && preview.status !== "dry_run") throw new Error("invalid_plan");
   const { serial, plan, mode } = preview;
   const events = new Channel<Progress>();
   events.onmessage = event => {
     if (event.serial === serial && event.plan === plan) progress(event);
   };
   const result = await invoke<Transfer>("transfer_run", { serial, plan, mode, resume: preview.status === "dry_run", confirm: true, events });
-  if (result.serial !== serial || result.plan !== plan || result.mode !== mode) throw new Error("invalid_report");
+  if (result.serial !== serial || result.plan !== plan || result.mode !== mode ||
+    result.destination !== preview.destination || result.alias !== preview.alias ||
+    !["complete", "paused"].includes(result.status)) throw new Error("invalid_report");
   return result;
 }
 
-export type Job = Pick<Transfer, "mode" | "plan" | "count" | "bytes" | "destination"> & {
+type Reference = Pick<Transfer, "mode" | "plan" | "count" | "bytes" | "destination" | "cause">;
+export type Job = Reference & {
   done: number; available: boolean;
 };
 
@@ -57,10 +70,11 @@ export async function pendingTransfers(serial: string) {
   return result.jobs;
 }
 
-export async function reviewResume(serial: string, job: Job) {
+export async function reviewResume(serial: string, job: Reference) {
   const { plan, mode } = job;
   const result = await invoke<Transfer>("review_resume", { serial, plan, mode });
-  if (result.serial !== serial || result.plan !== plan || result.mode !== mode || result.status !== "dry_run") {
+  if (result.serial !== serial || result.plan !== plan || result.mode !== mode || result.status !== "dry_run" ||
+      result.destination !== job.destination || result.count !== job.count || result.bytes !== job.bytes) {
     throw new Error("invalid_report");
   }
   return result;

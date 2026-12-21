@@ -38,6 +38,8 @@ struct Snapshot {
 #[derive(Deserialize, Serialize)]
 pub struct Selection {
     serial: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    sequence: Option<String>,
     #[serde(flatten)]
     snapshot: Snapshot,
     previous: Option<Snapshot>,
@@ -51,6 +53,7 @@ enum Action {
     Mark,
     Unmark,
     SelectMatching,
+    AddMatching,
     Narrow,
     Clear,
     Undo,

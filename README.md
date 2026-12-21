@@ -316,6 +316,31 @@ local data folder. Reports can include personal filenames. With the phone
 disconnected, select its profile and open Storage to read the last report.
 Check its date and coverage. Reconnect that phone for a current value.
 
+### Serving several customers on one Mac
+
+Choose **Settings → Start customer session** before connecting a customer’s
+phone. Operator mode has its own professional destination names. Register
+only shared archive roots there. If USB disconnects, reconnect the original
+phone and choose to resume or end the session.
+
+In **Professional destinations**, use a folder pattern such as
+`{date}_{device}_{session}`. Review the proposed folder and edit the
+device label if needed. Confirmation creates a separate folder that
+preserves the source hierarchy. A new collision requires another review.
+
+To reuse a routine across customers open **Temporary chat → Professional
+shortcuts**. Choose a neutral label and enter a fresh request, for example
+“Show the 5 largest videos”. Review it and choose **Save for all customers**.
+Only use professional destinations. A shortcut reruns the request on the
+current phone and always needs a new review for file operations.
+
+Choose **End session** before handing over the workstation. The app clears
+the customer's temporary chat, searches, selections and previews. Archives,
+the isolated journal, managed trash and recovery records remain on disk.
+Operator mode separates workspaces inside the app. Anyone with access to
+the Mac user account can still have access to local files. Keep the computer
+and storage under the operator's control.
+
 ### Desktop assistant and billing
 
 Checking the phone, scanning, filtering and previewing files run on the Mac.
@@ -335,22 +360,74 @@ conversation. In the desktop app you choose when to submit a provider request.
   measurements. Leave personal details out of the question. Your local results
   stay available if the provider fails.
 
+Common searches run locally. When connected, the app may send ordinary
+phone questions and the measurements needed to answer them. For a
+potentially sensitive request, check the recipient and proposed data
+before allowing it. The app can replace recognized values with local
+references. Detection has limits. Keep secrets out of the question.
+Stop cancels the pending assistant request. Transfers have separate controls.
+
 A green dot beside Codex means a ChatGPT session is saved and available
 locally. Reopening the app checks `assistant status --provider codex --billing plan`
 without contacting OpenAI. Access is confirmed on the next provider request.
 Choose **Use local features only** to pause Codex across restarts.
 
+Choose the pencil in the sidebar to save a local phone name. Overview
+shows it alongside the reported model. Save an empty name to reset it.
+
+“Do I have any PDFs?” shows matching documents and their total size.
+Use `files scan --extension pdf` from the plugin. Repeat the option to
+include another format such as GPX. Matching uses the final extension.
+
 “Show me the 5 largest videos” applies an editable local filter. The plugin
 equivalent is `files scan --category video --largest 5`. Matches appear
 largest first, without selecting files or sending a question to the provider.
 “Show the latest 5 photos” replaces the previous filter with
-`files scan --category image --latest 5`. It uses the date evidence for each
-source, keeps uncertain dates separate and leaves the selection unchanged.
+`files scan --category photo --latest 5`. It uses the date evidence for each
+source and keeps uncertain dates separate. Ask for images to include
+screenshots. A successful new search clears previous marks. Use Undo to
+go back. A refinement keeps manual exclusions.
+For recent photos across all sources, the app can use the capture time
+when Android has no download date. A request for a download date alone
+keeps those items separate.
+
 Use **Filters** to adjust the category, source, order or count. Open file
 name, dates or size for more options. **Accessible folders only** explains
 which locations the scan skipped when that information is available.
 
 Ask “What percentage of storage is free?” to get a provider explanation.
+
+Try “Why is my phone slow?” to check available storage, memory,
+battery temperature and CPU activity. A single reading cannot establish
+the cause. “Free 20 GB without touching photos” looks for videos, audio
+and app installers in internal shared storage. Check the estimated
+shortfall and review the proposed files. Copying alone frees no space.
+
+The assistant starts with 10,000 tokens per request. Change the budget in
+assistant settings. Details show reported usage or an estimate when exact
+figures are unavailable. With a ChatGPT plan the local cap is approximate.
+Actual usage can exceed it. Local searches make no provider calls.
+If a request stops early, check what was completed and why. Continuing
+after a limit starts a new allowance with the same provider and billing.
+
+Ask “What can you do?” for actions available with the current phone.
+“Go back to the PDFs” recalls a previous search after checking the files
+again. A conversation keeps up to 20 local views. If the files have
+changed or the view is unavailable, repeat the search. No earlier
+operation approval carries over.
+
+In **Conversations → Saved phrases**, try “heavy rotation” with the
+meaning “Show the 5 largest videos”. Review the meaning and explicitly
+save it. Repeat the phrase to search the current phone locally. Edit,
+disable or forget it in the same panel. Use neutral phrases without
+names or paths. Running a transfer never teaches the app a phrase.
+A saved phrase can open a review but cannot confirm it.
+
+For a mounted NAS, register a folder as NAS in Settings. Then ask
+“Move all photos to the NAS”. Review the phone, destination and counts.
+A move removes each original only after verifying a matching copy.
+Choose Copy to keep the originals. If the share is missing, reconnect
+it or choose a destination explicitly.
 
 Automatic is the default model choice. Change it for the next question.
 A catalog entry does not guarantee access. Open the response details to
@@ -432,6 +509,14 @@ unverified originals stay on the phone. Use **Activity** for this profile’s
 past operations. For a local summary, run `--serial SERIAL journal --summary`
 with optional `--date-from` and `--date-to` bounds. Other activity on the
 phone can also affect measured free space.
+
+Stopping a transfer lets the current file reach a safe stopping point.
+Check the result before unplugging the phone. A later deletion stays
+blocked if the transfer fails. Review it separately after recovery.
+Some NAS shares need temporary space for two copies of the largest file.
+After an interruption a partial file may remain. Check conflicts before
+resuming. Choose a new folder for a fresh plan if needed. The phone
+keeps any original whose copy could not be verified.
 
 If a cable comes loose, reconnect the original phone and storage. Check
 `--serial SERIAL transfer pending` and review the job before resuming.

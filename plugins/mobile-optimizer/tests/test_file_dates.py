@@ -87,7 +87,7 @@ def test_latest_photos_use_capture_time_then_filename_dates_across_scan_and_filt
     cli, monkeypatch
 ):
     monkeypatch.setenv("FAKE_SCAN", "ranking")
-    result = cli("scan", "--category", "image", "--latest", "5")
+    result = cli("scan", "--category", "photo", "--latest", "5")
     assert [item["path"].split("/")[-1] for item in result["files"]] == [
         "photo_0.jpg",
         "photo_1.jpg",
@@ -110,3 +110,16 @@ def test_latest_photos_use_capture_time_then_filename_dates_across_scan_and_filt
         "scan", "--latest", "5", "--largest", "3", failure=True
     )
     assert "9999" in cli("scan", "--latest", "0", failure=True)
+
+
+def test_latest_photos_can_use_capture_if_download_record_is_absent(cli, monkeypatch):
+    monkeypatch.setenv("FAKE_SCAN", "photos")
+    args = ("scan", "--category", "photo", "--latest", "5")
+    path = "/sdcard/Download/PXL_20231110.jpg"
+    auto = cli(*args)
+    assert any(
+        item["path"] == path and item["date"]["source"] == "capture"
+        for item in auto["files"]
+    )
+    explicit = cli(*args, "--date-basis", "download")
+    assert path in {item["path"] for item in explicit["uncertain"]}

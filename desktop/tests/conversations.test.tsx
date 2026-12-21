@@ -32,11 +32,11 @@ function bridge(provider?: (question: string) => Promise<unknown>) {
   const writes: string[] = [];
   mockIPC((command, args) => {
     if (command === "codex_status") return { status: "disconnected" };
-    const { serial, request, question } = args as {
-      serial: string; question: string;
+    const { serial, request, question, connected } = args as {
+      serial: string; question: string; connected: boolean;
       request: { action: string; id: string | null; enabled: boolean; question: string; answer: string };
     };
-    if (command === "ask_history") return cli(serial, ["ask"], { question });
+    if (command === "ask_history") return cli(serial, connected ? ["ask", "--connected"] : ["ask"], { question });
     if (command === "conversation") {
       const flags = [request.action];
       if (request.id) flags.push("--id", request.id);
@@ -103,7 +103,8 @@ test.each(["en", "it"] as const)("offline activity, temporary session, restart a
 test.each(["delete", "switch"])("discard late provider text after %s", async action => {
   let reply!: (result: unknown) => void;
   const answers = new Promise(resolve => { reply = resolve; });
-  const writes = bridge(() => answers);
+  const provider = vi.fn(() => answers);
+  const writes = bridge(provider);
   const user = userEvent.setup();
   const phone = (serial: string) => <Assistant serial={serial} title="Test" language="en"
       report={{ serial, total_bytes: 100, free_bytes: 10 }} />;
@@ -112,7 +113,8 @@ test.each(["delete", "switch"])("discard late provider text after %s", async act
   await screen.findByText(/No activity recorded for this phone/);
   await user.click(screen.getByText("Connect assistant"));
   await user.click(screen.getByText("Continue with ChatGPT"));
-  await user.type(screen.getByRole("textbox"), "Explain this?{Enter}");
+  await user.type(screen.getByRole("textbox"), "Explain my storage?{Enter}");
+  expect(provider).toHaveBeenCalledOnce();
   expect(screen.getByRole("status")).toBeTruthy();
   if (action === "delete") {
     await user.click(screen.getByRole("button", { name: "Conversations" }));
@@ -129,3 +131,20 @@ test.each(["delete", "switch"])("discard late provider text after %s", async act
   expect(cli("FAKE", ["list"]).conversations).toHaveLength(action === "delete" ? 0 : 1);
   expect(cli("OTHER", ["list"]).conversations).toHaveLength(0);
 }, 10000);
+
+test("a saved phone can answer help without offering live controls or using the connected account", async () => {
+  const provider = vi.fn();
+  const writes = bridge(provider);
+  const user = userEvent.setup();
+  render(<Assistant serial="FAKE" title="Test" language="en"
+    report={{ serial: "FAKE", total_bytes: 100, free_bytes: 10, historical: true }} />);
+  await user.click(screen.getByText("Connect assistant"));
+  await user.click(screen.getByText("Continue with ChatGPT"));
+  await user.type(screen.getByRole("textbox"), "Aiuto{Enter}");
+  await screen.findByText(/Collega un telefono Android.*misure salvate/);
+  expect(screen.queryByRole("button", { name: "Browse files" })).toBeNull();
+  await user.type(screen.getByRole("textbox"), "Spiegami lo spazio cosmico{Enter}");
+  await screen.findByText(/gestire il telefono/);
+  expect(provider).not.toHaveBeenCalled();
+  expect(writes).toEqual([]);
+});

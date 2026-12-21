@@ -61,7 +61,9 @@ the previous phone cannot update the new phone's view.
 
 Keep one [phone profile](../GLOSSARY.md#phone-profile) per device on the
 computer. Let the owner give it a friendly name and show the connection
-state or last contact time. Two phones may share a name. Always verify the
+state or last contact time. Show the label in the sidebar and Overview,
+with the reported model beneath it. Clear the label and save to return
+to the model. Two phones may share a name. Always verify the
 device identity before applying a plan or resuming a transfer.
 
 Keep settings, reports, both histories and transfer progress on the
@@ -111,6 +113,14 @@ The current offload engine can recognize complete identical copies on a
 new run. Resuming an interrupted job needs a persistent record of the
 operation, the destination and the outstanding files. Verify a completed
 copy before skipping it. Restart any partial file safely.
+
+Some SMB servers reject both hard links and exclusive renames. In that case
+open the final filename with exclusive creation, copy the verified temporary
+file, flush it and verify the final bytes before any removal. This path can
+require room for a second copy of the largest file. A timestamp change during
+verification permits one new full hash check. Any mismatch keeps the original.
+An interruption may leave an incomplete file. Review conflicts and use a
+fresh destination for a new plan if needed. Never overwrite an existing file.
 
 ## One workspace for text and direct actions
 
@@ -165,6 +175,10 @@ with June 1 through August 31. Any date range can be edited.
 | WhatsApp and Telegram | Date associated with the messaging app file, labeled with its source |
 | Downloads | Download date when available |
 | Documents | Last modification, unless the owner specifies another date |
+
+For the latest photos across all sources, a verified capture timestamp
+can stand in for a missing download record. Show the capture as its source.
+An explicit download-date query still treats the missing record as uncertain.
 
 For a photo taken in December 2025 and saved as a WhatsApp file dated
 January 2026, the two filters legitimately produce different results.
@@ -304,6 +318,26 @@ SHA-256 during execution. Equal sizes in a preview do not prove equality.
 For individual selection, thumbnails, date ranges and filename filtering
 use [the selected-file workflow](../plugins/mobile-optimizer/commands/mobile-files.md).
 It builds a plan from the exact selection and rechecks it before acting.
+
+## From a question to a verified result
+
+The [assistant specification](features/intelligent-assistant/spec.md)
+defines the shared behavior. Try “Show the five largest videos”, then
+“Mostrami le ultime 5 foto” and “Ci sono dei PDF?”. Each successful
+independent search replaces the last result set and clears its marks.
+Undo restores the previous view and selection. Restoring a view never
+restores authority to change files. A total-only question leaves the
+view in place. If two sets differ, choose between them by count.
+
+A new request can interrupt interpretation. Stopping the interpretation
+discards pending filter and selection changes. Transfers retain their own
+interruption and recovery controls. A partial scan identifies missing
+sources when known. Review only the verified files or scan again.
+
+Name an already mounted folder in Settings. A request to move photos to
+the NAS must resolve that name on the active phone. The preview checks
+the registered folder, volume and available space. If the mount or the
+registration changes, reconnect or choose the destination again.
 
 ## Assistant access and usage
 

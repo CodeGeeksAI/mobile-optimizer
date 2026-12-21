@@ -11,6 +11,7 @@ from pathlib import Path
 from mobopt import (
     runlog,
     selection,
+    sessions,
     transfer_job,
     transfer_plan,
     trash,
@@ -20,7 +21,7 @@ from mobopt.android import files, transfer as android
 from mobopt.android.adb import AdbError, select_device
 from mobopt.errors import OptimizerError
 from mobopt.render import BYTES, Column, Report, Table, human_size
-from mobopt.transfer import phone_space
+from mobopt.transfer import MODES, phone_space, plan_space
 
 
 def arguments(commands):
@@ -28,6 +29,9 @@ def arguments(commands):
     actions = group.add_subparsers(dest="step", required=True)
     plan = actions.add_parser("plan", help="review a files select data object on stdin")
     plan.add_argument("--dest", help="existing root for managed local trash")
+    plan.add_argument(
+        "--after-transfer", help="require this exact transfer to succeed first"
+    )
     run = actions.add_parser("run", help="apply an exact deletion plan")
     run.add_argument("--plan", required=True)
     run.add_argument(
@@ -44,12 +48,28 @@ def arguments(commands):
         )
 
 
-def preview(device, request, folder, permanent=False):
+def preview(device, request, folder, permanent=False, after_transfer=None):
     selection.require(
         isinstance(request, dict) and request.get("serial") == device.serial
     )
     files = selection.snapshot(device.serial, request)["files"]
     selection.require(files, "select at least one file")
+    if request.get("sequence") is not None or after_transfer is not None:
+        selection.require(
+            not permanent and after_transfer,
+            "preview local trash with --after-transfer and the matching transfer plan ID",
+        )
+        previous = transfer_plan.load(device.serial, MODES, after_transfer)
+        sources = selection.exact_files(device.serial, previous["items"])
+        expected = transfer_plan.fingerprint(
+            dict(mode=previous["mode"], transfer=list(sources.values()), trash=files)
+        )
+        selection.require(
+            not any(file["id"] in sources for file in files)
+            and previous.get("sequence") == request.get("sequence")
+            and request.get("sequence") in (None, expected),
+            "resolve overlapping files and review the matching transfer first",
+        )
     if permanent:
         selection.require(
             folder is None,
@@ -63,7 +83,28 @@ def preview(device, request, folder, permanent=False):
     for file in files:
         target = f"{trash.FOLDER}/{batch}/{file['id']}.bin"
         items.append({**file, "target": target, **android.evidence(device, file)})
-    return transfer_plan.save(device.serial, "trash", destination, items)
+    return transfer_plan.save(
+        device.serial, "trash", destination, items, after_transfer=after_transfer
+    )
+
+
+def require_transfer(plan):
+    previous = transfer_plan.load(plan["serial"], MODES, plan["after_transfer"])
+    with transfer_job.locked(previous) as job:
+        selection.require(
+            job.state.get("status") == "complete"
+            and job.state["done"] == len(previous["items"]),
+            "finish and verify the preceding transfer before reviewing deletion",
+        )
+        plan_space(previous, job.state["done"])
+        selection.require(
+            all(
+                item["outcome"] in {"copied", "archived"}
+                and (previous["mode"] == "copy" or item["removal"] == "removed")
+                for item in job.completed()
+            ),
+            "the preceding transfer had incomplete results; review the files separately",
+        )
 
 
 def result(plan, status, rows, free, before=None, after=None):
@@ -78,6 +119,7 @@ def result(plan, status, rows, free, before=None, after=None):
         mode=plan["mode"],
         status=status,
         plan=plan["plan"],
+        after_transfer=plan.get("after_transfer"),
         destination=folder,
         retention_days=None
         if permanent
@@ -99,6 +141,8 @@ def result(plan, status, rows, free, before=None, after=None):
             f"Plan: {plan['plan']} ({status})",
         ]
     )
+    if data["after_transfer"]:
+        report.notes.append(f"Requires successful transfer: {data['after_transfer']}")
     if permanent:
         report.notes.append(
             "Permanent deletion is irreversible. No recovery copy will be created. Review and repeat --permanent."
@@ -123,6 +167,11 @@ def result(plan, status, rows, free, before=None, after=None):
         report.notes.append(
             f"Removed {completed}. Outstanding {len(rows) - completed}."
         )
+        if status == "partial":
+            report.notes.append(
+                "Check uncertain removals on the phone and in activity. "
+                "Start a new review for retained or pending files only."
+            )
     report.tables.append(
         Table(
             "Reviewed files",
@@ -203,6 +252,12 @@ def execute(device, job, free):
         elif free < selection.totals(plan["items"])["bytes"]:
             blocked = "full"
     for item in plan["items"]:
+        if sessions.stopping():
+            rows.extend(
+                {**i, "outcome": "pending", "removal": "retained"}
+                for i in plan["items"][len(rows) :]
+            )
+            break
         if blocked:
             row = {**item, "outcome": blocked, "removal": "retained"}
         else:
@@ -218,6 +273,7 @@ def execute(device, job, free):
         if (
             row["outcome"] in {"unverified", "full", "unavailable"}
             or row["removal"] == "uncertain"
+            or ("after_transfer" in plan and row["removal"] != "removed")
             or blocked
         ):
             blocked = "pending"
@@ -246,13 +302,21 @@ def report(args):
     try:
         device = select_device(args.serial)
         if args.step == "plan":
-            plan = preview(device, json.load(sys.stdin), args.dest, args.permanent)
+            plan = preview(
+                device,
+                json.load(sys.stdin),
+                args.dest,
+                args.permanent,
+                args.after_transfer,
+            )
             return result(plan, "preview", plan["items"], space(plan))
         mode = "permanent" if args.permanent else "trash"
         plan = transfer_plan.load(device.serial, mode, args.plan)
         free = space(plan)
         with transfer_job.locked(plan) as job:
             job.check(False)
+            if "after_transfer" in plan:
+                require_transfer(plan)
             if not args.confirm:
                 return result(
                     plan, "dry_run", android.recheck(device, plan["items"]), free
@@ -261,6 +325,14 @@ def report(args):
                 args.allow_media,
                 "review these selected files and explicitly authorize media with --allow-media",
             )
+            if "after_transfer" in plan:
+                selection.require(
+                    all(
+                        i["outcome"] == "ready"
+                        for i in android.recheck(device, plan["items"])
+                    ),
+                    transfer_plan.REVIEW,
+                )
             return execute(device, job, free)
     except (KeyError, ValueError, TypeError) as exc:
         raise OptimizerError("review the selection and trash settings again") from exc

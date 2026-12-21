@@ -12,6 +12,7 @@ from mobopt import (
     restore,
     runlog,
     selection,
+    sessions,
     transfer_job,
     transfer_plan,
     trash,
@@ -232,6 +233,9 @@ def change(args, records, now):
             )
         else:
             for record, row in zip(eligible, rows):
+                if sessions.stopping():
+                    data["status"] = "partial"
+                    break
                 row["outcome"] = purge(
                     record, "expired" if args.step == "expire" else "emptied"
                 )

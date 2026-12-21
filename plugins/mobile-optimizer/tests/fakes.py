@@ -76,12 +76,15 @@ class FakePhone:
                 return "refused"
             return "refused" if self._remove([path]) else "removed"
         if command.startswith("if [ ! -L ") and "stat -c '%s:%Y:%d:%i:%Z'" in command:
-            path = shlex.split(command.split("; then stat -c ")[1].split("; elif")[0])[
-                1
-            ]
-            if path not in self.files:
-                return "missing"
-            return f"{len(self.files[path])}:{MODIFIED}:2:44:{MODIFIED}"
+            rows = []
+            for line in command.split("\n"):
+                operand = line.split("; then stat -c ")[1].split("; elif")[0]
+                path = shlex.split(operand)[1]
+                if path in self.files:
+                    rows.append(f"{len(self.files[path])}:{MODIFIED}:2:44:{MODIFIED}")
+                else:
+                    rows.append("missing")
+            return "\n".join(rows)
         words = shlex.split(command.split(";")[0])
         if words[:1] == ["find"] and "-type" in words and "f" in words:
             listing = self._list(words[1])

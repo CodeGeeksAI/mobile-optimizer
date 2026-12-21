@@ -35,6 +35,7 @@ pub struct Deletion {
     serial: String,
     mode: Mode,
     plan: String,
+    after_transfer: Option<String>,
     status: Status,
     destination: Option<String>,
     free_bytes: Option<u64>,
@@ -79,6 +80,7 @@ pub async fn delete_plan(
     mode: Mode,
     selection: Selection,
     destination: Option<String>,
+    after_transfer: Option<String>,
 ) -> Result<Deletion, String> {
     let identity = format!("--serial={serial}");
     let mut args = vec![identity.as_str(), "delete", "plan"];
@@ -92,8 +94,17 @@ pub async fn delete_plan(
         folder = format!("--dest={path}");
         args.push(&folder);
     }
+    let dependency;
+    if let Some(reference) = &after_transfer {
+        dependency = format!("--after-transfer={reference}");
+        args.push(&dependency);
+    }
     let input = serde_json::to_value(selection).map_err(|_| "invalid_request")?;
-    decode(engine.run_input(&args, &input).await?, &serial, mode, None)
+    let result = decode(engine.run_input(&args, &input).await?, &serial, mode, None)?;
+    if result.after_transfer != after_transfer {
+        return Err("invalid_report".into());
+    }
+    Ok(result)
 }
 
 #[tauri::command]

@@ -2,70 +2,49 @@
 
 from __future__ import annotations
 
-import json
+import calendar
 import re
 from dataclasses import replace
 
-from mobopt.android.file_filters import CATEGORIES, SOURCES, Criteria
-from mobopt.errors import OptimizerError
-from mobopt.assistant import space_goal
+from mobopt.android.file_filters import Criteria
+from mobopt.assistant import clarifications, formats, space_goal, totals
 
-INSTRUCTION = (
-    "Translate a file search into one JSON object only. No tools. "
-    'Return {"action":"show","criteria":{"category":"video","min_bytes":1000000}} '
-    "for example. Use select only when explicitly asked to mark files, narrow only "
-    "to refine existing results. Allowed filters are category ("
-    + ", ".join(CATEGORIES)
-    + "), source ("
-    + ", ".join(SOURCES)
-    + "), date_from and date_to (inclusive YYYY-MM-DD), date_basis "
-    "(capture, acquisition, app-file, download, modified or filename), "
-    "exclude_month (1 through 12), min_bytes and max_bytes (whole numbers). "
-    "Use largest for the N largest matches by size or latest for the N newest by date. "
-    "Choose at most one, with N from 1 through 9999. "
-    "Omit unspecified fields. For ambiguous, unsupported, content recognition, "
-    "filename, message receipt or operation requests, return {}.\n"
-)
+DATE_BASIS = re.compile(r"\b(modified|modificat[ie]|taken|scattat[ie])\b")
 MONTHS = (
     "january february march april may june july august september october november december",
     "gennaio febbraio marzo aprile maggio giugno luglio agosto settembre ottobre novembre dicembre",
 )
 MONTH = {word: i for names in MONTHS for i, word in enumerate(names.split(), 1)}
 CATEGORIES_BY_WORD = {
-    "image": (
-        "photo",
-        "photos",
-        "images",
-        "pictures",
-        "foto",
-        "fotografie",
-        "immagini",
-    ),
-    "video": ("video", "videos"),
-    "screenshot": ("screenshot", "screenshots", "schermate"),
-    "document": ("documents", "documenti"),
+    "photo": ("photo", "photos", "foto", "fotografie", "fotografia"),
+    "camera-photo": ("camera-photo", "scatti"),
+    "chat-photo": ("chat-photo",),
+    "image": ("image", "images", "pictures", "immagini", "immagine"),
+    "media": ("media", "multimediali"),
+    "video": ("video", "videos", "filmati", "filmato"),
+    "screenshot": ("screenshot", "screenshots", "schermate", "schermata"),
+    "document": ("documents", "document", "documenti", "documento"),
     "audio": ("audio",),
     "apk": ("apk",),
 }
 VERBS = {
-    "show": (
-        "show me",
-        "show",
-        "find",
-        "browse",
-        "mostrami",
-        "mostra",
-        "trova",
-        "cerca",
-        "fammi vedere",
-    ),
-    "select": ("select", "mark", "seleziona", "segna"),
-    "narrow": ("keep only", "narrow to", "tieni solo", "mantieni solo"),
-    "move": ("move", "sposta"),
-    "copy": ("copy", "copia"),
-    "delete": ("delete", "elimina", "cancella"),
+    # Correct only known harmless search typos. Operations must always be explicit.
+    "show": r"show(?: me)?|shwo|find(?: me)?|search for|browse|display|list|"
+    r"mostra(?:mi|re)?|mostarmi|mostrarmi|mosrtami|mostami|"
+    r"trova(?:mi|re)?|cerca(?:mi|re)?|fammi vedere|fai vedere|vedere|"
+    r"ci sono|ho dei|quali sono|which are|what are|are there(?: any)?|do i have(?: any)?",
+    "select": r"select|mark|seleziona(?:mi|re|rmi)?|segna(?:mi|re)?",
+    "add": r"add|aggiungi(?:mi)?",
+    "narrow": r"keep only|narrow to|filter(?: by| to)?|tieni solo|mantieni solo|filtra(?:mi|re)?",
+    "move": r"move|sposta(?:mi|re|rmi)?|prepare (?:a )?move|prepara (?:lo )?spostamento",
+    "copy": r"copy|copia(?:mi|re|rmi)?|prepare (?:a )?copy|prepara (?:(?:una|la) )?copia",
+    "delete": r"delete|elimina(?:mi|re)?|cancella(?:mi|re)?|prepare (?:a )?deletion|prepara (?:l')?eliminazione",
 }
 OPERATIONS = {"copy", "move", "delete"}
+WITHIN_RESULTS = re.compile(
+    r"\b(?:(?:fra|tra) quest[ie]|(?:among|within|of|from) these)(?: (?:results|risultati))?\b",
+    re.I,
+)
 
 
 def proposed(action, **fields):
@@ -73,55 +52,210 @@ def proposed(action, **fields):
 
 
 def verb(text):
-    for action, phrases in VERBS.items():
-        for phrase in phrases:
-            if text.casefold().startswith(phrase + " "):
-                return action, text[len(phrase) + 1 :]
+    if match := totals.TOTAL.fullmatch(text):
+        return "total", match[1] or ""
+    for action, pattern in VERBS.items():
+        if match := re.match(rf"(?:{pattern}) (.+)", text, re.I):
+            return action, match[1]
     return "show", text
+
+
+def sentence(question):
+    # Whitespace inside a quoted filename can distinguish different files.
+    chunks = re.split(r"""("[^"]+"|“[^”]+”|«[^»]+»|'[^']+')""", question)
+    text = (
+        "".join(
+            part if i % 2 else re.sub(r"\s+", " ", part)
+            for i, part in enumerate(chunks)
+        )
+        .strip()
+        .rstrip("?!.")
+    )
+    text = re.sub(
+        r"^(?:(?:please|per favore|can you|could you|would you|i want to|"
+        r"puoi|potresti|mi puoi|mi fai|vorrei|voglio),? )+",
+        "",
+        text,
+        flags=re.I,
+    )
+    if not re.search(r"\b(?:name|filename|named|nome|chiamat\w*)\b", text, re.I):
+        text = re.sub(r",? (?:please|per favore)$", "", text, flags=re.I)
+    return re.sub(
+        r"^(sposta|copia|elimina|cancella)(?:me)?l[ie]\b",
+        r"\1 questi",
+        text,
+        flags=re.I,
+    )
+
+
+# A quoted custom name is distinct from a trailing action, date or exclusion.
+DESTINATION = re.compile(
+    r" (?:to (?:the |my |a )?|on (?:the |my )?|sul(?:la)? |al(?:la)? |su )"
+    r'(nas|disco esterno|external drive|"[\w][\w -]{0,47}"|“[\w][\w -]{0,47}”|«[\w][\w -]{0,47}»)'
+    r"(?=$| (?:and|e|ed) (?:delete|elimina|cancella) )",
+    re.I,
+)
+
+
+def transfer_target(action, target):
+    if action in {"copy", "move"} and (match := DESTINATION.search(target)):
+        alias = match[1].strip('"“”«»')
+        return target[: match.start()] + target[match.end() :], {
+            "destination_alias": alias
+        }
+    return target, {}
 
 
 def literal(text):
     """Only explicit name syntax is a literal. 'With the sea' is not a name."""
+    # Only a quoted name has an unambiguous end before more conditions.
+    value = r"""("[^"]+"|'[^']+'|“[^”]+”|«[^»]+»|[^\s"'“”«»]+$)"""
     patterns = [
         (
             True,
-            r"(?:named(?: exactly)?|with (?:the )?exact (?:file)?name|chiamat[ioe](?: esattamente)?|con (?:il )?nome esatto) (.+)",
+            rf"(?:named(?: exactly)?|with (?:the )?exact (?:file)?name|chiamat[ioe](?: esattamente)?|con (?:il )?nome esatto) {value}",
         ),
         (
             False,
-            r"(?:with|containing|con|che hanno|that have) (.+?) (?:in (?:the |their |its )?(?:file)?name|nel nome(?: del file)?)",
+            r"""(?:with|containing|con|che hanno|that have) ("[^"]+"|'[^']+'|“[^”]+”|«[^»]+»|[^\s"'“”«»]+) """
+            r"(?:in (?:the |their |its )?(?:file)?name|nel nome(?: del file)?)",
         ),
         (
             False,
-            r"(?:(?:whose |with (?:a |the )?)?(?:file)?name (?:contains|containing)|(?:il cui |con (?:il )?)nome (?:che )?contiene|con (?:il )?nome) (.+)",
+            rf"(?:(?:whose |with (?:a |the )?)?(?:file)?name (?:contains|containing)|(?:il cui |con (?:il )?)nome (?:che )?contiene|con (?:il )?nome) {value}",
         ),
     ]
     for exact, pattern in patterns:
-        match = re.search(r"\b" + pattern + r"$", text, re.I)
-        if match:
-            name = match[1].strip()
-            if name[:1] in ('"', "'", "“", "«"):
-                closing = {'"': '"', "'": "'", "“": "”", "«": "»"}[name[0]]
-                if not name.endswith(closing) or closing in name[1:-1]:
-                    break
-                name = name[1:-1].strip()
-            elif " " in name:
-                break  # Ask for quotes around multiword names.
-            if name and len(name) <= 255 and not re.search(r"[/\\\x00-\x1f]", name):
-                return text[: match.start()].strip(), {
+        if match := re.search(r"\b" + pattern + r"(?= |$)", text, re.I):
+            name = match[1]
+            if name[0] in ('"', "'", "“", "«"):
+                name = name[1:-1]
+            if (
+                name.strip()
+                and len(name) <= 255
+                and not re.search(r"[/\\\x00-\x1f]", name)
+            ):
+                return (text[: match.start()] + text[match.end() :]).strip(), {
                     "name": name,
                     "exact_name": exact,
                 }
     return text, {}
 
 
+COUNTS = {
+    word: n
+    for words in (
+        "one two three four five six seven eight nine ten",
+        "uno due tre quattro cinque sei sette otto nove dieci",
+    )
+    for n, word in enumerate(words.split(), 1)
+}
+COUNT = r"(?:[1-9][0-9]{0,3}|" + "|".join(COUNTS) + ")"
+RANK = re.compile(
+    rf"(?<!\S)(?:(?P<before>{COUNT}) )?"
+    r"(?:(?P<latest>ultim[ei]|latest|last|newest|most recent|recent|pi[uù] recenti|recenti)"
+    r"|largest|biggest|pi[uù] grandi|pi[uù] pesanti)"
+    rf"(?: (?P<after>{COUNT}))?(?!\S)"
+)
+EXCLUDE = re.compile(
+    r"(?<!\S)(?:exclude|excluding|except|skip|without|escludi|escludendo|esclus[oi]|"
+    r"tranne|eccetto|togli|senza|non includere) "
+    r"(?:(?:the year|the month of|il mese di|il|anche il) )?(\w+)(?!\S)"
+)
+
+
+def exclusion(word):
+    if word in MONTH:
+        return {"exclude_month": MONTH[word]}
+    if re.fullmatch(r"(?:19|20)[0-9]{2}", word):
+        return {"exclude_year": int(word)}
+    return {}
+
+
+def ranking(text, fields):
+    match = RANK.search(text)
+    if not match:
+        return text
+    rank = "latest" if match["latest"] else "largest"
+    number = match["before"] or match["after"]
+    if (
+        "largest" in fields
+        or "latest" in fields
+        or (match["before"] and match["after"])
+    ):
+        return None
+    rest = text[: match.start()] + text[match.end() :]
+    if not number:
+        # In Italian the superlative often follows the noun, e.g. “5 foto più recenti”.
+        count = re.search(rf"(?<!\S){COUNT}(?!\S)", text[: match.start()])
+        if not count:
+            return None
+        number = count[0]
+        rest = rest[: count.start()] + rest[count.end() :]
+    if re.fullmatch(r"(?:19|20)[0-9]{2}", number):
+        return None  # A year is not an unambiguous limit.
+    fields[rank] = int(number) if number.isdigit() else COUNTS[number]
+    return rest
+
+
+def search_scope(text):
+    text = re.sub(
+        r" (?:sul (?:mio )?telefono|on (?:my |the )?phone)$", "", text, flags=re.I
+    )
+    return re.sub(r"\b(?:su|on) (?=whats ?app\b|telegram\b)", "", text, flags=re.I)
+
+
 def simple_filters(text, fields):
     """Consume the complete phrase or decline it, never drop an unknown condition."""
-    words = text.casefold().replace("’", "'").replace("dell'", "").split()
+    normalized = text.casefold().replace("’", "'").replace("dell'", "")
+    normalized = re.sub(
+        r"\b(?:camera (?:shots|photos)|foto (?:della |dalla )?fotocamera)\b",
+        "camera-photo",
+        normalized,
+    )
+    normalized = re.sub(
+        r"\b(?:chat photos|foto (?:delle |dalle |di )?chat)\b", "chat-photo", normalized
+    )
+    normalized = re.sub(r"\bwhats ?app business\b", "whatsapp-business", normalized)
+    normalized = re.sub(r"\b(?:whats app|whatsap|whastapp)\b", "whatsapp", normalized)
+    normalized = re.sub(
+        r"\b(?:screen shots?|screeshots?|schermate dello schermo)\b",
+        "screenshot",
+        normalized,
+    )
+    normalized = re.sub(r"\bl'(?=estate|ultim)", "", normalized)
+    normalized = re.sub(
+        r"\b(foto|photos?) (?:tranne|senza|excluding|except|without) (?:gli |the )?screenshots?\b",
+        r"\1",
+        normalized,
+    )  # The photo category already excludes screen captures.
+    if match := EXCLUDE.search(normalized):
+        if not (removed := exclusion(match[1])):
+            return None
+        if fields.keys() & removed.keys():
+            return None
+        fields.update(removed)
+        normalized = (
+            normalized[: match.start()].rstrip(" ,") + normalized[match.end() :]
+        )
+    normalized = ranking(formats.extract(normalized, fields), fields)
+    if normalized is None:
+        return None
+    basis = DATE_BASIS.search(normalized)
+    if basis:
+        if (
+            DATE_BASIS.search(normalized, basis.end())
+            or not normalized[basis.end() :].strip()
+        ):
+            return None
+        normalized = normalized[: basis.start()] + normalized[basis.end() :]
+    words = normalized.split()
     ignored = (
-        "all everything files file the my from in for of during taken only "
-        "tutti tutte tutto le i gli mie miei da di del dello della nel nella scattate solo"
+        "all everything files file the my from in for of during only "
+        "tutti tutte tutto le i gli il la lo dei delle degli mie miei da di del dello della "
+        "nel nella solo"
     ).split()
+    month = None
     summer = False
     year = None
     for word in words:
@@ -130,51 +264,122 @@ def simple_filters(text, fields):
         )
         if category and "category" not in fields:
             fields["category"] = category
-        elif word in ("whatsapp", "telegram", "downloads") and "source" not in fields:
+        elif (
+            word in ("whatsapp", "whatsapp-business", "telegram", "downloads")
+            and "source" not in fields
+        ):
             fields["source"] = word
-        elif word in ("summer", "estate") and not summer:
+        elif word in ("summer", "estate") and not summer and not month:
             summer = True
+        elif word in MONTH and not summer and not month:
+            month = MONTH[word]
         elif re.fullmatch(r"(?:19|20)[0-9]{2}", word) and not year:
             year = word
         elif word not in ignored:
             return None
-    if summer and not year:
+    if (summer or month) and not year:
         return None
     if year:
+        if "date_from" in fields or "date_to" in fields:
+            return None
+        start = month or (6 if summer else 1)
+        end = month or (8 if summer else 12)
+        last = calendar.monthrange(int(year), end)[1]
         fields.update(
-            date_from=year + ("-06-01" if summer else "-01-01"),
-            date_to=year + ("-08-31" if summer else "-12-31"),
+            date_from=f"{year}-{start:02}-01", date_to=f"{year}-{end:02}-{last}"
         )
-    if fields.get("source") in {"whatsapp", "telegram"} and year:
-        fields["date_basis"] = "app-file"
+    if basis:
+        if "date_from" not in fields:
+            return None
+        fields["date_basis"] = (
+            "modified" if basis[1].startswith("modifi") else "capture"
+        )
+    if (
+        fields.get("source") in {"whatsapp", "whatsapp-business", "telegram"}
+        and "date_from" in fields
+    ):
+        fields.setdefault("date_basis", "app-file")
     return fields
 
 
-def edit(action, changes, current, *, follow_up=False):
-    base = current if follow_up or action == "narrow" else Criteria()
+def compatible(current, fields):
+    """Refinement may tighten bounds but cannot replace earlier constraints."""
+    for key in ("category", "source", "exclude_year", "exclude_month"):
+        if key in fields and getattr(current, key) not in (None, fields[key]):
+            return False
+    if "date_basis" in fields and current.date_basis not in (
+        "auto",
+        fields["date_basis"],
+    ):
+        return False
+    for key in ("date_from", "min_bytes", "date_to", "max_bytes"):
+        prior = getattr(current, key)
+        if key in fields and prior is not None:
+            if key in ("date_from", "min_bytes") and fields[key] < prior:
+                return False
+            if key in ("date_to", "max_bytes") and fields[key] > prior:
+                return False
+    return True
+
+
+def edit(
+    action, changes, current, *, follow_up=False, within_results=False, destination=None
+):
+    if (action == "narrow" or follow_up) and not compatible(current, changes):
+        return {"status": "clarify"}
+    base = current if follow_up or within_results or action == "narrow" else Criteria()
     if "latest" in changes and "largest" not in changes:
         base = replace(base, largest=None)
     elif "largest" in changes and "latest" not in changes:
         base = replace(base, latest=None)
+    for key in ("exclude_year", "exclude_month"):
+        if key in changes and getattr(base, key) not in (None, changes[key]):
+            return {"status": "clarify"}
+    lower = changes.get("min_bytes", base.min_bytes)
+    upper = changes.get("max_bytes", base.max_bytes)
+    if lower is not None and upper is not None and lower > upper:
+        return {"status": "clarify"}
     criteria = replace(base, **changes)
+    if criteria.date_from and criteria.date_to:
+        if criteria.date_from[:4] == criteria.date_to[:4] == str(
+            criteria.exclude_year
+        ) or (
+            criteria.date_from[:7] == criteria.date_to[:7]
+            and int(criteria.date_from[5:7]) == criteria.exclude_month
+        ):
+            return {"status": "clarify"}
+    if (
+        action in OPERATIONS or action in {"select", "add"}
+    ) and criteria.may_include_images:
+        criteria = replace(criteria, review_media=True)
     if action in OPERATIONS:
-        return proposed("prepare", operation=action, criteria=criteria.report())
+        return proposed(
+            "prepare",
+            operation=action,
+            criteria=criteria.report(),
+            **(destination or {}),
+        )
+    if within_results:
+        return proposed(action, criteria=criteria.report(), within_results=True)
     return proposed(action, criteria=criteria.report())
 
 
-def combined_request(action, text):
+def combined_request(action, text, destination):
     """Only combine an explicit photo set and screenshots from that same set."""
     if action not in {"move", "copy"}:
         return None
     clauses = re.split(r" (?:and|e|ed) (?:delete|elimina|cancella) ", text)
     if len(clauses) != 2:
         return None
-    photos = re.sub(r" (?:to (?:the |a )?nas|sul nas|al nas)$", "", clauses[0])
-    fields = simple_filters(photos, {})
+    fields = simple_filters(clauses[0], {})
     if not fields or set(fields) != {"category", "date_from", "date_to"}:
         return None
     year = fields["date_from"][:4]
-    if fields["category"] != "image" or fields["date_from"] != year + "-01-01":
+    if (
+        fields["category"] not in {"photo", "image"}
+        or fields["date_from"] != year + "-01-01"
+        or fields["date_to"] != year + "-12-31"
+    ):
         return None
     screenshots = re.sub(
         r"that year's|of (?:that|the same) year|from (?:that|the same) year"
@@ -184,16 +389,156 @@ def combined_request(action, text):
     )
     if simple_filters(screenshots, {}) != {**fields, "category": "screenshot"}:
         return None
+    if fields["category"] == "photo":
+        fields["category"] = "photo-or-screenshot"
     return proposed(
         "prepare",
         operation=action,
-        criteria=Criteria(**fields).report(),
+        criteria=Criteria(**fields, review_media=True).report(),
         delete_category="screenshot",
+        **destination,
     )
 
 
-def local(question, current, count):
-    text = " ".join(question.split()).rstrip("?!.")
+def resolve(question, current, count, visible_count, same_set, reply=None):
+    """Only a matching follow-up can complete a pending local question."""
+    text = sentence(question)
+    if measured := totals.resolve(
+        text, visible_count=visible_count, count=count, same_set=same_set, reply=reply
+    ):
+        return measured
+    if ambiguous := clarifications.AMBIGUOUS.fullmatch(text):
+        target, name = literal(ambiguous[1])
+        fields = simple_filters(target, name)
+        if not fields:
+            return None if reply else {"status": "clarify"}
+        choice = clarifications.choose_verb(text, reply)
+        return edit(choice, fields, current) if isinstance(choice, str) else choice
+
+    action, target = verb(text)
+    target, destination = transfer_target(action, target)
+    if action in OPERATIONS:
+        reference = target
+        requested = clarifications.named_scope(
+            reference, visible_count=visible_count, selection_count=count
+        )
+        if requested or clarifications.REFERENCE.fullmatch(reference):
+            if reply and requested:
+                return None
+            if not requested and visible_count == 0:
+                # A known empty view must never fall back to hidden marks.
+                return None if reply else {"status": "clarify"}
+            selected = requested or clarifications.scope(
+                text,
+                visible_count=visible_count,
+                selection_count=count,
+                same_set=same_set,
+                reply=reply,
+            )
+            if not isinstance(selected, str):
+                return selected
+            if selected == "visible":
+                if not visible_count:
+                    return {"status": "clarify"}
+                criteria = (
+                    replace(current, review_media=True)
+                    if current.may_include_images
+                    else current
+                )
+                return proposed(
+                    "prepare",
+                    operation=action,
+                    scope="visible",
+                    **destination,
+                    criteria=criteria.report(),
+                )
+            if not count:
+                return {"status": "clarify"}
+            if visible_count is None:
+                return proposed("prepare", operation=action, **destination)
+            return proposed("prepare", operation=action, scope="marked", **destination)
+
+    target, name = literal(target)
+    if action not in OPERATIONS:
+        target = search_scope(target)
+    if bounded := clarifications.bounds(target):
+        rest, limits, corrected = bounded
+        if reply and not corrected:
+            return None
+        if not 0 <= limits.get("min_bytes", 0) <= limits.get("max_bytes", 0) < 2**53:
+            return {"status": "clarify"}
+        fields = simple_filters(rest, {**name, **limits})
+        if not fields:
+            return None if reply else {"status": "clarify"}
+        if corrected:
+            accepted = clarifications.correction(text, corrected, reply)
+            if accepted is not True:
+                return accepted or None
+        only = re.search(r"\b(?:only|solo)\b", rest)
+        if only and action == "show" and current != Criteria():
+            action = "narrow"
+        return edit(
+            action,
+            fields,
+            current,
+            follow_up=action in {"select", "add"} and bool(only),
+            destination=destination,
+        )
+
+    if action == "show" and not re.search(r"\b(?:only|solo)\b", target, re.I):
+        low = target.casefold()
+        rank = RANK.search(low)
+        if (
+            rank
+            and not rank["before"]
+            and not rank["after"]
+            and not formats.BOUND.search(low)
+        ):
+            rest = low[: rank.start()] + low[rank.end() :]
+            fields = simple_filters(rest, dict(name))
+            if fields and ("latest" in fields or "largest" in fields):
+                return {"status": "clarify"}
+            if fields or (fields == {} and re.search(r"\bfiles?\b", rest)):
+                order = "latest" if rank["latest"] else "largest"
+                if reply:
+                    if not re.fullmatch(r"[1-9][0-9]{0,3}", reply.strip()):
+                        return None
+                    return edit("show", {**fields, order: int(reply)}, current)
+                prompt = (
+                    "Quanti file vuoi vedere?"
+                    if clarifications.italian(text)
+                    else "How many files should I show?"
+                )
+                return clarifications.ask(prompt, "5", "10", "20")
+
+    if not name and not re.search(
+        r"\b(?:name|filename|named|nome|chiamat\w*)\b", target, re.I
+    ):
+        if subject := clarifications.SUBJECT.fullmatch(target):
+            if subject[2].casefold() in MONTH:
+                return {"status": "clarify"}
+            fields = simple_filters(subject[1] + (subject[3] or ""), {})
+            if fields and fields.get("category") and not simple_filters(target, {}):
+                alternative = clarifications.content(text, subject[2], reply)
+                if alternative is True:
+                    return edit("show", {**fields, "name": subject[2]}, current)
+                return alternative or None
+    return None
+
+
+def local(
+    question, current, count, visible_count=None, same_set=False, previous_question=None
+):
+    if previous_question:
+        resolved = resolve(
+            previous_question, current, count, visible_count, same_set, question
+        )
+        if resolved:
+            return resolved
+    resolved = resolve(question, current, count, visible_count, same_set)
+    if resolved:
+        return resolved
+    text = sentence(question)
     low = text.casefold()
     if low in {
         "undo",
@@ -220,31 +565,18 @@ def local(question, current, count):
     goal = space_goal.propose(low, current, count)
     if goal:
         return goal
-    year = re.fullmatch(
-        r"(?:exclude|skip|without|escludi|togli|senza|non includere) (?:(?:the year|il|anche il) )?((?:19|20)\d\d)",
-        low,
-    )
-    if year:
-        if (current == Criteria() and not count) or current.exclude_year not in (
-            None,
-            int(year[1]),
+    if omitted := EXCLUDE.fullmatch(low):
+        if (current == Criteria() and not count) or not (
+            changes := exclusion(omitted[1])
         ):
             return {"status": "clarify"}
-        return edit("narrow", {"exclude_year": int(year[1])}, current)
-    exclusion = re.fullmatch(
-        r"(?:exclude|skip|without|escludi|togli|senza|non includere) (?:(?:the month of|il mese di) )?(\w+)",
-        low,
-    )
-    if exclusion and exclusion[1] in MONTH:
-        if (current == Criteria() and not count) or current.exclude_month not in (
-            None,
-            MONTH[exclusion[1]],
-        ):
-            return {"status": "clarify"}
-        return edit("narrow", {"exclude_month": MONTH[exclusion[1]]}, current)
+        return edit("narrow", changes, current)
 
     action, target = verb(text)
-    combined = combined_request(action, target.casefold().replace("’", "'"))
+    target, destination = transfer_target(action, target)
+    combined = combined_request(
+        action, target.casefold().replace("’", "'"), destination
+    )
     if combined:
         return combined
     if action == "select" and re.fullmatch(
@@ -253,12 +585,16 @@ def local(question, current, count):
         re.I,
     ):
         action, target = "delete", "screenshots"
-    if action in OPERATIONS and re.fullmatch(
-        r"(?:these|those|them|the selection|questi|queste|quelli|quelle|la selezione)(?: to the NAS| sul NAS)?",
-        target,
-        re.I,
-    ):
-        return proposed("prepare", operation=action) if count else {"status": "clarify"}
+    if low in {
+        "select them",
+        "selezionali",
+        "selezionale",
+        "selezionameli",
+        "selezionamele",
+    }:
+        if current == Criteria() or visible_count == 0:
+            return {"status": "clarify"}
+        return edit("select", {}, current, within_results=True)
     if low in {
         "select all",
         "select matches",
@@ -266,33 +602,72 @@ def local(question, current, count):
         "seleziona tutti",
         "seleziona corrispondenze",
     }:
-        return proposed("select", criteria=current.report())
+        return edit("select", {}, current, within_results=current != Criteria())
+    if low in {
+        "add these",
+        "add matches",
+        "aggiungi questi",
+        "aggiungi queste",
+        "aggiungi i risultati",
+    }:
+        if current == Criteria():
+            return {"status": "clarify"}
+        return edit("add", {}, current, within_results=True)
     target, name = literal(target)
+    if action not in OPERATIONS:
+        target = search_scope(target)
     filters = dict(name)
-    if action in {"show", "select", "narrow"}:
-        for order, pattern in (
-            ("largest", r"(?:the )?([0-9]+) (?:largest|biggest) (.+)"),
-            ("largest", r"(?:(?:i|le|gli) )?([0-9]+) (.+?) pi[uù] grandi"),
-            (
-                "latest",
-                r"(?:(?:le|gli|i|the) )?(?:ultim[ei]|latest|last|newest|most recent) ([0-9]+) (.+)",
-            ),
-            ("latest", r"(?:the )?([0-9]+) (?:latest|last|newest|most recent) (.+)"),
-            ("latest", r"(?:(?:le|gli|i) )?([0-9]+) (.+?) pi[uù] recenti"),
-        ):
-            ranked = re.fullmatch(pattern, target, re.I)
-            if ranked:
-                if not re.fullmatch(r"[1-9][0-9]{0,3}", ranked[1]):
-                    return {"status": "clarify"}
-                filters[order] = int(ranked[1])
-                target = ranked[2]
-                break
+    within = WITHIN_RESULTS.search(target)
+    if within:
+        if current == Criteria() or action in OPERATIONS or action == "total":
+            return {"status": "clarify"}
+        target = (target[: within.start()] + " " + target[within.end() :]).strip(" ,")
+        if action == "show":
+            action, target = verb(target)
+            if action in OPERATIONS or action == "total":
+                return {"status": "clarify"}
+    only = re.search(r"\b(?:only|solo)\b", target, re.I)
+    if action == "show" and (within or (only and current != Criteria())):
+        action = "narrow"
     fields = simple_filters(target, filters)
-    if fields:
-        only = re.search(r"\b(only|solo)\b", low)
+    if fields and fields.keys() <= {
+        "latest",
+        "largest",
+        "exclude_month",
+        "exclude_year",
+    }:
+        if not re.search(r"\bfiles?\b", target, re.I):
+            if current == Criteria() or action not in {"show", "narrow"}:
+                return {"status": "clarify"}
+            action = "narrow"
+    if fields or (within and not target):
         return edit(
-            action, fields, current, follow_up=action == "select" and bool(only)
+            action,
+            fields,
+            current,
+            follow_up=action in {"select", "add"} and bool(only),
+            within_results=bool(within),
+            destination=destination,
         )
+    if (
+        within
+        or action in {"add", "total"}
+        or re.search(
+            r"\b(?:non|no|not|never|senza|without|except|tranne|oppure|don['’]?t)\b",
+            low,
+        )
+    ):
+        return {"status": "clarify"}
+    # Do not let an uncertain unit or date turn into a looser search.
+    if (
+        RANK.search(formats.BOUND.sub("", low))
+        or formats.uncertain_size(low)
+        or re.search(
+            r"\b(?:[0-9]{1,4}[-/][0-9]{1,2}[-/][0-9]{1,4}|(?:19|20)[0-9]{2} (?:and|e) (?:19|20)[0-9]{2})\b",
+            low,
+        )
+    ):
+        return {"status": "clarify"}
     if name or re.search(r'\b(?:name|filename|named|nome|chiamat\w*)\b|["“«]', low):
         return {"status": "clarify"}
     if re.search(
@@ -304,9 +679,13 @@ def local(question, current, count):
         return {"status": "content"}
     if re.search(r"\b(received|sent|ricevut\w*|inviat\w*)\b", low):
         return {"status": "message"}
-    if action in OPERATIONS or re.search(
-        r"\b(delete|elimina|cancella|move|sposta|copy|copia|confirm|conferma|or|oppure|o)\b",
-        low,
+    if (
+        "extensions" in filters
+        or action in OPERATIONS
+        or re.search(
+            r"\b(delete|elimina|cancella|move|sposta|copy|copia|confirm|conferma|or|oppure|o|nas|disco esterno|external drive)\b",
+            low,
+        )
     ):
         return {"status": "clarify"}
     if re.search(
@@ -320,55 +699,3 @@ def local(question, current, count):
     ):
         return {"status": "clarify"}
     return None  # The configured provider may translate more complex metadata filters.
-
-
-def unique_keys(items):
-    result = dict(items)
-    if len(result) != len(items):
-        raise ValueError("duplicate key")
-    return result
-
-
-def validated_reply(question, reply, current):
-    """Treat model output as untrusted. It cannot introduce names or operations."""
-    try:
-        data = json.loads(reply, object_pairs_hook=unique_keys)
-        action, _ = verb(question.strip())
-        if (
-            not isinstance(data, dict)
-            or set(data) != {"action", "criteria"}
-            or data["action"] != action
-            or action not in {"show", "select", "narrow"}
-        ):
-            return {"status": "clarify"}
-        changes = data["criteria"]
-        if (
-            not isinstance(changes, dict)
-            or not changes
-            or not set(changes)
-            <= {
-                "source",
-                "category",
-                "date_from",
-                "date_to",
-                "date_basis",
-                "exclude_month",
-                "min_bytes",
-                "max_bytes",
-                "largest",
-                "latest",
-            }
-            or None in changes.values()
-            or any(value >= 2**53 for value in changes.values() if type(value) is int)
-            or Criteria(**changes) == Criteria()
-        ):
-            return {"status": "clarify"}
-        return edit(
-            action,
-            changes,
-            current,
-            follow_up=action == "select"
-            and bool(re.search(r"\b(only|solo)\b", question, re.I)),
-        )
-    except (OptimizerError, ValueError, TypeError, RecursionError):
-        return {"status": "clarify"}

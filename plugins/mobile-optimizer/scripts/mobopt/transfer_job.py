@@ -7,7 +7,7 @@ import os
 from contextlib import contextmanager
 from pathlib import Path
 
-from mobopt import runlog, selection, transfer_plan
+from mobopt import operator_archive, runlog, selection, sessions, transfer_plan
 from mobopt.android import transfer as android
 from mobopt.errors import OptimizerError
 
@@ -58,6 +58,7 @@ class Job:
         self.plan = plan
         self.path = transfer_plan.directory(plan["serial"]) / plan["plan"]
         self.header = self.path / "job.json"
+        self.stop_file = self.path / "stop"
         self.state = _read_checkpoint(self.header) if self.header.exists() else {}
         if self.state:
             selection.require(
@@ -68,11 +69,26 @@ class Job:
                 transfer_plan.REVIEW,
             )
 
+    def stopping(self):
+        return sessions.stopping() or self.stop_file.exists()
+
+    @property
+    def destination(self):
+        if "archive" not in self.plan:
+            return self.plan["destination"]
+        child = self.state["archive"]
+        selection.require(
+            child["path"] == self.plan["archive"]["path"], transfer_plan.REVIEW
+        )
+        return child
+
     def save(self, **changes):
         self.state.update(changes)
         _checkpoint(self.header, self.state)
 
     def start(self, before):
+        if "archive" in self.plan:
+            self.state["archive"] = operator_archive.create(self.plan)
         self.save(
             plan=self.plan["plan"],
             mode=self.plan["mode"],
@@ -87,11 +103,18 @@ class Job:
             selection.require(
                 self.state.get("status") == "paused", "choose a paused transfer"
             )
+            if "archive" in self.plan:
+                transfer_plan.capacity(self.destination)
         else:
             selection.require(
                 not self.state,
                 "use resume for a paused transfer or prepare a fresh preview",
             )
+            if "archive" in self.plan:
+                selection.require(
+                    not os.path.lexists(self.plan["archive"]["path"]),
+                    operator_archive.COLLISION,
+                )
 
     def completed(self):
         rows = []
@@ -107,7 +130,7 @@ class Job:
             if row["outcome"] in {"archived", "copied"}:
                 try:
                     valid = android.verified(
-                        self.plan["destination"], Path(row["target"]), source
+                        self.destination, Path(row["target"]), source
                     )
                 except OSError:
                     valid = False
@@ -156,7 +179,7 @@ def pending(serial: str):
             plan = transfer_plan.load(serial, state["mode"], header.parent.name)
             job = Job(plan)
             try:
-                transfer_plan.validate(plan["destination"])
+                transfer_plan.validate(job.destination)
                 available = True
             except OptimizerError:
                 available = False
@@ -164,7 +187,8 @@ def pending(serial: str):
                 plan=plan["plan"],
                 mode=plan["mode"],
                 done=job.state["done"],
-                destination=plan["destination"]["path"],
+                cause=job.state.get("cause"),
+                destination=job.destination["path"],
                 available=available,
                 **selection.totals(plan["items"]),
             )

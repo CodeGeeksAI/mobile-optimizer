@@ -1,14 +1,19 @@
 import { invoke } from "@tauri-apps/api/core";
 import { useLayoutEffect, useRef, useState } from "react";
 import { MessagesSquare, X } from "lucide-react";
+import type { FileMeasurement } from "./fileTotals";
 import type { Language } from "./i18n";
+import { AssistantPhrases } from "./AssistantPhrases";
+import { useOperator } from "./OperatorSession";
 
 const copy = {
   en: {
     title: "Conversations", save: "Save conversations on this Mac", off: "History off",
     start: "New conversation", temporary: "Temporary chat", empty: "No saved conversations.",
+    customer: "This conversation stays in memory during the customer session. Messages never teach professional shortcuts.",
     policy: "Temporary chats and new messages with history off stay in memory. Turning history off keeps earlier conversations. Local deletion leaves activity, preferences and provider retention unchanged.",
-    review: "Past text only. Continuing uses the current view. Earlier messages stay on this Mac.",
+    review: "Reopen one of the last 20 views to check the files again. Earlier messages, marks and approvals are never replayed.",
+    reopen: "Return to view", tooLarge: "Over 50,000 results. Repeat the search to review them.",
     remove: "Delete conversation", confirm: "Delete from this Mac", cancel: "Cancel", close: "Close",
     error: "Couldn’t read or save this conversation. Check local storage and reopen the list.",
     example: "Try “What changed yesterday?” or “How much free space did I have on 2026-03-01?”",
@@ -19,8 +24,10 @@ const copy = {
   it: {
     title: "Conversazioni", save: "Salva le conversazioni su questo Mac", off: "Cronologia disattivata",
     start: "Nuova conversazione", temporary: "Chat temporanea", empty: "Nessuna conversazione salvata.",
+    customer: "Questa chat resta in memoria durante la sessione cliente. I messaggi non creano scorciatoie professionali.",
     policy: "Le chat temporanee e i nuovi messaggi con cronologia disattivata restano in memoria. Disattivare la cronologia conserva le conversazioni precedenti. L’eliminazione locale lascia invariati attività, preferenze e tempi di conservazione del fornitore.",
-    review: "Solo testo storico. Per continuare si usa la vista attuale. I messaggi precedenti restano sul Mac.",
+    review: "Riapri una delle ultime 20 viste per ricontrollare i file. Messaggi, selezioni e approvazioni precedenti non vengono riutilizzati.",
+    reopen: "Torna alla vista", tooLarge: "Oltre 50.000 risultati. Ripeti la ricerca per rivederli.",
     remove: "Elimina conversazione", confirm: "Elimina dal Mac", cancel: "Annulla", close: "Chiudi",
     error: "Impossibile leggere o salvare la conversazione. Controlla lo spazio locale e riapri l’elenco.",
     example: "Prova “Cosa è cambiato ieri?” o “Quanto spazio libero avevo il 2026-03-01?”",
@@ -30,7 +37,14 @@ const copy = {
   },
 };
 
-type Turn = { time: string; question: string; answer: string };
+export type LocalAnswer =
+  | { status: "answered" | "redirect"; answer: string }
+  | { status: "help"; answer: string; capabilities: Record<"files" | "storage", { available: boolean }> };
+
+type LocalView = NonNullable<FileMeasurement["view"]>;
+type Summary = { number: number; count: number; category: string | null; extensions: string[] };
+type Turn = { time: string; question: string; answer: string; summary?: Summary; view?: LocalView };
+type Revisit = { status: "revisit"; number: number; view?: LocalView };
 type History = {
   history: boolean;
   conversations: { id: string; updated: string; count: number }[];
@@ -41,12 +55,14 @@ type Request =
   | { action: "list" }
   | { action: "history"; enabled: boolean }
   | { action: "open" | "delete"; id: string }
-  | { action: "append"; id: string | null; question: string; answer: string };
+  | { action: "append"; id: string | null; question: string; answer: string; view?: LocalView };
 
 export function useConversations(serial: string | undefined, language: Language, clear: () => void) {
   const t = copy[language];
-  const [chat, setChat] = useState<History>();
-  const [temporary, setTemporary] = useState(false);
+  const operator = useOperator();
+  const [chat, setChat] = useState<History | undefined>(operator
+    ? { history: false, conversations: [], id: null, turns: [] } : undefined);
+  const [temporary, setTemporary] = useState(operator);
   const [loading, setLoading] = useState(false);
   const [failed, setFailed] = useState(false);
   const revision = useRef(0);
@@ -72,28 +88,46 @@ export function useConversations(serial: string | undefined, language: Language,
   function change(request: Exclude<Request, { action: "append" | "list" }> | "new" | "temporary") {
     revision.current++;
     clear();
-    setTemporary(request === "temporary");
+    setTemporary(operator || request === "temporary");
     setChat(old => old && { ...old, turns: [], id: null });
     if (typeof request !== "string") void load(request);
   }
 
-  async function save(snapshot: History | undefined, question: string, answer: string) {
+  async function save(snapshot: History | undefined, question: string, answer: string, view?: LocalView) {
     if (!serial || !snapshot) return;
+    if (view && view.files.length > 50_000) {
+      answer += " " + t.tooLarge;
+      view = undefined;
+    }
     if (temporary || !snapshot.history) {
-      const turn = { question, answer, time: new Date().toISOString() };
-      setChat(old => old && { ...old, turns: [...old.turns, turn] });
+      const turn: Turn = { question, answer, time: new Date().toISOString(), view };
+      if (view) turn.summary = { number: snapshot.turns.length + 1, count: view.files.length,
+        category: view.criteria.category, extensions: view.criteria.extensions ?? [] };
+      const turns = [...snapshot.turns, turn];
+      const oldest = turns.filter(item => item.summary).at(-21);
+      if (oldest) turns[turns.indexOf(oldest)] = { ...oldest, summary: undefined, view: undefined };
+      setChat({ ...snapshot, turns });
       return;
     }
-    await load({ action: "append", id: snapshot.id, question, answer });
+    await load({ action: "append", id: snapshot.id, question, answer, view });
   }
 
-  function ask(question: string, connected: boolean) {
-    return invoke<{ status: "answered"; answer: string } | { status: "unhandled" }>(
-      "ask_history", { serial, question, connected },
+  async function ask(question: string, connected: boolean) {
+    // Temporary snapshots stay in this component. The local resolver only
+    // needs their index entries, never the old question, answer or file list.
+    const views = temporary || chat?.history === false ? chat?.turns.flatMap(turn => turn.view && turn.summary ? [turn.summary] : []) : undefined;
+    const reply = await invoke<LocalAnswer | Revisit | { status: "unhandled"; investigating?: boolean }>(
+      "ask_history", { serial, question, connected, id: chat?.id, views },
     );
+    if (reply.status === "revisit") {
+      const turn = chat?.turns[reply.number - 1];
+      if (!turn?.summary || turn.summary.number !== reply.number) throw "unrecoverable";
+      return { ...reply, view: turn.view ?? reply.view };
+    }
+    return reply;
   }
 
-  return { chat, t, temporary, change, loading, failed, save, ask, revision,
+  return { chat, t, operator, temporary, change, loading, failed, save, ask, revision,
     ready: () => chat && !failed ? Promise.resolve(chat) : load({ action: "list" }) };
 }
 
@@ -106,24 +140,29 @@ export function ConversationButton({ state, toggle, disabled }: { state: Control
   </button>;
 }
 
-export function Conversations({ state, close, language }: { state: Controller; close: () => void; language: Language }) {
-  const { chat, t, change } = state;
+export function Conversations({ state, close, language, reopen, serial, meaning }: {
+  state: Controller; close: () => void; language: Language; reopen?: (question: string) => void;
+  serial?: string; meaning?: string;
+}) {
+  const { chat, t, operator, change } = state;
   const [confirm, setConfirm] = useState(false);
   return <section className="assistant-panel conversations" aria-label={t.title}>
     <strong>{t.title}</strong>
     <button className="close" aria-label={t.close} onClick={close}><X size={17} /></button>
-    <small>{t.policy}</small>
+    <small>{operator ? t.customer : t.policy}</small>
     {chat && <fieldset disabled={state.loading}>
-      <label><input type="checkbox" checked={chat.history} onChange={event => {
+      {!operator && <label><input type="checkbox" checked={chat.history} onChange={event => {
         setConfirm(false);
         change({ action: "history", enabled: event.target.checked });
-      }} />{t.save}</label>
+      }} />{t.save}</label>}
       <div>
         <button onClick={() => { change("new"); close(); }}>{t.start}</button>
-        <button onClick={() => { change("temporary"); close(); }}>{t.temporary}</button>
+        {!operator && <button onClick={() => { change("temporary"); close(); }}>{t.temporary}</button>}
       </div>
+      {serial && (operator || !state.temporary) && <AssistantPhrases key={state.revision.current}
+        serial={serial} language={language} meaning={meaning} professional={operator} />}
       <small>{t.example}</small>
-      {!chat.conversations.length ? <small>{t.empty}</small> :
+      {!chat.conversations.length ? !operator && <small>{t.empty}</small> :
         <select aria-label={t.title} value={chat.id ?? ""} onChange={event => {
           setConfirm(false);
           change({ action: "open", id: event.target.value });
@@ -142,6 +181,9 @@ export function Conversations({ state, close, language }: { state: Controller; c
         <small>{new Date(turn.time).toLocaleString(language)}</small>
         <strong>{turn.question}</strong>
         <p>{turn.answer}</p>
+        {turn.summary && reopen && <button onClick={() => reopen(t.reopen + " " + turn.summary!.number)}>
+          {t.reopen} {turn.summary.number} · {turn.summary.count} {language === "en" && turn.summary.count !== 1 ? "files" : "file"}
+        </button>}
       </article>)}
     </fieldset>}
   </section>;

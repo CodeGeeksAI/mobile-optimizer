@@ -1,6 +1,6 @@
 # 20. Isolate and clear operator sessions
 
-**Status:** ready-for-agent
+**Status:** done
 
 [Specification](../spec.md) · [User stories 21, 36, 39](../spec.md#user-stories) · [Testing decisions](../spec.md#testing-decisions)
 
@@ -19,16 +19,16 @@ originals.
 
 ## Acceptance criteria
 
-- [ ] Provide optional operator mode and an obvious End session action. Isolate active
+- [x] Provide optional operator mode and an obvious End session action. Isolate active
       state before another customer can browse, even when the phone model is identical
       or the same phone returns.
-- [ ] Purge customer conversations, temporary rules, previews, cached results and
+- [x] Purge customer conversations, temporary rules, previews, cached results and
       selections on end or customer switch. Test interrupted shutdown and cleanup on
       restart before showing another session.
-- [ ] Protect required journal, interrupted operations and managed trash from later
+- [x] Protect required journal, interrupted operations and managed trash from later
       clients. Keep delivered files and existing personal histories intact. Never resume
       under another customer's identity.
-- [ ] Allow only deliberate professional settings across sessions. Verify no private
+- [x] Allow only deliberate professional settings across sessions. Verify no private
       context, suggestions, search history or prior authorization appears in the next
       session.
 

@@ -50,7 +50,7 @@ def models(billing, key):
     return _models(_headers(token), billing)
 
 
-def explain(prompt, billing, key, model=None):
+def explain(prompt, billing, key, model=None, output_limit=1024):
     token = signin.access_token() if billing == "plan" else key
     headers = _headers(token)
     if not model and billing == "plan":
@@ -64,15 +64,34 @@ def explain(prompt, billing, key, model=None):
         "stream": True,
         "input": [{"role": "user", "content": prompt}],
     }
+    if billing == "api":
+        body["max_output_tokens"] = output_limit
     with request(
         HOST, "/v1/responses", headers=headers, body=json.dumps(body).encode()
     ) as stream:
-        return read_events(stream)
+        return read_events(stream, output_limit if billing == "plan" else None)
 
 
-def read_events(stream):
+def read_events(stream, byte_limit=None):
+    # Plan requests use their existing wire format. Bound visible output
+    # locally with the same conservative estimate as the input reservation.
+    received = 0
     for event in events(stream):
+        if byte_limit and event["type"] == "response.output_text.delta":
+            received += len(event["delta"].encode())
+            if received > byte_limit:
+                return {"truncated": True}
         response = event.get("response", {})
+        if (
+            event["type"] == "response.incomplete"
+            and (response.get("incomplete_details") or {}).get("reason")
+            == "max_output_tokens"
+        ):
+            return {
+                "truncated": True,
+                "model": response.get("model"),
+                "usage": response.get("usage"),
+            }
         if event["type"] in ("response.failed", "response.incomplete", "error"):
             code = (response.get("error") or event).get("code", "")
             if code in (
@@ -95,6 +114,7 @@ def read_events(stream):
             measured = response.get("usage") or {}
             return {
                 "answer": text,
+                "truncated": byte_limit is not None and len(text.encode()) > byte_limit,
                 "model": response.get("model"),
                 "usage": usage(
                     measured.get("input_tokens"),

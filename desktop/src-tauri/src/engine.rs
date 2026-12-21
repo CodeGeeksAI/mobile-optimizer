@@ -2,17 +2,32 @@
 use serde_json::Value;
 use std::path::PathBuf;
 use std::process::{Output, Stdio};
+use std::sync::Mutex;
 use std::time::Duration;
 use tokio::io::AsyncWriteExt;
 use tokio::process::Command;
 
 pub struct Engine {
     root: PathBuf,
+    session: Mutex<Option<String>>,
 }
 
+const SESSION: &str = "MOBILE_OPTIMIZER_SESSION";
+
 impl Engine {
+    #[cfg(test)]
     pub fn new(root: PathBuf) -> Self {
-        Self { root }
+        Self {
+            root,
+            session: Mutex::new(None),
+        }
+    }
+
+    pub fn locked(root: PathBuf) -> Self {
+        Self {
+            root,
+            session: Mutex::new(Some("locked".into())),
+        }
     }
 
     pub(crate) fn command(&self) -> Command {
@@ -26,8 +41,59 @@ impl Engine {
             .args(["-E", "-S", "-B"])
             .arg(self.root.join("scripts/mobile_optimizer.py"))
             .arg("--json");
+        command.env_remove(SESSION);
+        if let Some(id) = self.session.lock().unwrap().as_ref() {
+            command.env(SESSION, id);
+        }
         command.kill_on_drop(true);
         command
+    }
+
+    pub async fn change_session(&self, action: &str) -> Result<String, String> {
+        self.transition(self.command(), action).await
+    }
+
+    async fn transition(&self, command: Command, action: &str) -> Result<String, String> {
+        if !matches!(action, "startup" | "begin" | "end" | "personal") {
+            return Err("invalid_request".into());
+        }
+        *self.session.lock().unwrap() = Some("locked".into());
+        let data = execute(command, &["operator", action, "--confirm"]).await?;
+        let mode = data["mode"].as_str().ok_or("invalid_report")?;
+        let scope = match mode {
+            "personal" if matches!(action, "startup" | "personal") => None,
+            "idle" => Some("locked".into()),
+            "customer" if action == "begin" => {
+                let id = data["session"].as_str().ok_or("invalid_report")?;
+                if id.len() != 32 || !id.bytes().all(|c| c.is_ascii_hexdigit()) {
+                    return Err("invalid_report".into());
+                }
+                Some(id.into())
+            }
+            _ => return Err("invalid_report".into()),
+        };
+        *self.session.lock().unwrap() = scope;
+        Ok(mode.into())
+    }
+
+    // Let the cleanup process outlive the window. A crash or failed cleanup
+    // leaves a marker that blocks startup until cleanup succeeds.
+    pub fn end_on_exit(&self) {
+        if self
+            .session
+            .lock()
+            .unwrap()
+            .as_deref()
+            .is_some_and(|id| id.len() == 32)
+        {
+            let _ = self
+                .command()
+                .into_std()
+                .args(["operator", "end", "--confirm"])
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .spawn();
+        }
     }
 
     pub async fn run(&self, args: &[&str]) -> Result<Value, String> {
@@ -101,6 +167,52 @@ mod tests {
         assert!(is_doctor(&["doctor"]));
         assert!(is_doctor(&["--serial=EXAMPLE", "doctor"]));
         assert!(!is_doctor(&["profiles", "--name", "doctor"]));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn operator_restart_blocks_browsing_and_stale_children() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../plugins/mobile-optimizer");
+        let home = env::temp_dir().join(format!("optimizer-operator-{}", std::process::id()));
+        std::fs::create_dir(&home).unwrap();
+        let engine = Engine::locked(root);
+        let command = || {
+            let mut command = engine.command();
+            command.env("MOBILE_OPTIMIZER_HOME", &home);
+            command
+        };
+        tauri::async_runtime::block_on(async {
+            assert!(execute(command(), &["profiles"]).await.is_err());
+            assert_eq!(
+                engine.transition(command(), "startup").await.unwrap(),
+                "personal"
+            );
+            assert_eq!(
+                engine.transition(command(), "begin").await.unwrap(),
+                "customer"
+            );
+            let stale = command();
+            let history = ["--serial=FAKE123", "conversations", "list"];
+            assert!(execute(command(), &history).await.is_ok());
+            assert!(
+                execute(command(), &["--serial=FAKE456", "conversations", "list"])
+                    .await
+                    .is_err()
+            );
+            assert_eq!(
+                engine.transition(command(), "startup").await.unwrap(),
+                "idle"
+            );
+            assert!(execute(command(), &history).await.is_err());
+            assert_eq!(
+                engine.transition(command(), "begin").await.unwrap(),
+                "customer"
+            );
+            assert!(execute(stale, &history).await.is_err());
+            assert!(execute(command(), &history).await.is_ok());
+            assert_eq!(engine.transition(command(), "end").await.unwrap(), "idle");
+        });
+        std::fs::remove_dir_all(&home).unwrap();
     }
 
     #[test]

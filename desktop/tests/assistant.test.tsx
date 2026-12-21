@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
 import { Assistant } from "../src/Assistant";
@@ -140,6 +140,26 @@ test("model selection affects future requests and keeps reported model and sessi
   expect(screen.getByText("sample-snapshot")).toBeTruthy();
   expect(screen.getByRole("row", { name: "Total tokens 20 40" })).toBeTruthy();
   expect(models).toEqual([undefined, "sample", "locked"]);
+});
+
+test("a measurement replaced during the provider wait invalidates the response", async () => {
+  let release!: () => void;
+  const wait = new Promise<void>(resolve => { release = resolve; });
+  mockIPC(async command => {
+    if (command === "codex_status") return { status: "connected" };
+    expect(command).toBe("assistant_request");
+    await wait;
+    return { provider: "codex", billing: "plan", status: "answered", answer: "Stale measurement" };
+  });
+  const user = userEvent.setup();
+  const ui = render(<Assistant title="Storage" language="en" report={report} />);
+  await screen.findByRole("button", { name: /Codex ·/ });
+  await user.type(screen.getByRole("textbox"), "How much free space?{Enter}");
+  await screen.findByText("Waiting for a response…");
+  ui.rerender(<Assistant title="Storage" language="en" report={{ ...report, free_bytes: 12 }} />);
+  await act(async () => release());
+  expect((await screen.findByRole("alert")).textContent).toContain("view has changed");
+  expect(screen.queryByText("Stale measurement")).toBeNull();
 });
 
 test("Codex return keeps the account visible after reopening Files", async () => {

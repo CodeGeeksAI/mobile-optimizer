@@ -58,6 +58,13 @@ def apply(cli, *args):
     return cli(*args, "--review", preview["review"], "--confirm")
 
 
+def trash_recovery(cli):
+    # A later retention change may sort ahead of the original trash entry.
+    entries = cli(command="journal")["entries"]
+    (original,) = [row for row in entries if row["action"] == "trash"]
+    return original["recovery"]
+
+
 @pytest.mark.parametrize("days", [7, 15, 30, 60, 90])
 def test_exact_expiry(cli, disk, monkeypatch, days):
     folder, source, volume = disk
@@ -72,13 +79,13 @@ def test_exact_expiry(cli, disk, monkeypatch, days):
     monkeypatch.setattr(time, "time", lambda: START + days * DAY)
     assert cli("list")["volumes"][0]["items"][0]["eligible"]
     assert cli(*action)["bytes"] == len(source.read_bytes())
-    assert cli(command="journal")["entries"][0]["recovery"]
+    assert trash_recovery(cli)
     assert apply(cli, *action)["items"][0]["outcome"] == "expired"
     assert not source.exists() and neighbor.read_bytes() == b"example"
     result = cli("list")["volumes"][0]
     assert result["recoverable"] == result["used_bytes"] == 0
     assert result["items"][0]["status"] == "expired"
-    assert cli(command="journal")["entries"][0]["recovery"] is False
+    assert trash_recovery(cli) is False
 
 
 def test_manual_and_offline(cli, disk, monkeypatch):
@@ -98,7 +105,7 @@ def test_manual_and_offline(cli, disk, monkeypatch):
     assert not result["available"]
     assert result["recoverable"] is result["used_bytes"] is None
     assert result["items"][0]["status"] == "unavailable"
-    assert cli(command="journal")["entries"][0]["recovery"] is None
+    assert trash_recovery(cli) is None
     cli(*action, "--confirm", "--review", preview["review"], code=2)
     folder.rmdir()
     moved.rename(folder)

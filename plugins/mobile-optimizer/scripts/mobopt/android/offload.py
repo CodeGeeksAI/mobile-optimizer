@@ -15,7 +15,7 @@ import time
 from collections import defaultdict
 from pathlib import Path, PurePosixPath
 
-from mobopt import plans, runlog, trash
+from mobopt import plans, runlog, sessions, trash
 from mobopt.android.files import (
     CATEGORY_EXTENSIONS,
     IMAGES,
@@ -39,7 +39,7 @@ NAME_DATE = re.compile(
     r"(?<!\d)(20\d{2})[-_]?(0[1-9]|1[0-2])[-_]?(0[1-9]|[12]\d|3[01])(?!\d{3})"
 )
 # Folders a Synology NAS keeps for its recycle bin and thumbnails.
-SKIPPED_DESTINATION_FOLDERS = {"#recycle", "@eaDir"}
+SKIPPED_DESTINATION_FOLDERS = {"#recycle", "@eaDir", ".operator"}
 PARTIAL_SUFFIX = ".part"
 HASH_CHUNK_BYTES = 4 * 1024 * 1024
 SHA256_HEX_LENGTH = 64
@@ -65,6 +65,8 @@ def dated(path: str, modified: int) -> tuple[str, str, str]:
 def media_by_size(destination: Path) -> dict[int, list[Path]]:
     """Photos and videos already in the destination, grouped by size in bytes."""
     index = defaultdict(list)
+    if sessions.current():
+        return index
     for folder, subfolders, names in os.walk(destination):
         subfolders[:] = [
             name
@@ -86,6 +88,8 @@ def require_destination(destination: str) -> Path:
     if not path.is_dir():
         raise OptimizerError(f"destination folder does not exist: {path}")
     resolved = path.resolve()
+    if resolved.is_relative_to(sessions.root().resolve()):
+        raise OptimizerError("choose a folder outside operator session storage")
     if any(part.casefold() == trash.FOLDER.casefold() for part in resolved.parts):
         raise OptimizerError("choose an archive outside managed trash")
     return resolved

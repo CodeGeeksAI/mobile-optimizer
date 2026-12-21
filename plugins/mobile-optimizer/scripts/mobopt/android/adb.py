@@ -8,8 +8,9 @@ import subprocess
 from dataclasses import dataclass
 from pathlib import Path
 
+from mobopt import sessions
 from mobopt.errors import OptimizerError
-from mobopt.runlog import home
+from mobopt.runlog import base_home
 
 DEFAULT_TIMEOUT_SECONDS = 300
 READY_STATE = "device"
@@ -35,7 +36,7 @@ class AttachedDevice:
 
 
 def platform_tools_directory() -> Path:
-    return home() / "platform-tools"
+    return base_home() / "platform-tools"
 
 
 def find_adb() -> str | None:
@@ -114,6 +115,7 @@ def choose_device(attached: list[AttachedDevice], serial: str | None) -> Device:
             if chosen.state in ("unauthorized", "offline")
             else "adb_error",
         )
+    sessions.bind_phone(chosen.serial)
     return Device(chosen.serial)
 
 

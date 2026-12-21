@@ -75,6 +75,38 @@ def test_progressive_selection_and_undo(scan, monkeypatch, capsys):
     ]
 
 
+def test_explicit_addition_keeps_exclusions_and_deduplicates(scan, monkeypatch, capsys):
+    june, july, august, late = scan
+
+    def select(action, selection=None, **extra):
+        return run(action, monkeypatch, capsys, selection, **extra)
+
+    original = select("select-matching", files=scan[:3], scan_status="complete")
+    manual = select("unmark", original, id=july["id"])
+    added = select(
+        "add-matching", manual, files=[july, august, late], scan_status="complete"
+    )
+    assert [file["id"] for file in added["files"]] == [
+        june["id"],
+        august["id"],
+        late["id"],
+    ]
+    assert added["excluded"] == [july["id"]]
+    assert (added["count"], added["bytes"]) == (3, 80)
+    assert select("undo", added)["files"] == manual["files"]
+    changed = select(
+        "narrow", manual, files=[dict(june, size=1), august], scan_status="complete"
+    )
+    assert changed["count"] == 1 and changed["files"][0]["id"] == august["id"]
+
+
+@pytest.mark.parametrize("status", ["failed", "cancelled"])
+def test_no_bulk_edit_from_an_incomplete_scan(scan, monkeypatch, capsys, status):
+    for action in ("select-matching", "narrow", "add-matching"):
+        error = run(action, monkeypatch, capsys, files=scan, scan_status=status, code=2)
+        assert "active or completed scan" in error
+
+
 def test_selection_refuses_mismatched_phone_and_identity(scan, monkeypatch, capsys):
     file = scan[0]
     wrong_path = dict(file, path="/sdcard/DCIM/Replaced.jpg")

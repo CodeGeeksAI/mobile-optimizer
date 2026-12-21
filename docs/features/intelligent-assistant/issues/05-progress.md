@@ -1,6 +1,6 @@
 # 05. Stop requests and discard obsolete answers
 
-**Status:** ready-for-agent
+**Status:** done
 
 [Specification](../spec.md) · [User stories 4, 5, 27](../spec.md#user-stories) · [Testing decisions](../spec.md#testing-decisions)
 
@@ -19,13 +19,13 @@ handling.
 
 ## Acceptance criteria
 
-- [ ] Show interpretation, scan and preparation progress before slow work completes.
+- [x] Show interpretation, scan and preparation progress before slow work completes.
       Announce state changes accessibly, including when a request starts in Overview.
-- [ ] Allow typing while busy. Stop or supersede a request and discard late updates
+- [x] Allow typing while busy. Stop or supersede a request and discard late updates
       after a newer request, a phone switch or incompatible manual edits.
-- [ ] Keep the previous view, selection and filters on cancellation, provider failure or
+- [x] Keep the previous view, selection and filters on cancellation, provider failure or
       malformed and oversized input. Offer a localized next action.
-- [ ] Use delayed responses to verify no stale state or cross-phone answer appears.
+- [x] Use delayed responses to verify no stale state or cross-phone answer appears.
       Never report a running file operation as safely cancelled until its engine
       acknowledges the interruption.
 

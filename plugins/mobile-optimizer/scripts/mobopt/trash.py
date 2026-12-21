@@ -7,7 +7,7 @@ import secrets
 import time
 from pathlib import Path
 
-from mobopt import runlog, selection, transfer_plan
+from mobopt import selection, sessions, transfer_plan
 from mobopt.errors import OptimizerError
 
 REVIEW = "review this phone's trash again before confirming"
@@ -16,10 +16,11 @@ INVALID = "cannot verify the trash record; inspect this phone's local history"
 
 
 def location(serial: str, folder: str | None = None) -> dict:
+    default = folder is None
     if folder is None:
-        runlog.home().mkdir(mode=0o700, parents=True, exist_ok=True)
-        folder = str(runlog.home())
-    destination = transfer_plan.identify(folder)
+        sessions.recovery_home().mkdir(mode=0o700, parents=True, exist_ok=True)
+        folder = str(sessions.recovery_home())
+    destination = transfer_plan.identify(folder, managed_trash=default)
     path = Path(destination["path"]) / FOLDER
     selection.require(
         not path.is_symlink() and (not path.exists() or path.is_dir()),

@@ -17,13 +17,27 @@ if state == "pair":
     state = "device"
 transfer = FakePhone({"/sdcard/DCIM/IMG_20220704.jpg": b"picture"})
 mode = os.environ.get("FAKE_SCAN", "")
-if mode == "combined":
+if mode == "references":
     transfer = FakePhone(
         {
-            "/sdcard/DCIM/Camera/IMG_20230101.jpg": b"picture",
+            **{
+                f"/sdcard/DCIM/Camera/IMG_2024050{i}.jpg": b"photo" for i in range(1, 8)
+            },
+            **{f"/sdcard/Movies/Clip_{i}.mp4": b"video" for i in range(1, 6)},
+        }
+    )
+elif mode == "combined":
+    second_phone = args[:2] == ["-s", "FAKE456"]
+    transfer = FakePhone(
+        {
+            "/sdcard/DCIM/Camera/IMG_20230101.jpg": b"another"
+            if second_phone
+            else b"picture",
             "/sdcard/Pictures/Screenshots/Screenshot_20230102.png": b"first",
             "/sdcard/Pictures/Screenshots/Screenshot_20230103.png": b"second",
-            "/sdcard/DCIM/Camera/IMG_20240104.jpg": b"newer",
+            "/sdcard/DCIM/Camera/IMG_20240104.jpg": b"other"
+            if second_phone
+            else b"newer",
         }
     )
 
@@ -77,7 +91,10 @@ elif (
 
         time.sleep(20)
     sys.stdout.buffer.write(preview_library(args[1]).files[path][: int(limit)])
-elif args[:3] == ["-s", "FAKE123", "pull"] and mode in {"transfer", "combined"}:
+elif args[:3] in [["-s", serial, "pull"] for serial in serials] and mode in {
+    "transfer",
+    "combined",
+}:
     if os.environ.get("FAKE_TRANSFER_INTERRUPT"):
         sys.exit("USB disconnected")
     transfer.pull(args[3], args[4], 0)
@@ -86,7 +103,12 @@ elif (
 ):
     command = args[3]
     if command.startswith("content query "):
-        if mode == "ranking" and "datetaken" in command:
+        if mode == "photos" and "datetaken" in command:
+            for i, size in enumerate((10, 11)):
+                print(
+                    f"Row: {i} datetaken=1700000000000, _size={size}, date_modified=1700000000, _data=/storage/emulated/0/Download/PXL_2023111{i}.jpg"
+                )
+        if mode in {"ranking", "formats"} and "datetaken" in command:
             from datetime import datetime
 
             for i, hour in enumerate((16, 9)):
@@ -121,15 +143,36 @@ elif (
                 preview_library(args[1])._list("/sdcard/"),
                 end="",
             )
-        elif mode in {"transfer", "combined"}:
+        elif mode in {"transfer", "combined", "references"}:
             print(transfer._list("/sdcard/"), end="")
         elif os.environ.get("FAKE_SCAN") == "large":
             print("/sdcard/DCIM")
             for i in range(20000):
                 print(f"10\t1700000000\t/sdcard/DCIM/IMG_{i}.jpg")
             print("find: /sdcard/Restricted: Permission denied", file=sys.stderr)
-        elif mode in {"space-goal", "ranking"}:
-            if mode == "ranking":
+        elif mode == "partial":
+            print("10\t1700000000\t/sdcard/Movies/Found.mp4")
+            print("find: /sdcard/Restricted: Permission denied", file=sys.stderr)
+        elif mode == "refinement":
+            for index in range(20):
+                folder = "WhatsApp/Media/WhatsApp Video" if index % 2 == 0 else "Movies"
+                print(f"{100 - index}\t1700000000\t/sdcard/{folder}/Film{index}.mp4")
+        elif mode in {"space-goal", "ranking", "formats"}:
+            if mode == "formats":
+                print("/sdcard/pdf")
+                for size, name in [
+                    (120, "Telegram/Trip.PDF"),
+                    (120, "Telegram/Trip.PDF"),
+                    (80, "Download/Trip.pdf"),
+                    (90, "Telegram/Trip.pdf.jpg"),
+                    (30, "pdf/notes"),
+                    (20, "Telegram/Trip.gpx"),
+                    (70, "Documents/Sheet.XLSX"),
+                    (10, "Documents/Notes.docx"),
+                    (40, "Documents/Trip.ZIP"),
+                ]:
+                    print(f"{size}\t1700000000\t/sdcard/{name}")
+            if mode in {"ranking", "formats"}:
                 for name in (
                     "photo_0",
                     "photo_1",
@@ -147,6 +190,29 @@ elif (
                     )
             print("8000000000\t1700000000\t/sdcard/DCIM/Camera/VID_unknown.mp4")
             print("8000000000\t1700000000\t/sdcard/DCIM/Camera/IMG_20220101.jpg")
+        elif mode == "photos":
+            for path in [
+                "DCIM/Camera/IMG_20240501.HEIC",
+                "WhatsApp/Media/WhatsApp Images/Sent/Trip.jpg",
+                "Android/media/com.whatsapp.w4b/WhatsApp Business/Media/WhatsApp Business Images/Trip.jpg",
+                "Telegram/Telegram Images/Trip.jpeg",
+                "Download/PXL_20231110.jpg",
+                "DCIM/Camera/IMG_1.dng",
+                "Pictures/Screenshots/Screen.png",
+                "Download/PXL_20231111.jpg",
+                "Download/DCIM/Camera/IMG_20240602.jpg",
+                "DCIM/Camera/Screenshot_20240602.jpg",
+                "WhatsApp/Media/WhatsApp Images/Screenshot_20240102.jpg",
+                "Telegram/Telegram Stickers/Trip.webp",
+                "Pictures/banner.png",
+                "DCIM/Camera/.thumbnails/IMG_1.jpg",
+                "Telegram/cache/Trip.jpg",
+                "Music/Audio.opus",
+                "Movies/Movie.mp4",
+                "Documents/Text.pdf",
+                "DCIM/Camera/IMG_20240501.HEIC",
+            ]:
+                print(f"10\t1700000000\t/sdcard/{path}")
         elif mode == "goals":
             for path in [
                 "DCIM/Camera/IMG_20240602.jpg",
@@ -215,10 +281,12 @@ elif (
         "if [ ! -L "
     ):
         print(preview_library(args[1]).shell(command))
-    elif mode in {"transfer", "combined"} and command.startswith(
+    elif mode in {"transfer", "combined", "references"} and command.startswith(
         ("if [ ! -L ", "sha256sum ")
     ):
         print(transfer.shell(command))
+    elif command == "getprop ro.product.model":
+        print("Test Phone")
     elif command.startswith("getprop "):
         print("Example\nTest Phone\n15\n35\n2026-01-01")
     elif command == "dumpsys battery":

@@ -11,6 +11,12 @@ use tauri::{ipc::Channel, State};
 #[derive(Default)]
 pub struct Previews(Arc<Mutex<HashMap<u32, ChildStdin>>>);
 
+impl Previews {
+    pub fn cancel_all(&self) {
+        self.0.lock().unwrap().clear();
+    }
+}
+
 #[derive(Serialize, Deserialize)]
 pub struct Request {
     serial: String,

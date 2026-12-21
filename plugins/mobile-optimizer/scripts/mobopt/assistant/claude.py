@@ -42,11 +42,11 @@ def models(billing, key):
     ]
 
 
-def explain(prompt, billing, key, model=None):
+def explain(prompt, billing, key, model=None, output_limit=1024):
     body = json.dumps(
         {
             "model": model or "claude-haiku-5-5",
-            "max_tokens": 1024,
+            "max_tokens": output_limit,
             "stream": True,
             "messages": [{"role": "user", "content": prompt}],
         }
@@ -84,7 +84,7 @@ def read_events(stream):
             # Deltas contain cumulative fields. Missing fields keep their last value.
             measured.update(event.get("usage") or {})
         elif kind == "message_stop":
-            if stop != "end_turn":
+            if stop not in {"end_turn", "max_tokens"}:
                 raise Failure("rejected")
             input_tokens = tokens(measured.get("input_tokens"))
             output_tokens = tokens(measured.get("output_tokens"))
@@ -103,6 +103,7 @@ def read_events(stream):
             )
             return {
                 "answer": "".join(text),
+                "truncated": stop == "max_tokens",
                 "model": model,
                 "usage": usage(input_tokens, output_tokens, total),
             }

@@ -52,6 +52,41 @@ def test_literal_stays_local(monkeypatch, capsys, question, expected, exact):
         assert proposal["operation"] == "move"
 
 
+@pytest.mark.parametrize(
+    "question, frozen",
+    [
+        ("Solo WhatsApp", False),
+        ("Only WhatsApp", False),
+        ("Fra questi, solo WhatsApp", True),
+        ("Solo WhatsApp tra questi", True),
+        ("Only WhatsApp among these", True),
+        ("Within these, show only WhatsApp", True),
+    ],
+)
+def test_ranked_refinements_stay_local(monkeypatch, capsys, question, frozen):
+    monkeypatch.setattr(codex, "explain", lambda *_: pytest.fail("unwanted sharing"))
+    prior = ask(monkeypatch, capsys, "Show the 10 largest videos")["proposal"]
+    result = ask(
+        monkeypatch,
+        capsys,
+        question,
+        provider="codex",
+        confirm=True,
+        criteria=prior["criteria"],
+        selection_count=3,
+    )
+    assert "shared" not in result
+    change = result["proposal"]
+    assert change["action"] == "narrow"
+    assert change["criteria"] == {**prior["criteria"], "source": "whatsapp"}
+    assert change.get("within_results", False) is frozen
+
+
+@pytest.mark.parametrize("question", ["Fra questi solo WhatsApp", "Add these"])
+def test_no_frozen_reference_without_a_view(monkeypatch, capsys, question):
+    assert ask(monkeypatch, capsys, question)["status"] == "clarify"
+
+
 def test_whatsapp_follow_up_and_undo(monkeypatch, capsys):
     def proposal(question, **state):
         return ask(monkeypatch, capsys, question, **state)["proposal"]
@@ -66,14 +101,59 @@ def test_whatsapp_follow_up_and_undo(monkeypatch, capsys):
     assert criteria["date_to"] == "2026-12-31"
     photos = proposal("Seleziona solo le foto", criteria=criteria)
     assert photos == proposal("Select only the photos", criteria=criteria)
-    assert photos["criteria"] == {**criteria, "category": "image"}
+    assert photos["criteria"] == {**criteria, "category": "photo"}
     assert proposal("Move these to the NAS", selection_count=2) == {
         "action": "prepare",
+        "destination_alias": "NAS",
         "operation": "move",
     }
     assert proposal("Annulla") == proposal("undo") == {"action": "undo"}
     assert proposal("Mostra lo spazio") == {"action": "navigate", "view": "storage"}
     assert proposal("Quanto spazio ho?") == {"action": "explain"}
+
+
+@pytest.mark.parametrize(
+    ("question", "extensions"),
+    [
+        ("ci sono dei pdf?", ["pdf"]),
+        ("Are there any PDFs?", ["pdf"]),
+        ("Do I have any .GPX files?", ["gpx"]),
+        ("Mostrami PDF, ZIP e GPX", ["pdf", "zip", "gpx"]),
+        (
+            "Find Office or zip files",
+            ["doc", "docx", "xls", "xlsx", "ppt", "pptx", "zip"],
+        ),
+        ("Trova file con estensione tcx", ["tcx"]),
+        ("Find files with extension .tcx", ["tcx"]),
+        ("Show .tcx and .TCX files", ["tcx"]),
+    ],
+)
+def test_formats_replace_photo_view_locally(monkeypatch, capsys, question, extensions):
+    monkeypatch.setattr(codex, "explain", lambda *_: pytest.fail("unwanted sharing"))
+    result = ask(
+        monkeypatch,
+        capsys,
+        question,
+        provider="codex",
+        confirm=True,
+        criteria={"latest": 5, "category": "photo"},
+    )
+    assert "shared" not in result
+    assert result["proposal"]["action"] == "show"
+    criteria = result["proposal"]["criteria"]
+    assert criteria["extensions"] == extensions
+    assert "latest" not in criteria and criteria["category"] is None
+
+
+def test_qualified_format_search(monkeypatch, capsys):
+    question = "Find PDF and GPX files from Telegram in 2023 over 10 bytes named Trip"
+    criteria = ask(monkeypatch, capsys, question)["proposal"]["criteria"]
+    assert criteria["extensions"] == ["pdf", "gpx"]
+    assert criteria["source"] == "telegram"
+    assert criteria["name"] == "Trip" and criteria["exact_name"]
+    assert criteria["min_bytes"] == 11 and criteria["date_from"] == "2023-01-01"
+    for question in ("prendimi i PDF", "PDF files except ZIP", "PDF or photos"):
+        assert ask(monkeypatch, capsys, question)["status"] == "clarify"
 
 
 def test_preparation_only(monkeypatch, capsys):
@@ -129,9 +209,9 @@ def test_unsupported_keeps_view_private(monkeypatch, capsys, question, expected)
 )
 def test_untrusted_or_malformed_proposals(monkeypatch, capsys, reply):
     monkeypatch.setattr(codex, "explain", lambda *_: {"answer": reply, "usage": {}})
-    result = ask(
-        monkeypatch, capsys, "Show videos over 1 GB", provider="codex", confirm=True
-    )
+    question = "Show videos over 1 GB sorted by size, first five"
+    result = ask(monkeypatch, capsys, question, provider="codex", confirm=True)
+    assert result["shared"] == {"question": question}
     assert result["status"] == "clarify"
     assert "proposal" not in result and "answer" not in result
 
@@ -142,13 +222,13 @@ def test_confirmed_metadata_proposal_minimizes_context(monkeypatch, capsys):
     def translate(prompt, *args):
         shared.append(json.loads(prompt.splitlines()[-1]))
         return {
-            "answer": '{"action":"select","criteria":{"category":"video","min_bytes":1000000000}}',
+            "answer": '{"action":"select","criteria":{"category":"video","min_bytes":1073741825,"largest":5}}',
             "model": "sample",
             "usage": {"input_tokens": 10, "output_tokens": 5, "total_tokens": 15},
         }
 
     monkeypatch.setattr(claude, "explain", translate)
-    question = "Select only the videos larger than 1 GB"
+    question = "Select only the videos larger than 1 GB sorted by size, first five"
     state = {
         "provider": "claude",
         "criteria": {"name": "LocalSecret"},
@@ -159,7 +239,7 @@ def test_confirmed_metadata_proposal_minimizes_context(monkeypatch, capsys):
     result = ask(monkeypatch, capsys, question, **state, confirm=True)
     assert shared == [result["shared"]] == [{"question": question}]
     assert result["model"] == "sample" and result["usage"]["total_tokens"] == 15
-    assert result["proposal"]["criteria"]["min_bytes"] == 1000000000
+    assert result["proposal"]["criteria"]["min_bytes"] == (1 << 30) + 1
     assert result["proposal"]["criteria"]["name"] == "LocalSecret"
 
 
@@ -215,6 +295,7 @@ def test_largest_from_provider_is_bounded(monkeypatch, capsys, limit):
         provider="codex",
         confirm=True,
     )
+    assert "shared" in result
     assert result["status"] == ("proposed" if limit == 5 else "clarify")
 
 
@@ -239,5 +320,210 @@ def test_latest_replaces_previous_search_locally(monkeypatch, capsys, question):
     )
     assert result["proposal"]["action"] == "show"
     criteria = result["proposal"]["criteria"]
-    assert criteria["category"] == "image" and criteria["latest"] == 5
+    assert criteria["category"] == "photo" and criteria["latest"] == 5
     assert "largest" not in criteria and "shared" not in result
+
+
+@pytest.mark.parametrize(
+    ("question", "category", "source"),
+    [
+        ("Mostrami tutte le foto", "photo", None),
+        ("Show all images", "image", None),
+        ("Mostra tutte le immagini", "image", None),
+        ("Mostra tutti i media", "media", None),
+        ("Camera shots", "camera-photo", None),
+        ("Foto della fotocamera", "camera-photo", None),
+        ("Chat photos", "chat-photo", None),
+        ("Foto delle chat", "chat-photo", None),
+        ("Foto di WhatsApp Business", "photo", "whatsapp-business"),
+        ("Telegram photos", "photo", "telegram"),
+    ],
+)
+def test_local_media_scopes(monkeypatch, capsys, question, category, source):
+    criteria = ask(monkeypatch, capsys, question)["proposal"]["criteria"]
+    assert (criteria["category"], criteria["source"]) == (category, source)
+
+
+@pytest.mark.parametrize(
+    "question", ["Move all images", "Delete all media", "Seleziona tutte le immagini"]
+)
+def test_automatic_media_review(monkeypatch, capsys, question):
+    criteria = ask(monkeypatch, capsys, question)["proposal"]["criteria"]
+    assert criteria["review_media"] is True
+
+
+@pytest.mark.parametrize(
+    "reply,action",
+    [
+        ("Mostrameli", "show"),
+        ("Selezionali", "select"),
+        ("prepara una copia", "prepare"),
+        ("Show them", "show"),
+        ("Mark them", "select"),
+        ("Copy them", "prepare"),
+    ],
+)
+def test_typed_clarification_is_local_and_preserves_filters(
+    monkeypatch, capsys, reply, action
+):
+    monkeypatch.setattr(codex, "explain", lambda *_: pytest.fail("unwanted sharing"))
+    original = "Prendimi i PDF di Telegram del 2024"
+    state = {"provider": "codex", "confirm": True}
+    question = ask(monkeypatch, capsys, original, **state)
+    assert question["status"] == "clarify" and "proposal" not in question
+    assert [item["label"] for item in question["choices"]] == [
+        "Mostra",
+        "Seleziona",
+        "Prepara una copia",
+    ]
+    resolved = ask(monkeypatch, capsys, reply, previous_question=original, **state)
+    proposal = resolved["proposal"]
+    assert proposal["action"] == action and "confirm" not in proposal
+    assert proposal["criteria"]["extensions"] == ["pdf"]
+    assert proposal["criteria"]["source"] == "telegram"
+    assert proposal["criteria"]["date_from"] == "2024-01-01"
+    if action == "prepare":
+        assert proposal["operation"] == "copy"
+
+
+@pytest.mark.parametrize(
+    "question",
+    ["Spostali", "Cancella questi", "Move them", "Delete those", "Copy these files"],
+)
+def test_reference_requires_a_single_exact_set(monkeypatch, capsys, question):
+    state = {
+        "visible_count": 5,
+        "selection_count": 2,
+        "criteria": {"category": "video", "largest": 5},
+    }
+    reply = ask(monkeypatch, capsys, question, **state)
+    assert "proposal" not in reply and reply["status"] == "clarify"
+    assert [item["label"][-3:] for item in reply["choices"]] == ["(5)", "(2)"]
+    for item, expected in zip(reply["choices"], ["visible", "marked"]):
+        resolved = ask(
+            monkeypatch, capsys, item["reply"], previous_question=question, **state
+        )
+        draft = resolved["proposal"]
+        assert draft["action"] == "prepare" and draft["scope"] == expected
+        assert ("criteria" in draft) == (expected == "visible")
+        assert "confirm" not in draft
+    for unrelated in ("yes", "sì confermo", "i 9 selezionati"):
+        assert "proposal" not in ask(
+            monkeypatch, capsys, unrelated, previous_question=question, **state
+        )
+    state["selection_count"] = 5
+    assert ask(monkeypatch, capsys, question, **state)["status"] == "clarify"
+    assert (
+        ask(monkeypatch, capsys, question, same_set=True, **state)["proposal"]["scope"]
+        == "marked"
+    )
+    state["visible_count"] = 0
+    assert "proposal" not in ask(monkeypatch, capsys, question, **state)
+
+
+@pytest.mark.parametrize(
+    "question,fields",
+    [
+        (
+            "Mostra video tra 500 e 100 MB",
+            {"min_bytes": 100 << 20, "max_bytes": 500 << 20},
+        ),
+        (
+            "Find PDFs over 1 GB and under 250 MB",
+            {"min_bytes": (250 << 20) + 1, "max_bytes": (1 << 30) - 1},
+        ),
+        (
+            "Mostra video oltre 1 GB e sotto 100 MB",
+            {"min_bytes": (100 << 20) + 1, "max_bytes": (1 << 30) - 1},
+        ),
+        (
+            "Mostra le foto dal 2025 al 2023",
+            {"date_from": "2023-01-01", "date_to": "2025-12-31"},
+        ),
+        (
+            "Show videos from 2025-10-10 to 2024-05-01",
+            {"date_from": "2024-05-01", "date_to": "2025-10-10"},
+        ),
+    ],
+)
+def test_corrected_bounds_require_an_explicit_reply(
+    monkeypatch, capsys, question, fields
+):
+    suggestion = ask(monkeypatch, capsys, question)
+    assert suggestion["status"] == "clarify" and "proposal" not in suggestion
+    chosen = suggestion["choices"][0]["reply"]
+    accepted = ask(monkeypatch, capsys, chosen, previous_question=question)["proposal"]
+    assert (
+        accepted["action"] == "show" and fields.items() <= accepted["criteria"].items()
+    )
+    assert "proposal" not in ask(
+        monkeypatch, capsys, chosen, previous_question=question + " except favorites"
+    )
+
+
+def test_content_search_needs_filename_opt_in_and_never_prepares(monkeypatch, capsys):
+    question = "Cancella i video che mostrano il mare"
+    offer = ask(monkeypatch, capsys, question)
+    assert offer["status"] == "content" and "proposal" not in offer
+    reply = offer["choices"][0]["reply"]
+    assert "mare" in reply
+    result = ask(monkeypatch, capsys, reply, previous_question=question)["proposal"]
+    assert result["action"] == "show"
+    assert result["criteria"]["name"] == "mare"
+    assert result["criteria"]["category"] == "video"
+    assert "proposal" not in ask(
+        monkeypatch, capsys, reply, previous_question=question + " o il sole"
+    )
+
+
+def test_filename_alternative_preserves_the_other_conditions(monkeypatch, capsys):
+    question = "Show videos of the sea from Telegram in 2024"
+    offer = ask(monkeypatch, capsys, question)
+    result = ask(
+        monkeypatch, capsys, offer["choices"][0]["reply"], previous_question=question
+    )
+    filters = result["proposal"]["criteria"]
+    assert filters["source"] == "telegram"
+    assert filters["date_from"] == "2024-01-01"
+    assert filters["name"] == "sea"
+
+
+@pytest.mark.parametrize(
+    ("question", "expected"),
+    [
+        ("quanto pesano in totale?", "visible"),
+        ("Quanto spazio occupano i file selezionati?", "marked"),
+        ("How much space do they take up?", "visible"),
+        ("What's the total size of the selected files?", "marked"),
+        ("How many are there?", "visible"),
+    ],
+)
+def test_total_is_a_local_read_only_follow_up(monkeypatch, capsys, question, expected):
+    monkeypatch.setattr(codex, "explain", lambda *_: pytest.fail("unwanted sharing"))
+    result = ask(
+        monkeypatch,
+        capsys,
+        question,
+        provider="codex",
+        confirm=True,
+        visible_count=2,
+        selection_count=int(expected == "marked"),
+    )
+    assert result["proposal"] == {"action": "measure", "scope": expected}
+    assert "shared" not in result
+
+
+def test_total_asks_even_for_equal_counts_with_different_files(monkeypatch, capsys):
+    question = "Quanto pesano in totale?"
+    state = {"visible_count": 2, "selection_count": 2}
+    result = ask(monkeypatch, capsys, question, **state)
+    assert [choice["label"] for choice in result["choices"]] == [
+        "Visibili (2)",
+        "Selezionati (2)",
+    ]
+    reply = ask(
+        monkeypatch, capsys, "i selezionati", previous_question=question, **state
+    )
+    assert reply["proposal"] == {"action": "measure", "scope": "marked"}
+    same = ask(monkeypatch, capsys, question, same_set=True, **state)
+    assert same["proposal"] == reply["proposal"]

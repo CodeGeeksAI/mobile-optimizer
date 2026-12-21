@@ -36,3 +36,16 @@
   background: var(--canvas);
   color: inherit;
 }
+.named-destinations {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  overflow-wrap: anywhere;
+}
+.settings .named-destinations { margin: 20px 0; }
+.named-destinations > div:not(.transfer-choices) { padding: 10px; background: var(--sidebar); border-radius: 10px; }
+.named-destinations small { display: block; margin: 4px 0; }
+.named-destinations input, .archive-label input { width: 100%; padding: 7px; border-radius: 7px; border: 1px solid var(--border); background: var(--canvas); color: inherit; }
+.transfer-explanation { scroll-margin-block-start: 10px; }
+.transfer-actions summary { color: var(--accent); cursor: pointer; }
+.transfer-actions.reviewing { gap: 5px; }

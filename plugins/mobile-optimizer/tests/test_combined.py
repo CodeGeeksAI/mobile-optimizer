@@ -8,7 +8,8 @@ from pathlib import Path
 import pytest
 
 from fakes import MODIFIED, FakePhone
-from mobopt import runlog, trash
+from mobopt import runlog, transfer_plan, trash
+from mobopt.android.adb import AdbError
 from mobopt.android.browser import file_id
 from mobopt.cli import main
 
@@ -114,7 +115,8 @@ def test_deduplicate_resolve_and_revise_only_conflicts(cli, selection, phone):
     assert copy["estimate"] == 5 and copy["transfer"]["count"] == 3
     resolved = combine(cli, selection, {**choices, b: "skip"})
     assert resolved["estimate"] == 11 and resolved["count"] == 3
-    assert resolved["trash"] == copy["trash"]
+    assert resolved["trash"]["files"] == copy["trash"]["files"]
+    assert resolved["trash"]["sequence"] != copy["trash"]["sequence"]
     assert [file["path"] for file in resolved["transfer"]["files"]] == [PHOTO, OTHER]
     for bad in [
         {a: "permanent"},
@@ -148,11 +150,21 @@ def plans(cli, selection, phone, tmp_path):
     summary = combine(cli, selection, choices)
     nas = tmp_path / "NAS"
     nas.mkdir()
+    cli("transfer", "aliases", "--register", "NAS", "--dest", nas, "--confirm")
     move = cli(
-        "transfer", "plan", "--mode", "move", "--dest", nas, request=summary["transfer"]
+        "transfer",
+        "plan",
+        "--mode",
+        "move",
+        "--alias",
+        "NAS",
+        request=summary["transfer"],
     )
-    delete = cli("delete", "plan", request=summary["trash"])
+    delete = cli(
+        "delete", "plan", "--after-transfer", move["plan"], request=summary["trash"]
+    )
     assert move["plan"] != delete["plan"]
+    assert delete["after_transfer"] == move["plan"]
     return (
         nas,
         ["transfer", "run", "--mode", "move", "--plan", move["plan"]],
@@ -164,8 +176,8 @@ def test_nas_disconnect_and_cancellation_never_apply_the_other_plan(cli, plans, 
     nas, move, delete = plans
     nas.rename(nas.with_name("Offline"))
     cli(*move, "--confirm", code=2)
-    assert cli(*delete)["status"] == "dry_run"
-    cli(*delete, "--confirm", code=2)
+    cli(*delete, code=2)
+    cli(*delete, "--confirm", "--allow-media", code=2)
     assert len(phone.files) == 5 and not runlog.read_journal()
 
 
@@ -174,7 +186,7 @@ def test_recheck_refuses_same_size_replacement_between_steps(cli, plans, phone):
     cli(*move, "--confirm")
     phone.files[SCREEN] = b"other"
     assert cli(*delete)["items"][0]["outcome"] == "changed"
-    assert cli(*delete, "--confirm", "--allow-media")["removed"] == 0
+    cli(*delete, "--confirm", "--allow-media", code=2)
     assert phone.files[SCREEN] == b"other"
     assert not list(trash.records(phone.serial))
 
@@ -196,10 +208,117 @@ def test_partial_move_and_separate_trash_measured_delta(cli, plans, phone, monke
     assert [i["outcome"] for i in result["items"]] == ["copied", "unverified"]
     assert [i["removal"] for i in result["items"]] == ["removed", "retained"]
     assert (nas / "2023/01/IMG_20230101.jpg").read_bytes() == b"one"
+    assert result["status"] == "paused" and result["cause"] == "unverified"
+    assert result["measured_change_bytes"] == 4096
+    cli(*delete, "--confirm", "--allow-media", code=2)
+    assert SCREEN in phone.files and len(runlog.read_journal()) == 1
+    phone.corrupt_on_pull.clear()
+    resume = ["transfer", "resume", *move[2:]]
+    check = cli(*resume)
+    assert check["status"] == "dry_run" and check["estimate"] == 3
+    assert OTHER in phone.files and len(runlog.read_journal()) == 1
+    assert cli(*resume, "--confirm")["status"] == "complete"
+    assert len(runlog.read_journal()) == 2 and SCREEN in phone.files
+    cli(*delete, "--confirm", code=2)
     assert cli(*delete)["items"][0]["outcome"] == "ready" and SCREEN in phone.files
     final = cli(*delete, "--confirm", "--allow-media")
     assert final["items"][0]["outcome"] == "trashed"
-    assert final["phone_free_after"] - result["phone_free_before"] == 8192
+    assert final["phone_free_after"] - result["phone_free_before"] == 12288
     record = trash.load_record(phone.serial, final["items"][0]["record"])
     assert Path(record["path"]).read_bytes() == b"three"
-    assert set(phone.files) == {OLD, SECOND, OTHER}
+    assert set(phone.files) == {OLD, SECOND}
+    assert [json.loads(e["detail"])["path"] for e in runlog.read_journal()] == [
+        PHOTO,
+        OTHER,
+        SCREEN,
+    ]
+
+
+def test_dependency_cannot_be_omitted_reassigned_or_reused(
+    cli, plans, phone, selection
+):
+    nas, move, delete = plans
+    a, b = [item["id"] for item in combine(cli, selection)["conflicts"]]
+    changed = combine(cli, selection, {a: "skip", b: "trash"})["trash"]
+    cli("delete", "plan", request=changed, code=2)
+    cli("delete", "plan", "--after-transfer", move[-1], request=changed, code=2)
+    cli("delete", "plan", "--after-transfer", move[-1], request=selection, code=2)
+    cli(*delete, "--confirm", "--allow-media", code=2)
+    cli(*move, "--confirm")
+    assert cli(*delete)["status"] == "dry_run"
+    (nas / "2023/01/IMG_20230101.jpg").write_bytes(b"bad")
+    cli(*delete, "--confirm", "--allow-media", code=2)
+    assert SCREEN in phone.files and not list(trash.records(phone.serial))
+
+
+@pytest.mark.parametrize("reason", ["stopped", "full", "usb", "nas", "uncertain"])
+def test_halt_before_further_changes(cli, plans, phone, monkeypatch, reason):
+    nas, move, delete = plans
+    stop = ["transfer", "stop", *move[2:]]
+    resume = ["transfer", "resume", *move[2:]]
+    assert not cli(*stop)["requested"]
+    pull, shell = phone.pull, phone.shell
+
+    def interrupt_pull(path, target, timeout):
+        if reason == "usb":
+            raise AdbError("USB disconnected")
+        pull(path, target, timeout)
+        if reason == "stopped":
+            assert cli(*stop, "--confirm")["requested"]
+        elif reason == "nas":
+            nas.rename(nas.with_name("Offline"))
+
+    def lose_reply(command, **kwargs):
+        output = shell(command, **kwargs)
+        if reason == "uncertain" and "then echo removed" in command:
+            raise AdbError("reply lost")
+        return output
+
+    with monkeypatch.context() as patch:
+        patch.setattr(phone, "pull", interrupt_pull)
+        patch.setattr(phone, "shell", lose_reply)
+        if reason == "full":
+            patch.setattr(transfer_plan, "available", lambda _: 0)
+        result = cli(*move, "--confirm")
+    cause = "unavailable" if reason in {"usb", "nas"} else reason
+    assert result["status"] == "paused" and result["cause"] == cause
+    assert result["items"][1]["outcome"] == "pending"
+    assert result["items"][0]["removal"] == (
+        "uncertain" if reason == "uncertain" else "retained"
+    )
+    assert result["phone_free_after"] is not None
+    pending = cli("transfer", "pending")["jobs"]
+    assert len(pending) == 1 and pending[0]["cause"] == cause
+    cli(*delete, "--confirm", "--allow-media", code=2)
+    assert OTHER in phone.files and SCREEN in phone.files
+    assert not list(trash.records(phone.serial))
+    if reason == "nas":
+        nas.mkdir()
+        cli(*resume, "--confirm", code=2)
+        assert not list(nas.iterdir())
+    elif reason == "uncertain":
+        dry = cli(*resume)
+        assert dry["items"][0]["removal"] == "missing"
+        assert dry["estimate"] == 3
+        partial = cli(*resume, "--confirm")
+        assert partial["status"] == "paused" and OTHER in phone.files
+        assert json.loads(runlog.read_journal()[0]["detail"])["removal"] == "missing"
+        assert cli(*resume)["estimate"] == 3
+        assert cli(*resume, "--confirm")["status"] == "complete"
+        assert len(runlog.read_journal()) == 2
+        cli(*delete, "--confirm", "--allow-media", code=2)
+        assert sum("then echo removed" in c and PHOTO in c for c in phone.commands) == 1
+        assert SCREEN in phone.files
+    elif reason == "stopped":
+        assert (nas / "2023/01/IMG_20230101.jpg").read_bytes() == b"one"
+        assert cli(*resume)["items"][0]["removal"] == "retained"
+        assert PHOTO in phone.files
+        phone.serial = "WRONG"
+        cli(*resume, "--confirm", code=2)
+        phone.serial = "FAKE123"
+        phone.files[OTHER] = b"bad"
+        cli(*resume, "--confirm", code=2)
+        assert PHOTO in phone.files and SCREEN in phone.files
+        phone.files[OTHER] = b"two"
+        assert cli(*resume, "--confirm")["status"] == "complete"
+        assert SCREEN in phone.files and len(runlog.read_journal()) == 2

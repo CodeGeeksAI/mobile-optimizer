@@ -82,7 +82,11 @@ pub struct Transfer {
     mode: Mode,
     plan: String,
     destination: String,
+    alias: Option<String>,
+    archive_label: Option<String>,
+    capacity_bytes: Option<u64>,
     status: Status,
+    cause: Option<String>,
     count: usize,
     bytes: u64,
     free_bytes: Option<u64>,
@@ -152,18 +156,32 @@ pub async fn transfer_plan(
     mode: Mode,
     selection: Selection,
     destination: Option<String>,
+    alias: Option<String>,
+    label: Option<String>,
 ) -> Result<Transfer, String> {
     let identity = format!("--serial={serial}");
     let mut args = vec![identity.as_str(), "transfer", "plan", "--mode", mode.arg()];
-    let folder;
-    if let Some(path) = destination {
-        folder = format!("--dest={path}");
-        args.push(&folder);
+    let target = match (destination, &alias) {
+        (Some(_), Some(_)) => return Err("invalid_request".into()),
+        (_, Some(name)) => Some(format!("--alias={name}")),
+        (Some(path), _) => Some(format!("--dest={path}")),
+        _ => None,
+    };
+    if let Some(target) = &target {
+        args.push(target);
+    }
+    let label_arg = label.map(|value| format!("--label={value}"));
+    if let Some(value) = &label_arg {
+        args.push(value);
     }
     let input = serde_json::to_value(selection).map_err(|_| "invalid_request")?;
     let data = engine.run_input(&args, &input).await?;
     let result = decode(data, &serial, mode)?;
-    if !matches!(result.status, Status::Preview) {
+    if !matches!(result.status, Status::Preview)
+        || result.alias != alias
+        || (label_arg.is_some() && result.archive_label.is_none())
+        || (alias.is_some() && (result.capacity_bytes.is_none() || result.free_bytes.is_none()))
+    {
         return Err("invalid_report".into());
     }
     Ok(result)
@@ -173,6 +191,7 @@ pub async fn transfer_plan(
 struct Job {
     plan: String,
     mode: Mode,
+    cause: Option<String>,
     done: usize,
     count: usize,
     bytes: u64,
@@ -199,6 +218,30 @@ pub async fn transfer_pending(
         return Err("invalid_report".into());
     }
     Ok(result)
+}
+
+#[tauri::command]
+pub async fn transfer_stop(
+    engine: State<'_, Engine>,
+    serial: String,
+    plan: String,
+    mode: Mode,
+) -> Result<(), String> {
+    let data = engine
+        .run(&[
+            &format!("--serial={serial}"),
+            "transfer",
+            "stop",
+            "--mode",
+            mode.arg(),
+            &format!("--plan={plan}"),
+            "--confirm",
+        ])
+        .await?;
+    if data["serial"] != serial || data["plan"] != plan || data["requested"] != true {
+        return Err("invalid_report".into());
+    }
+    Ok(())
 }
 
 #[tauri::command]
@@ -296,8 +339,28 @@ pub async fn transfer_run(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
     use std::{env, fs, path::Path};
     use tokio::io::AsyncWriteExt;
+
+    async fn input(command: &mut Command, request: Value) -> Value {
+        let mut child = command
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        child
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(request.to_string().as_bytes())
+            .await
+            .unwrap();
+        let output = child.wait_with_output().await.unwrap();
+        assert!(output.status.success());
+        let mut report: Value = serde_json::from_slice(&output.stdout).unwrap();
+        report["data"].take()
+    }
 
     #[test]
     fn exact_transfer_through_bridge_with_progress() {
@@ -316,7 +379,7 @@ mod tests {
             cmd.env("PATH", &paths)
                 .env("MOBILE_OPTIMIZER_HOME", &home)
                 .env("FAKE_ADB_STATE", "device")
-                .env("FAKE_SCAN", "transfer");
+                .env("FAKE_SCAN", "combined");
             cmd
         };
         tauri::async_runtime::block_on(async {
@@ -332,35 +395,80 @@ mod tests {
                 String::from_utf8_lossy(&scan.stderr)
             );
             let files: Value = serde_json::from_slice(&scan.stdout).unwrap();
-            let selection = serde_json::json!({"serial": serial, "files": files["data"]["files"], "scope":null, "excluded":[]});
+            let library = &files["data"]["files"];
+            let draft = input(
+                command().args(["assistant", "propose"]),
+                json!({"question":"spostami tutte le foto sulla nas"}),
+            )
+            .await;
+            assert!(draft.get("shared").is_none());
+            let proposal = &draft["proposal"];
+            assert_eq!(proposal["operation"], "move");
+            assert!(proposal.get("confirm").is_none());
+            let alias = proposal["destination_alias"].as_str().unwrap();
+            let criteria: crate::file_filters::Criteria =
+                serde_json::from_value(proposal["criteria"].clone()).unwrap();
+            let matches = input(
+                command().args(["files", "filter"]),
+                json!({"serial": serial, "files": library, "criteria": criteria}),
+            )
+            .await;
+            assert_eq!(matches["uncertain"], json!([]));
+            let matching = matches["matching"].as_array().unwrap();
+            let photos: Vec<_> = library
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter(|file| matching.contains(&file["id"]))
+                .collect();
+            assert_eq!(photos.len(), 2);
+            let selected = input(
+                command().args(["files", "select"]),
+                json!({"serial": serial, "action":"select-matching", "files": photos,
+                    "scan_status": files["data"]["status"]}),
+            )
+            .await;
+            let selection: Selection = serde_json::from_value(selected).unwrap();
+            let aliases = command()
+                .args([
+                    "--serial=FAKE123",
+                    "transfer",
+                    "aliases",
+                    "--register=NAS",
+                    "--confirm",
+                    "--dest",
+                ])
+                .arg(&archive)
+                .output()
+                .await
+                .unwrap();
+            let mut registry: Value = serde_json::from_slice(&aliases.stdout).unwrap();
+            let _: crate::destinations::Registry =
+                serde_json::from_value(registry["data"].take()).unwrap();
             for mode in [Mode::Copy, Mode::Move] {
-                let mut child = command()
-                    .args([
-                        "--serial=FAKE123",
-                        "transfer",
-                        "plan",
-                        "--mode",
-                        mode.arg(),
-                        "--dest",
-                    ])
-                    .arg(&archive)
-                    .stdin(Stdio::piped())
-                    .stdout(Stdio::piped())
-                    .spawn()
-                    .unwrap();
-                child
-                    .stdin
-                    .take()
-                    .unwrap()
-                    .write_all(selection.to_string().as_bytes())
-                    .await
-                    .unwrap();
-                let output = child.wait_with_output().await.unwrap();
-                let mut report: Value = serde_json::from_slice(&output.stdout).unwrap();
-                let preview = decode(report["data"].take(), serial, mode).unwrap();
-                assert!(matches!(preview.status, Status::Preview));
-                assert_eq!(preview.estimate, if mode == Mode::Copy { 0 } else { 7 });
+                let mut preview_command = command();
+                preview_command.args([
+                    "--serial=FAKE123",
+                    "transfer",
+                    "plan",
+                    "--mode",
+                    mode.arg(),
+                ]);
                 if mode == Mode::Copy {
+                    preview_command.arg("--dest").arg(&archive);
+                } else {
+                    preview_command.arg(format!("--alias={alias}"));
+                }
+                let report = input(&mut preview_command, json!(selection)).await;
+                let preview = decode(report, serial, mode).unwrap();
+                assert!(matches!(preview.status, Status::Preview));
+                if mode == Mode::Move {
+                    assert_eq!(preview.alias.as_deref(), Some("nas"));
+                    assert!(preview.capacity_bytes.unwrap() >= preview.free_bytes.unwrap());
+                }
+                assert_eq!(preview.estimate, if mode == Mode::Copy { 0 } else { 12 });
+                if mode == Mode::Copy {
+                    assert_eq!(fs::read_dir(&archive).unwrap().count(), 0);
                     let mut unplugged = command();
                     unplugged.env("FAKE_TRANSFER_INTERRUPT", "yes");
                     let paused = apply(
@@ -395,18 +503,24 @@ mod tests {
                 )
                 .await
                 .unwrap();
-                assert_eq!(progress.len(), 1);
+                assert_eq!(progress.len(), 2);
                 if mode == Mode::Copy {
                     assert!(matches!(progress[0].item.outcome, Outcome::Copied));
                 } else {
-                    assert!(matches!(progress[0].item.outcome, Outcome::Archived));
-                    assert!(matches!(result.items[0].removal, Some(Removal::Removed)));
+                    for item in &result.items {
+                        assert!(matches!(item.outcome, Outcome::Archived));
+                        assert!(matches!(item.removal, Some(Removal::Removed)));
+                    }
                     assert_eq!(result.measured_change_bytes, Some(0));
                 }
                 assert!(matches!(result.status, Status::Complete));
                 assert_eq!(
-                    fs::read(archive.join("2022/07/IMG_20220704.jpg")).unwrap(),
+                    fs::read(archive.join("2023/01/IMG_20230101.jpg")).unwrap(),
                     b"picture"
+                );
+                assert_eq!(
+                    fs::read(archive.join("2024/01/IMG_20240104.jpg")).unwrap(),
+                    b"newer"
                 );
             }
         });

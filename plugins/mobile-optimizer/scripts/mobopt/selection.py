@@ -6,12 +6,14 @@ import json
 import re
 import sys
 
+from mobopt import sessions
 from mobopt.android.browser import file_id, public_path
 from mobopt.errors import OptimizerError
 from mobopt.render import BYTES, Column, Report, Table, human_size
 
 STATUSES = {"scanning", "complete", "partial", "cancelled", "failed"}
-ACTIONS = {"mark", "unmark", "select-matching", "narrow", "clear", "undo", "show"}
+BULK = {"select-matching", "add-matching", "narrow"}
+ACTIONS = BULK | {"mark", "unmark", "clear", "undo", "show"}
 
 
 def require(
@@ -31,6 +33,7 @@ def measured(value):
 
 def exact_files(serial, entries):
     require(isinstance(entries, list))
+    sessions.bind_phone(serial)
     files = {}
     for entry in entries:
         require(isinstance(entry, dict))
@@ -86,7 +89,7 @@ def edit(request, expected_serial=None):
     action = request.get("action")
     require(
         isinstance(action, str) and action in ACTIONS,
-        "choose mark, unmark, select-matching, narrow, clear, undo or show",
+        "choose mark, unmark, select-matching, add-matching, narrow, clear, undo or show",
     )
     supplied = request.get("selection")
     current = dict(files=[], excluded=[], scope=None)
@@ -102,10 +105,10 @@ def edit(request, expected_serial=None):
     candidates = exact_files(serial, request.get("files", []))
     status = request.get("scan_status")
     require(status is None or (isinstance(status, str) and status in STATUSES))
-    if action in {"select-matching", "narrow"}:
+    if action in BULK:
         require(
-            status is not None and "files" in request,
-            "include the matching files and scan status",
+            status not in {None, "failed", "cancelled"} and "files" in request,
+            "include the matching files from an active or completed scan",
         )
 
     files = {file["id"]: file for file in current["files"]}
@@ -121,16 +124,24 @@ def edit(request, expected_serial=None):
     elif action == "unmark" and identity in files:
         del files[identity]
         excluded.add(identity)
-    elif action == "select-matching":
+    elif action in {"select-matching", "add-matching"}:
         # Freeze the set reviewed at this point, even when a scan is still running.
-        files = {
+        matches = {
             key: files.get(key, file)
             for key, file in candidates.items()
             if key not in excluded
         }
-        scope = dict(count=len(candidates), status=status)
+        if action == "add-matching":
+            files.update(matches)
+            if not scope or scope["status"] == "complete":
+                scope = dict(count=len(files), status=status)
+        else:
+            files = matches
+            scope = dict(count=len(candidates), status=status)
     elif action == "narrow":
-        files = {key: file for key, file in files.items() if key in candidates}
+        files = {
+            key: file for key, file in files.items() if file == candidates.get(key)
+        }
     elif action == "clear":
         files.clear()
         excluded.clear()

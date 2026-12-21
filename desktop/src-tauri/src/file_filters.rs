@@ -8,6 +8,10 @@ use tauri::State;
 pub struct Criteria {
     source: Option<String>,
     category: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    extensions: Option<Vec<String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    review_media: Option<bool>,
     name: String,
     exact_name: bool,
     min_bytes: Option<u64>,
@@ -42,8 +46,29 @@ pub struct Candidate {
 pub struct Matches {
     serial: String,
     matching: Vec<String>,
+    count: u64,
+    bytes: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    comparison_max_bytes: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    formats: Option<std::collections::BTreeMap<String, FormatTotals>>,
+    #[serde(default)]
+    alternatives: Vec<Alternative>,
     uncertain: Vec<String>,
     dates: std::collections::HashMap<String, Evidence>,
+}
+
+#[derive(Serialize, Deserialize)]
+struct Alternative {
+    relax: String,
+    criteria: Criteria,
+    count: u64,
+}
+
+#[derive(Serialize, Deserialize)]
+struct FormatTotals {
+    count: u64,
+    bytes: u64,
 }
 
 #[derive(Serialize, Deserialize)]

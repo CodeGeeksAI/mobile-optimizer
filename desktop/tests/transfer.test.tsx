@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { afterEach, expect, test } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 import { cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
@@ -11,6 +11,7 @@ import type { FileSelection } from "../src/useSelection";
 afterEach(() => {
   cleanup();
   clearMocks();
+  vi.unstubAllGlobals();
 });
 
 const serial = "FAKE123";
@@ -110,6 +111,30 @@ test("switching to move requires a new plan and explicitly warns about identical
   expect(applied).toEqual(["move-plan"]);
 });
 
+test("stop targets only the active plan and waits for the engine to pause", async () => {
+  const user = userEvent.setup();
+  const paused = vi.fn();
+  let finish!: (result: Transfer) => void;
+  const running = new Promise<Transfer>(resolve => { finish = resolve; });
+  const calls: string[] = [];
+  mockIPC((command, data) => {
+    calls.push(command);
+    if (command === "transfer_run") return running;
+    expect(command).toBe("transfer_stop");
+    expect(data).toEqual({ serial, mode: "copy", plan: preview.plan });
+  });
+  render(<TransferActions selection={selected} language="it" editing={false} initialReview={preview} onPause={paused} />);
+  await user.click(screen.getByText("Conferma copia"));
+  await user.click(await screen.findByText("Ferma trasferimento"));
+  expect(screen.getByRole<HTMLButtonElement>("button", { name: "Arresto in corso…" }).disabled).toBe(true);
+  expect(paused).not.toHaveBeenCalled();
+  finish({ ...preview, status: "paused", cause: "stopped", items: [{ ...preview.items[0], outcome: "pending" }] });
+  await screen.findByText("Trasferimento in pausa");
+  expect(screen.getByText("In attesa")).toBeTruthy();
+  expect(paused).toHaveBeenCalledOnce();
+  expect(calls).toEqual(["transfer_run", "transfer_stop"]);
+});
+
 test("reopen a paused transfer, reconnect the disk, review before resuming the same job", async () => {
   const user = userEvent.setup();
   let connected = false;
@@ -134,11 +159,104 @@ test("reopen a paused transfer, reconnect the disk, review before resuming the s
   expect(screen.queryByText("Riprendi")).toBeNull();
   first.unmount();
   connected = true;
-  render(<PendingTransfers serial={serial} language="en" />);
+  const second = render(<PendingTransfers serial={serial} language="en" />);
   await user.click(await screen.findByText("Resume"));
   expect(await screen.findByText(file.path)).toBeTruthy();
   expect(completed).toBe(false);
+  second.rerender(<PendingTransfers serial={serial} language="en"
+    reviewScope={{ partial: false, excluded: 0, uncertain: 0 }} />);
+  expect(screen.queryByText("Confirm resume")).toBeNull();
+  await user.click(await screen.findByText("Resume"));
   await user.click(screen.getByText("Confirm resume"));
   expect(await screen.findByText("Copied and verified")).toBeTruthy();
   expect(completed).toBe(true);
+});
+
+test("inspect and forget an explicitly saved folder across sessions without approving a transfer", async () => {
+  const applied = bridge();
+  const user = userEvent.setup();
+  const actions = <TransferActions selection={selected} language="en" editing={false} />;
+  const first = render(actions);
+  await user.click(screen.getByText("Copy"));
+  await user.click(await screen.findByText("Choose folder"));
+  await user.click(await screen.findByText("Remember for this phone"));
+  await screen.findByText("Saved on this computer");
+  first.unmount();
+  const second = render(actions);
+  await user.click(screen.getByText("Copy"));
+  await screen.findByText(folder);
+  await user.click(await screen.findByText("Forget saved folder"));
+  expect(screen.queryByText(folder)).toBeNull();
+  second.unmount();
+  render(actions);
+  await user.click(screen.getByText("Copy"));
+  await screen.findByText("Choose folder");
+  expect(screen.queryByText(folder)).toBeNull();
+  expect(applied).toEqual([]);
+});
+
+test("settings explicitly register, inspect, rename and forget a mounted folder without a transfer", async () => {
+  const { Settings } = await import("../src/Settings");
+  vi.stubGlobal("localStorage", { getItem: () => null });
+  const user = userEvent.setup();
+  const changes: unknown[] = [];
+  let name = "";
+  mockIPC((command, data) => {
+    if (command === "choose_folder") return folder;
+    expect(command).toBe("named_destinations");
+    const payload = data as { serial: string; change?: { action: string; name?: string } };
+    expect(payload.serial).toBe(serial);
+    if (payload.change) {
+      changes.push(payload.change);
+      name = payload.change.name ?? "";
+    }
+    return { serial, aliases: name ? [{ id: "local", name, destination: folder,
+      status: "ready", capacity_bytes: 8192, free_bytes: 4096 }] : [] };
+  });
+  render(<Settings language="it" locale="it" setLocale={() => {}} theme="system" setTheme={() => {}} serial={serial} />);
+  await user.click(screen.getByText("Destinazioni con nome"));
+  const field = await screen.findByLabelText("Nome destinazione");
+  await user.type(field, "NAS");
+  await user.click(screen.getByText("Scegli cartella montata"));
+  await screen.findByText(folder);
+  expect(changes).toEqual([]);
+  await user.click(screen.getByText("Registra destinazione"));
+  await screen.findByText(/liberi su/);
+  await user.click(screen.getByText("Rinomina NAS"));
+  await user.clear(field);
+  await user.type(field, "Archivio");
+  await user.click(screen.getByText("Rinomina"));
+  await user.click(await screen.findByText("Dimentica nome Archivio"));
+  expect(screen.queryByText(folder)).toBeNull();
+  expect(changes).toEqual([
+    { action: "register", name: "NAS", folder },
+    { action: "rename", id: "local", name: "Archivio" },
+    { action: "forget", id: "local" },
+  ]);
+});
+
+test("an unresolved suggestion waits for a choice, and a named transfer never falls back to a preference", async () => {
+  const user = userEvent.setup();
+  const calls: string[] = [];
+  mockIPC((command, data) => {
+    calls.push(command);
+    if (command === "transfer_destination") return { serial, destination: "/other", free_bytes: 1024 };
+    if (command === "named_destinations") return { serial, aliases: [
+      { id: "offline", name: "Drive", destination: "/disconnected", status: "unavailable", capacity_bytes: null, free_bytes: null },
+      { id: "local", name: "NAS", destination: folder, status: "ready", capacity_bytes: 8192, free_bytes: 4096 },
+    ] };
+    expect(data).toMatchObject({ serial, mode: "move", alias: "NAS" });
+    if (command === "transfer_plan") return { ...preview, mode: "move", destination: "/other" };
+    throw new Error(command);
+  });
+  render(<TransferActions selection={selected} language="en" editing={false} suggestion={{ operation: "move" }} />);
+  const button = await screen.findByRole<HTMLButtonElement>("button", { name: "Review move" });
+  expect(button.disabled).toBe(true);
+  await user.click(screen.getByText("Named destinations"));
+  expect((await screen.findByRole<HTMLButtonElement>("button", { name: "Use Drive" })).disabled).toBe(true);
+  await user.click(screen.getByText("Use NAS"));
+  await user.click(button);
+  await screen.findByText(/Check this name in Settings/);
+  expect(screen.queryByText("Confirm move")).toBeNull();
+  expect(calls).toEqual(["named_destinations", "transfer_plan"]);
 });

@@ -11,12 +11,15 @@ import threading
 from mobopt import combined, preview, selection
 from mobopt.android import browser, file_dates
 from mobopt.android.adb import AdbError, select_device
+from mobopt.android.alternatives import Alternatives
 from mobopt.android.file_filters import (
     CATEGORIES,
     SOURCES,
     Criteria,
+    MatchTotals,
     classify,
 )
+from mobopt.assistant import capabilities
 from mobopt.errors import OptimizerError
 from mobopt.render import Report, to_json, to_markdown
 
@@ -44,6 +47,18 @@ def arguments(commands):
     scan.add_argument("--latest", type=int, help="return the N newest matches by date")
     scan.add_argument("--source", choices=SOURCES)
     scan.add_argument("--category", choices=CATEGORIES)
+    scan.add_argument(
+        "--review-media",
+        action="store_true",
+        help="set aside images of uncertain origin before automatic selection",
+    )
+    scan.add_argument(
+        "--extension",
+        dest="extensions",
+        action="append",
+        default=[],
+        help="case-insensitive final suffix, repeat for alternatives (pdf, zip, gpx)",
+    )
     scan.add_argument("--name", default="", help="case-insensitive filename substring")
     scan.add_argument(
         "--exact-name", action="store_true", help="match the full name or stem"
@@ -106,10 +121,13 @@ def filtered_snapshot(request: dict, expected_serial: str | None) -> Report:
                             "use the timestamps from the original scan"
                         )
                     candidates[entry["id"]][key + "_ms"] = stamp
+    alternatives = Alternatives(criteria)
     matching, uncertain = [], []
     dates = {}
     for identity, file in candidates.items():
-        match, evidence = file_dates.evaluate(criteria, file, classify(file["path"]))
+        classified = classify(file["path"], captured=bool(file.get("captured_ms")))
+        match, evidence = file_dates.evaluate(criteria, file, classified)
+        alternatives.consider(match, file, classified)
         if evidence:
             dates[identity] = evidence
             file["date"] = evidence
@@ -120,17 +138,38 @@ def filtered_snapshot(request: dict, expected_serial: str | None) -> Report:
     if criteria.limit:
         matching.sort(key=lambda identity: criteria.rank(candidates[identity]))
         matching = matching[: criteria.limit]
+    totals = MatchTotals(criteria.extensions)
+    for identity in matching:
+        totals.add(candidates[identity])
     report = Report(
         "Filtered files",
         data={
             "serial": serial,
             "matching": matching,
+            **totals.report(),
             "dates": dates,
             "uncertain": uncertain,
             "criteria": criteria.report(),
         },
     )
-    report.notes.append(f"{len(matching)} matches, {len(uncertain)} uncertain.")
+    report.notes.append(
+        f"{totals.count} matches, {totals.bytes} bytes, {len(uncertain)} uncertain."
+    )
+    # Compare only the final matches, across all pages. The desktop supplies
+    # the active serial and discards results on disconnection.
+    if len(matching) > 1:
+        tools = capabilities.catalog(connected=bool(expected_serial), profile=False)
+        tool = tools.get("files")
+        if (
+            tool
+            and tool["available"]
+            and not tool["side_effects"]
+            and "chart" in tool["views"]
+        ):
+            largest = max(candidates[key]["size"] for key in matching)
+            if any(candidates[key]["size"] < largest for key in matching):
+                report.data["comparison_max_bytes"] = largest
+    alternatives.publish(report)
     return report
 
 
@@ -166,6 +205,8 @@ def run(args) -> int:
             args.exclude_year,
             args.largest,
             args.latest,
+            extensions=args.extensions,
+            review_media=args.review_media,
         )
         device = select_device(args.serial)
         emit = (lambda data: event("batch", data)) if args.stream else None
@@ -181,7 +222,10 @@ def run(args) -> int:
         }
         report = Report("Shared files", data=data)
         message = "scan cancelled" if cancelled else str(problem)
-        print(f"error: {message}", file=sys.stderr)
+        print(
+            f"error: {message}. Check phone access and repeat files scan.",
+            file=sys.stderr,
+        )
         result = 130 if cancelled else 2
     if args.json and args.stream:
         event("final", report.data)

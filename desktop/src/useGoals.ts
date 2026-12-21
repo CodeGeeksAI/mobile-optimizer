@@ -1,29 +1,50 @@
-import { useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import type { FileProposal, Proposal } from "./assistantBridge";
 import type { Criteria, useFileFilters } from "./fileFilters";
-import type { ScanEvent } from "./useFileScan";
+import type { Scan, useFileScan } from "./useFileScan";
+import type { FileMeasurement } from "./fileTotals";
 import type { FileSelection, useSelection } from "./useSelection";
+import { review, type Transfer } from "./transferBridge";
 import type { View } from "./App";
 
 interface Context {
   criteria?: Criteria;
   count: number;
+  visibleCount?: number;
+  sameSet?: boolean;
+  visible?: FileMeasurement;
+  marked?: FileMeasurement;
   busy: boolean;
   canUndo: boolean;
 }
-type FileProgress = "scanning" | "filtering" | "largest" | "largestVideos" | "latest" | "selecting";
-interface Request { question?: string; proposal: FileProposal }
+type FileProgress = "scanning" | "filtering" | "largest" | "largestVideos" | "latest" | "selecting" | "preparing";
+interface Request {
+  question?: string;
+  proposal: FileProposal;
+  revisit?: FileMeasurement["view"];
+  rescan?: boolean;
+  done?: (error?: string, measurement?: FileMeasurement) => void;
+}
 
 // The owner can keep editing while the provider answers. Snapshot identity
 // changes on edits, navigation, a new scan or leaving this phone's workspace.
-export function useGoals(view: View, show: (view: View) => void) {
+export function useGoals(view: View, show: (view: View) => void, filesOpened: boolean) {
   const snapshot = useRef<Context>({ count: 0, busy: false, canUndo: false });
   const [request, dispatch] = useState<Request>();
+  const [conversationRevision, setConversationRevision] = useState(0);
+  const [replacement, setReplacement] = useState<"ask" | "replace">();
+  const [partial, setPartial] = useState<{ measurement: FileMeasurement; review: () => void; rescan: () => void }>();
   const [progress, setProgress] = useState<FileProgress>();
   useLayoutEffect(() => () => { snapshot.current = { ...snapshot.current }; }, [view]);
 
-  function accept(start: Context, question: string, proposal: Proposal) {
+  function accept(start: Context, question: string, proposal: Proposal, revisit?: FileMeasurement["view"], rescan = false) {
+    if (revisit && proposal.action !== "show") throw "unrecoverable";
     if (start !== snapshot.current || start.busy) throw "stale";
+    if (proposal.action === "measure") {
+      const result = proposal.scope === "visible" ? start.visible : proposal.scope === "marked" ? start.marked : undefined;
+      if (!result) throw "clarify";
+      return result;
+    }
     if (proposal.action === "navigate") {
       if (!["overview", "storage", "files"].includes(proposal.view)) throw "clarify";
       show(proposal.view);
@@ -33,78 +54,122 @@ export function useGoals(view: View, show: (view: View) => void) {
     if (proposal.action === "undo") {
       if (!start.canUndo) throw "nothing";
     } else if (proposal.action === "prepare") {
+      if (proposal.destination_alias !== undefined && (proposal.operation === "delete" ||
+          typeof proposal.destination_alias !== "string" || !proposal.destination_alias.trim())) throw "clarify";
+      if (proposal.scope === "visible" && (!start.visibleCount || !proposal.criteria)) throw "clarify";
+      if (proposal.scope === "marked" && (!start.count || proposal.criteria)) throw "clarify";
       if (proposal.delete_category !== undefined && (proposal.delete_category !== "screenshot" ||
           proposal.operation === "delete" || proposal.target_bytes !== undefined ||
-          proposal.criteria?.category !== "image")) throw "clarify";
+          !["image", "photo-or-screenshot"].includes(proposal.criteria?.category ?? ""))) throw "clarify";
       if (proposal.target_bytes !== undefined &&
           (!Number.isSafeInteger(proposal.target_bytes) || proposal.target_bytes < 1 || proposal.operation === "delete")) throw "clarify";
       if (!["copy", "move", "delete"].includes(proposal.operation) || (!proposal.criteria && !start.count)) throw "clarify";
-    } else if (!["show", "select", "narrow"].includes(proposal.action) || !proposal.criteria) {
+    } else if (!["show", "select", "add", "narrow", "total"].includes(proposal.action) || !proposal.criteria) {
       throw "clarify";
     }
-    dispatch({ question, proposal });
-    show("files");
+    return new Promise<FileMeasurement | undefined>((resolve, reject) => {
+      dispatch({ question, proposal, revisit, rescan: rescan && filesOpened,
+        done: (error, measurement) => error ? reject(error) : resolve(measurement) });
+    });
   }
 
   function browse(criteria: Criteria) {
     if (snapshot.current.busy) return;
     dispatch({ proposal: { action: "show", criteria } });
-    show("files");
   }
 
-  return { snapshot, request, accept, browse, progress: view === "files" ? progress : undefined, setProgress, consume: () => dispatch(undefined) };
+  function requestUndo() {
+    if (!snapshot.current.busy && !request) dispatch({ proposal: { action: "undo" } });
+  }
+
+  function finish(error?: string, measurement?: FileMeasurement) {
+    if (!request) return;
+    dispatch(undefined);
+    setPartial(undefined);
+    setProgress(undefined);
+    setReplacement(undefined);
+    if (request.proposal.action !== "total" && (!error || error === "stale")) show("files");
+    request.done?.(error, measurement);
+  }
+
+  function revise() {
+    snapshot.current = { ...snapshot.current };
+    finish("stale");
+  }
+
+  function changeConversation() {
+    finish("stopped");
+    setConversationRevision(value => value + 1);
+  }
+
+  return { snapshot, request, accept, browse, partial, setPartial, requestUndo, progress, setProgress, finish, revise, replacement, setReplacement,
+    conversationRevision, changeConversation, preview: !!request && !filesOpened, stop: () => finish("stopped") };
 }
 
 export type Goals = ReturnType<typeof useGoals>;
 type Filters = ReturnType<typeof useFileFilters>;
 type Selection = ReturnType<typeof useSelection>;
-type ScanStatus = Extract<ScanEvent, { event: "batch" }>["data"]["status"];
 type Suggestion = Extract<FileProposal, { action: "prepare" }>;
+type PlanStage = "draft" | "review";
+export type PlanListener = (stage?: PlanStage) => void;
+
+export function usePlanStage(listener?: PlanListener, stage?: PlanStage) {
+  useLayoutEffect(() => {
+    if (!stage || !listener) return;
+    listener(stage);
+    return () => listener(undefined);
+  }, [listener, stage]);
+}
+
 interface Snapshot {
   criteria?: Criteria;
+  result?: Filters["result"];
+  within?: Filters["within"];
   draft: Filters["draft"];
   selection?: FileSelection;
   question?: string;
   suggestion?: Suggestion;
 }
 
-interface Waiting {
-  before: Snapshot;
-  draft: Filters["draft"];
-  proposal: Exclude<FileProposal, { action: "undo" }>;
-}
-
 export function useFileGoals(goals: Goals | undefined, filters: Filters, selection: Selection,
-  status: ScanStatus, busy: boolean, active: boolean) {
-  const { draft, applied, matching } = filters;
+  scanner: ReturnType<typeof useFileScan>, busy: boolean, active: boolean, refresh: () => void) {
+  const { scan } = scanner;
+  const { status, gaps, gap_reasons } = scan;
+  const { draft, applied } = filters;
   const current = selection.selection;
   const [description, describe] = useState<{ text?: string; criteria?: Criteria }>();
   const question = description?.criteria === applied ? description?.text : undefined;
   const [suggestion, suggest] = useState<Suggestion>();
-  const [waiting, wait] = useState<Waiting>();
+  const [plan, setStage] = useState<PlanStage>();
+  // Hand a prepared preview to the newly mounted controls once. Undo and
+  // reopening an edited draft must never resurrect that plan.
+  const [initialReview, setInitialReview] = useState<Transfer | null>();
+  const setPlan = useCallback((stage?: PlanStage) => {
+    if (stage) setInitialReview(undefined);
+    setStage(stage);
+  }, []);
   const [undoPoint, remember] = useState<{ before: Snapshot; after: FileSelection | undefined; draft: Filters["draft"] }>();
   const [revision, resetReview] = useState(0);
   const canUndo = Boolean(undoPoint && undoPoint.after === current && undoPoint.draft === draft);
-  // Keep the command field busy after interpretation, through the actual file work.
-  const setProgress = goals?.setProgress;
-  useLayoutEffect(() => {
-    if (!active || !setProgress) return;
-    if (applied && status === "scanning") setProgress("scanning");
-    else if (filters.pending && applied?.largest) setProgress(applied.category === "video" ? "largestVideos" : "largest");
-    else if (filters.pending && applied?.latest) setProgress("latest");
-    else if (filters.pending) setProgress("filtering");
-    else if (selection.busy) setProgress("selecting");
-    else setProgress(undefined);
-    return () => setProgress(undefined);
-  }, [active, applied, status, filters.pending, selection.busy, setProgress]);
-
-  const ref = goals?.snapshot;
+  const ref = goals?.preview ? undefined : goals?.snapshot;
   useLayoutEffect(() => {
     if (!ref) return;
-    ref.current = { criteria: applied, count: current?.count ?? 0, busy: busy || !!waiting,
+    const ready = !filters.pending && !filters.failed && (status === "complete" || status === "partial");
+    const visible = active && ready ? filters.matching : [];
+    // File IDs are path-based. A rescan can find a changed file at the same path.
+    const marks = new Map(current?.files.map(file => [file.id, file]));
+    const sameSet = !!marks.size && marks.size === visible.length && visible.every(file => {
+      const match = marks.get(file.id);
+      return match?.size === file.size && match.modified === file.modified;
+    });
+    ref.current = { criteria: applied, count: marks.size, busy, visibleCount: visible.length, sameSet,
+      visible: ready ? { scope: "visible", count: filters.matching.length, status, gaps, gap_reasons,
+        bytes: filters.result?.bytes ?? scan.bytes, extensions: applied?.extensions, uncertain: filters.uncertain.length } : undefined,
+      marked: current ? { scope: "marked", count: current.count, bytes: current.bytes, gaps, gap_reasons,
+        status: current.scope?.status ?? status } : undefined,
       canUndo: canUndo || !!current?.previous };
     return () => { ref.current = { count: 0, busy: false, canUndo: false }; };
-  }, [ref, applied, draft, current, busy, waiting, canUndo]);
+  }, [ref, applied, draft, current, busy, canUndo, plan, active, status, filters.matching, filters.pending, filters.failed]);
 
   function undo() {
     if (busy) return;
@@ -114,7 +179,7 @@ export function useFileGoals(goals: Goals | undefined, filters: Filters, selecti
     }
     const { before } = undoPoint;
     selection.restore(before.selection);
-    filters.show(before.criteria);
+    filters.show(before.criteria, before.result, before.within);
     filters.setDraft(before.draft);
     describe({ text: before.question, criteria: before.criteria });
     suggest(before.suggestion);
@@ -123,55 +188,153 @@ export function useFileGoals(goals: Goals | undefined, filters: Filters, selecti
   }
 
   const request = goals?.request;
+  const baseline = useRef<{ request: Request; before: Snapshot } | undefined>(undefined);
   useLayoutEffect(() => {
-    if (!request) return;
-    goals?.consume();
-    if (busy || !active) return;
-    const { proposal } = request;
-    if (proposal.action === "undo") return undo();
-    const before = { criteria: applied, draft, selection: current, question, suggestion };
-    const nextDraft = proposal.criteria ? filters.show(proposal.criteria) ?? draft : draft;
-    describe({ text: request.question, criteria: proposal.criteria ?? applied });
-    remember(undefined);
-    // Narrowing changes the selection, which already invalidates the plan.
-    // Preserve the owner's current operation and destination in the review.
-    if (proposal.action !== "narrow") {
-      resetReview(n => n + 1);
-      suggest(undefined);
+    if (!request || !goals) return;
+    if (baseline.current?.request !== request) {
+      baseline.current = { request, before: { criteria: applied, draft, selection: current,
+        result: filters.result, within: filters.within, question, suggestion } };
     }
-    if (proposal.action === "show" || !proposal.criteria) {
-      if (proposal.action === "prepare") {
-        const keepGoal = proposal.operation !== "delete" && !proposal.criteria && suggestion?.target_bytes;
+    const { before } = baseline.current;
+    const { proposal } = request;
+    const total = proposal.action === "total";
+    if ((!active && !total) || busy || draft !== before.draft || applied !== before.criteria || current !== before.selection) {
+      return goals.finish("stale");
+    }
+    // Refining a draft keeps its destination. Once a review exists, even
+    // narrowing the selection would invalidate the exact plan.
+    const refining = proposal.action === "narrow" ||
+      (proposal.action === "prepare" && proposal.target_bytes && suggestion?.target_bytes) ||
+      (proposal.action === "undo" && canUndo && suggestion && undoPoint?.before.suggestion === suggestion);
+    if (!total && plan && (!refining || plan === "review") && goals.replacement !== "replace") {
+      return goals.setReplacement("ask");
+    }
+    if (proposal.action === "undo" && canUndo) {
+      undo();
+      return goals.finish();
+    }
+    const criteria = proposal.action === "undo" ? undefined : proposal.criteria;
+    const named = proposal.action === "prepare" && proposal.destination_alias;
+    if ((criteria || named) && status === "scanning") return goals.setProgress("scanning");
+
+    // Stage both native responses before publishing anything. An edit, a
+    // different request or a phone switch invalidates both together.
+    let stale = false;
+    const prepare = async (snapshot: Scan) => {
+      if (stale) return;
+      const { status, gaps, gap_reasons } = snapshot;
+      if (proposal.action !== "undo" && (status === "failed" || status === "cancelled")) {
+        return goals.finish(status === "cancelled" ? "scanCancelled" : "scanFailed");
+      }
+      if (proposal.action === "undo") {
+        goals.setProgress("selecting");
+        const restored = await selection.prepare({ action: "undo" });
+        if (stale) return;
+        selection.restore(restored);
+        return goals.finish();
+      }
+      if (criteria?.largest) goals.setProgress(criteria.category === "video" ? "largestVideos" : "largest");
+      else if (criteria?.latest) goals.setProgress("latest");
+      else goals.setProgress(criteria ? "filtering" : "preparing");
+      const frozen = "within_results" in proposal && proposal.within_results;
+      if (frozen && (!applied || filters.pending || filters.failed)) return goals.finish("clarify");
+      const visible = proposal.action === "prepare" && proposal.scope === "visible";
+      if (visible && (filters.pending || filters.failed || !filters.matching.length)) return goals.finish("stale");
+      let scope = frozen || visible ? filters.matching : undefined;
+      if (request.revisit) {
+        // Resolve IDs only against this scan. Never let a new match fill a
+        // missing rank, even if a replacement has the same path or size.
+        const refs = new Map(request.revisit.files.map(file => [file.id, file]));
+        scope = snapshot.files.filter(file => {
+          const ref = refs.get(file.id);
+          return ref?.modified === file.modified && ref.size === file.size;
+        });
+        if (scope.length !== request.revisit.files.length) return goals.finish("unrecoverable");
+      }
+      const result = criteria ? await filters.prepare(criteria, scope, snapshot.files) : undefined;
+      if (stale) return;
+      if (total) {
+        if (!result) return goals.finish("clarify");
+        return goals.finish(undefined, {
+          scope: "visible", count: result.matching.length, bytes: result.bytes, status, gaps, gap_reasons,
+          criteria: proposal.criteria, extensions: proposal.criteria.extensions, uncertain: result.uncertain.length,
+        });
+      }
+      if (request.revisit && result?.matching.length !== request.revisit.files.length) {
+        return goals.finish("unrecoverable");
+      }
+      // Only a successful independent search forgets old marks and exclusions.
+      // Its undo point retains the exact former view, even for zero matches.
+      let after = proposal.action === "show" ? undefined : current;
+      if (result && proposal.action !== "show" && (proposal.action !== "narrow" || current)) {
+        goals.setProgress(proposal.action === "prepare" ? "preparing" : "selecting");
+        const restricted = proposal.action === "prepare" && proposal.target_bytes && current &&
+          (current.count > 0 || current.scope || current.excluded.length);
+        const action = proposal.action === "narrow" || restricted ? "narrow" :
+          proposal.action === "add" ? "add-matching" : "select-matching";
+        // An explicit choice of visible files overrides conflicting marks.
+        // Automatic references still respect manual exclusions.
+        after = await selection.prepare({ action, files: result.matching, scan_status: status },
+          visible && current?.count ? null : current);
+        if (stale) return;
+      }
+      // A prepared edit is only a local snapshot. Wait before committing
+      // any marks or opening a draft from an incomplete search.
+      const uncertain = result?.uncertain.length ?? 0;
+      const excluded = result && after ? Math.max(0, result.matching.length - after.count) : 0;
+      const autoReview = named || (proposal.action === "prepare" && proposal.operation === "delete");
+      const incomplete = status === "partial" || (autoReview && after?.scope && after.scope.status !== "complete");
+      if (after?.count && proposal.action !== "show" &&
+          ((incomplete && (result || autoReview)) || (autoReview && (uncertain || excluded)))) {
+        const measurement: FileMeasurement = { scope: "marked", count: after.count, bytes: after.bytes,
+          status: incomplete ? "partial" : status, gaps, gap_reasons, uncertain, excluded };
+        await new Promise<void>(resolve => goals.setPartial({ measurement, review: resolve, rescan: () => {
+          if (stale) return;
+          goals.finish();
+          refresh();
+        }}));
+        if (stale) return;
+        goals.setPartial(undefined);
+      }
+      if (proposal.action === "prepare" && named && after?.count && proposal.operation !== "delete" &&
+          !proposal.delete_category && !proposal.target_bytes) {
+        goals.setProgress("preparing");
+        // A missing or ambiguous name leaves an editable draft. Never
+        // substitute the last saved folder or submit a confirmation here.
+        const preview = await review(after, proposal.operation, undefined, named).catch(() => null);
+        if (stale) return;
+        setInitialReview(preview);
+      }
+      if (request.rescan) scanner.publish(snapshot);
+      const nextDraft = criteria ? filters.show(criteria, result, scope) ?? draft : draft;
+      if (after !== current) selection.restore(after);
+      describe({ text: request.question, criteria: criteria ?? applied });
+      remember({ before, after, draft: nextDraft });
+      // Narrowing already invalidates the plan. Preserve the operation and destination.
+      if (proposal.action !== "narrow") {
+        resetReview(n => n + 1);
+        suggest(undefined);
+      }
+      if (proposal.action === "prepare" && (after?.count || proposal.target_bytes)) {
+        const keepGoal = proposal.operation !== "delete" && !criteria && suggestion?.target_bytes;
         suggest(keepGoal && !proposal.target_bytes ? { ...proposal, target_bytes: keepGoal } : proposal);
       }
-      remember({ before, after: current, draft: nextDraft });
-    } else {
-      wait({ proposal, before, draft: nextDraft });
+      goals.finish(undefined, result && criteria ? {
+        scope: "visible", count: result.matching.length, bytes: result.bytes, status, gaps, gap_reasons,
+        extensions: criteria.extensions, uncertain: result.uncertain.length,
+        view: { criteria, files: result.matching.map(({ id, size, modified }) => ({ id, size, modified })) },
+      } : undefined);
+    };
+    const ready = (fresh: Scan) => void prepare(fresh).catch(() => { if (!stale) goals.finish("invalid"); });
+    if (request.rescan) {
+      goals.setProgress("scanning");
+      const cancel = scanner.stage(ready);
+      return () => { stale = true; cancel(); };
     }
-  }, [request]);
+    ready(scan);
+    return () => { stale = true; };
+  }, [request, active, busy, draft, applied, current, status, plan, goals?.replacement]);
 
-  useLayoutEffect(() => {
-    if (!waiting) return;
-    const { before, proposal } = waiting;
-    if (!active || busy || draft !== waiting.draft || applied !== proposal.criteria ||
-        current !== before.selection || filters.failed || status === "failed" || status === "cancelled") {
-      wait(undefined);
-      return;
-    }
-    // Never mark an early batch or add files arriving after the snapshot.
-    if (status === "scanning" || filters.pending) return;
-    wait(undefined);
-    // A space target cannot add candidates to a hand-picked selection.
-    const goal = proposal.action === "prepare" && proposal.target_bytes;
-    const restricted = goal && current && (current.count > 0 || current.scope || current.excluded.length);
-    const action = proposal.action === "narrow" || restricted ? "narrow" : "select-matching";
-    void selection.edit({ action, files: matching, scan_status: status }).then(after => {
-      if (!after) return;
-      remember({ before, after, draft });
-      if (proposal.action === "prepare") suggest(after.count || goal ? proposal : undefined);
-      else if (proposal.action !== "narrow") suggest(undefined);
-    });
-  }, [waiting, active, busy, draft, applied, current, status, filters.failed, filters.pending, matching]);
-
-  return { question, suggestion, canUndo, undo, waiting: !!waiting, revision };
+  return { question, suggestion, initialReview, canUndo, undo: plan && goals ? goals.requestUndo : undo,
+    waiting: !!request, revision, setPlan };
 }

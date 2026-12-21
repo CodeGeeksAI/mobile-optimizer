@@ -2,16 +2,19 @@
 
 from __future__ import annotations
 
+import ctypes
 import hashlib
 import json
 import os
 import secrets
 import shutil
 import stat
+import struct
+import sys
 import tempfile
 from pathlib import Path
 
-from mobopt import runlog, selection
+from mobopt import selection, sessions
 from mobopt.errors import OptimizerError
 
 REVIEW = "this plan has changed or belongs to another operation or phone; review again"
@@ -19,7 +22,11 @@ RECONNECT = "reconnect the original folder or choose a destination and review ag
 
 
 def directory(serial: str) -> Path:
-    return runlog.home() / "transfers" / hashlib.sha256(serial.encode()).hexdigest()
+    return (
+        sessions.recovery_home()
+        / "transfers"
+        / hashlib.sha256(serial.encode()).hexdigest()
+    )
 
 
 def write_json(path: Path, data: dict):
@@ -39,7 +46,16 @@ def fingerprint(data: dict) -> str:
     return hashlib.sha256(json.dumps(data, sort_keys=True).encode()).hexdigest()
 
 
-def save(serial: str, mode: str, destination: dict, items: list[dict]):
+def save(
+    serial: str,
+    mode: str,
+    destination: dict,
+    items: list[dict],
+    *,
+    sequence=None,
+    after_transfer=None,
+    archive=None,
+):
     plan = dict(
         serial=serial,
         mode=mode,
@@ -47,12 +63,19 @@ def save(serial: str, mode: str, destination: dict, items: list[dict]):
         items=items,
         nonce=secrets.token_hex(16),
     )
+    if sequence is not None:
+        selection.require(selection.valid_id(sequence), REVIEW)
+        plan["sequence"] = sequence
+    if after_transfer is not None:
+        plan["after_transfer"] = after_transfer
+    if archive is not None:
+        plan["archive"] = archive
     reference = fingerprint(plan)
     write_json(directory(serial) / reference / "plan.json", plan)
     return {**plan, "plan": reference}
 
 
-def load(serial: str, mode: str, reference: str):
+def load(serial: str, mode: str | tuple[str, ...], reference: str):
     selection.require(selection.valid_id(reference), REVIEW)
     try:
         path = directory(serial) / reference / "plan.json"
@@ -60,7 +83,7 @@ def load(serial: str, mode: str, reference: str):
         selection.require(
             fingerprint(plan) == reference
             and plan["serial"] == serial
-            and plan["mode"] == mode,
+            and plan["mode"] in (mode if isinstance(mode, tuple) else (mode,)),
             REVIEW,
         )
         files = selection.exact_files(serial, plan["items"])
@@ -70,25 +93,84 @@ def load(serial: str, mode: str, reference: str):
     return {**plan, "plan": reference}
 
 
-def identify(folder: str) -> dict:
+def volume_identity(path: Path) -> str:
+    """Bind a named folder to its mounted volume, without retaining mount URLs."""
+    if sys.platform == "darwin":
+        # sys/attr.h: ATTR_VOL_INFO | ATTR_VOL_MOUNTEDDEVICE | ATTR_VOL_UUID.
+        # Network volumes may not expose a UUID, so include the mount source.
+        getattrlist = ctypes.CDLL(None).getattrlist
+        for volume_attrs in (0x80048000, 0x80008000):
+            attrs = struct.pack("=HH5I", 5, 0, 0, volume_attrs, 0, 0, 0)
+            data = ctypes.create_string_buffer(4096)
+            if getattrlist(os.fsencode(path), attrs, data, len(data), 0):
+                continue
+            length, offset, source_length = struct.unpack_from("=IiI", data)
+            selection.require(
+                offset >= 8
+                and source_length > 1
+                and 4 + offset + source_length <= length <= len(data),
+                RECONNECT,
+            )
+            return hashlib.sha256(data.raw[:length]).hexdigest()
+        raise OptimizerError(RECONNECT)
+    if hasattr(os, "statvfs"):
+        return str(getattr(os.statvfs(path), "f_fsid", path.stat().st_dev))
+    return str(path.stat().st_dev)
+
+
+def identify(folder: str, *, mounted=False, managed_trash=False) -> dict:
     try:
         path = Path(folder).expanduser().resolve(strict=True)
+        selection.require(
+            not path.is_relative_to(sessions.root().resolve())
+            or (managed_trash and path == sessions.recovery_home().resolve()),
+            "choose a folder outside operator session storage",
+        )
         info = path.stat()
         if not stat.S_ISDIR(info.st_mode):
             raise OSError
-        return dict(
+        destination = dict(
             path=str(path),
             device=info.st_dev,
             inode=info.st_ino,
             birth=getattr(info, "st_birthtime", None),
         )
+        if mounted:
+            destination["volume"] = volume_identity(path)
+        return destination
     except (RuntimeError, ValueError, OSError) as exc:
         raise OptimizerError(RECONNECT) from exc
 
 
 def validate(destination: dict) -> Path:
-    selection.require(destination == identify(destination["path"]), RECONNECT)
-    return Path(destination["path"])
+    path = Path(destination["path"])
+    current = identify(str(path), mounted="volume" in destination, managed_trash=True)
+    identity = {
+        k: v
+        for k, v in destination.items()
+        if k not in {"alias", "registration", "name", "template"}
+    }
+    selection.require(identity == current, RECONNECT)
+    return path
+
+
+def capacity(destination: dict):
+    path = validate(destination)
+    selection.require(os.access(path, os.R_OK | os.W_OK | os.X_OK), RECONNECT)
+    try:
+        usage = shutil.disk_usage(path)
+        selection.require(
+            selection.measured(getattr(usage, "total", None))
+            and usage.total > 0
+            and selection.measured(getattr(usage, "free", None))
+            and usage.free <= usage.total,
+            "capacity unavailable; reconnect the volume and review again",
+        )
+        return usage
+    except OSError as exc:
+        raise OptimizerError(
+            "capacity unavailable; reconnect the volume and review again"
+        ) from exc
 
 
 def available(destination: dict) -> int:

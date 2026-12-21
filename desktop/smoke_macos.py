@@ -55,6 +55,31 @@ def smoke(root: Path) -> None:
         **common,
         check=True,
     )
+    # Exercise the installed engine without a provider, a phone or a system Python.
+    for question, action in (
+        ("ci sono dei pdf?", "show"),
+        ("spostami tutte le foto sulla nas", "prepare"),
+    ):
+        result = subprocess.run(
+            [*command, "assistant", "propose"],
+            input=json.dumps({"question": question}).encode(),
+            capture_output=True,
+            check=True,
+            **common,
+        )
+        answer = json.loads(result.stdout)["data"]
+        proposal = answer["proposal"]
+        if proposal["action"] != action or answer.get("shared"):
+            raise SystemExit("Unexpected offline assistant response")
+        if action == "show" and proposal["criteria"].get("extensions") != ["pdf"]:
+            raise SystemExit("Missing PDF filter")
+        if action == "prepare" and (
+            proposal.get("operation") != "move"
+            or proposal["criteria"].get("category") != "photo"
+            or proposal.get("destination_alias", "").casefold() != "nas"
+        ):
+            raise SystemExit("Missing photo scope or NAS destination")
+    print("Offline PDF search and NAS preparation passed.")
     expect("missing_adb", "doctor")
     expect("confirmation_required", "setup", "adb")
     if (state / "platform-tools").exists():

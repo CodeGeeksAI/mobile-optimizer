@@ -1,6 +1,7 @@
 .assistant { position: relative; z-index: 3; }
 .assistant-connected { width: 9px; height: 9px; border-radius: 50%; background: #16a34a; }
 .assistant-actions { display: flex; gap: 10px; }
+.plan-replacement { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
 .assistant-actions button { padding: 6px 12px; border: 1px solid var(--border); gap: 7px; font-size: 13px; font-weight: 600; }
 .assistant .goal { padding: 10px 12px 10px 18px; margin-top: 15px; }
 .assistant .goal button { padding: 8px; border-radius: 50%; }
@@ -48,7 +49,7 @@
 .assistant-answer { max-height: 28vh; overflow: auto; overflow-wrap: anywhere; white-space: pre-wrap; }
 .assistant-answer button { float: right; padding: 4px; }
 
-.assistant-usage { font-size: 13px; }
+.assistant-usage { margin-top: 6px; max-height: 28vh; overflow: auto; font-size: 13px; }
 .assistant-usage summary { color: var(--accent); cursor: pointer; }
 .assistant-usage dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 5px 12px; }
 .assistant-usage dd { margin: 0; overflow-wrap: anywhere; }
@@ -63,3 +64,32 @@
 .conversations input { width: auto; }
 .conversations fieldset button { font-size: 13px; padding: 7px 10px; background: var(--sidebar); color: var(--accent); }
 .conversations article { background: var(--panel); padding: 12px; border-radius: 10px; overflow-wrap: anywhere; white-space: pre-wrap; }
+
+.assistant .goal .stop-request {
+  border-radius: 10px;
+  color: var(--accent);
+  white-space: nowrap;
+  font-size: 13px;
+}
+
+.assistant-disclosure {
+  display: grid; gap: 8px; margin-top: 10px; padding: 12px;
+  background: var(--panel); border-radius: 10px; font-size: 14px;
+}
+.assistant-disclosure summary { color: var(--accent); cursor: pointer; }
+.assistant-disclosure pre, .disclosure-question {
+  max-height: 20vh; margin: 0; overflow: auto; overflow-wrap: anywhere;
+  white-space: pre-wrap; padding: 8px; background: var(--canvas); border-radius: 6px;
+}
+
+.saved-phrases summary { color: var(--accent); cursor: pointer; }
+.saved-phrases fieldset { margin-top: 10px; }
+.saved-phrases label { flex-wrap: wrap; }
+.saved-phrases input:not([type="checkbox"]) { flex: 1; min-width: 12em; }
+.saved-phrases article button { margin: 6px 6px 0 0; }
+
+@media (max-height: 700px) {
+  .toolbar.assistant { padding: 10px 20px; }
+  .assistant .goal { margin-top: 8px; padding-block: 5px; }
+  .assistant .assistant-answer { margin-top: 6px; padding-block: 6px; }
+}

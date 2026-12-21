@@ -131,7 +131,9 @@ def resolve(basis, classified, file):
 
 def evaluate(criteria, file, classified):
     match = criteria.match(file["path"], file["size"], classified)
-    if match == "excluded" or not (
+    if match == "excluded":
+        return match, None
+    if not (
         criteria.date_from
         or criteria.date_to
         or criteria.date_basis != "auto"
@@ -139,8 +141,25 @@ def evaluate(criteria, file, classified):
         or criteria.exclude_year
         or criteria.latest
     ):
+        # A plain format list displays modification dates. Missing timestamps
+        # must not drop files when the owner didn't constrain the date.
+        if criteria.extensions:
+            day = local_day(file["modified"])
+            return match, {"day": day, "source": "modified" if day else "missing"}
         return match, None
     day, source = resolve(criteria.date_basis, classified, file)
+    # Android can index a camera photo in Downloads without a download
+    # record. Only a general recency request can use the actual capture.
+    if (
+        criteria.latest
+        and criteria.category == "photo"
+        and criteria.date_basis == "auto"
+        and not criteria.source
+        and source == "download-record"
+        and not day
+        and file.get("captured")
+    ):
+        day, source = resolve("capture", classified, file)
     evidence = {"day": day, "source": source}
     if not valid_day(day):
         return "uncertain", {

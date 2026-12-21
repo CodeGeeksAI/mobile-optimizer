@@ -74,18 +74,21 @@ def profile_report(serial: str | None, name: str | None, confirm: bool) -> Repor
     report = Report("Phone profiles")
     if name is not None:
         name = name.strip()
-        if not serial or not name.isprintable() or not 1 <= len(name) <= 64:
+        if not serial or len(name) > 64 or (name and not name.isprintable()):
             raise OptimizerError(
-                "provide --serial and a printable name of 1–64 characters"
+                "provide --serial and up to 64 printable characters for --name"
             )
         if confirm:
             updated = saved_profiles(rename=(name, serial))
             profiles = [item for item in updated if item["serial"] == serial]
-            report.notes.append("Name saved on this computer.")
-        else:
             report.notes.append(
-                f"Dry run: rename {serial} to {name}. Add --confirm to save."
+                "Name saved on this computer." if name else "Local name cleared."
             )
+        else:
+            action = (
+                f"rename {serial} to {name}" if name else f"clear the name for {serial}"
+            )
+            report.notes.append(f"Dry run: {action}. Add --confirm to save.")
     report.data = {"profiles": profiles}
     report.tables.append(
         Table(

@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
+import re
 from dataclasses import asdict, dataclass
 from pathlib import PurePosixPath
 
 from mobopt.android.file_dates import check_dates
-from mobopt.android.files import category_of
+from mobopt.android.files import CATEGORY_EXTENSIONS, IMAGES, category_of
 from mobopt.errors import OptimizerError
 
 SOURCES = (
@@ -21,7 +22,11 @@ SOURCES = (
 )
 CATEGORIES = (
     "image",
+    "photo",
     "camera-photo",
+    "chat-photo",
+    "photo-or-screenshot",
+    "media",
     "screenshot",
     "screen-recording",
     "video",
@@ -56,7 +61,59 @@ MESSAGING_ROOTS = (
 SCREEN_RECORDINGS = {"screen recordings", "screenrecordings", "screen recorder"}
 
 
-def classify(path: str) -> dict:
+CHAT_IMAGES = {
+    "whatsapp": "whatsapp images",
+    "whatsapp-business": "whatsapp business images",
+    "telegram": "telegram images",
+}
+PHOTO_FORMATS = {"jpg", "jpeg", "heic", "heif", "dng"}
+CAMERA_NAME = re.compile(r"(?:(?:img|pxl|mvimg|dsc)[_-]?\d+(?:[-_]\d+)*|\d{8}_\d{6})")
+WHATSAPP_NAME = re.compile(r"img-\d{8}-wa\d+")
+PHOTO_EVIDENCE = {
+    "camera-name": "Camera folder and camera filename",
+    "camera-capture": "Camera folder and capture metadata",
+    "chat-folder": "Chat image folder and photo format",
+    "chat-name": "WhatsApp media folder and app filename",
+    "capture-name": "Capture metadata and camera filename",
+    "screen-folder": "Screenshots folder",
+    "screen-hint": "Screenshot hint outside a Screenshots collection",
+    "unknown": "Insufficient evidence of photo origin",
+}
+PHOTO_NOTE = (
+    "Photos use JPEG, HEIC, HEIF or DNG with camera or chat evidence. "
+    "Elsewhere both a camera filename and capture metadata are required. "
+    "No visual content is recognized."
+)
+
+
+def photo_evidence(origin, folders, relative, filename, captured):
+    if origin == "screenshots":
+        return "screen-folder"
+    if re.search(r"screen[ _-]?shot", filename) or "screenshots" in folders:
+        return "screen-hint"
+    name = PurePosixPath(filename)
+    if name.suffix[1:] not in PHOTO_FORMATS:
+        return "unknown"
+    if origin in CHAT_IMAGES:
+        if relative in ((CHAT_IMAGES[origin],), (CHAT_IMAGES[origin], "sent")):
+            return "chat-folder"
+        if not relative and origin != "telegram" and WHATSAPP_NAME.fullmatch(name.stem):
+            return "chat-name"
+        return "unknown"
+    if WHATSAPP_NAME.fullmatch(name.stem):
+        return "unknown"
+    camera_name = CAMERA_NAME.fullmatch(name.stem)
+    if origin == "camera":
+        if camera_name:
+            return "camera-name"
+        if captured:
+            return "camera-capture"
+    elif camera_name and captured:
+        return "capture-name"
+    return "unknown"
+
+
+def classify(path: str, *, captured: bool = False) -> dict:
     # /sdcard/… and /storage/ABCD-EF01/… are the two supported scan roots.
     parts = PurePosixPath(path.casefold()).parts
     folders = parts[3:-1] if parts[1] == "storage" else parts[2:-1]
@@ -64,11 +121,15 @@ def classify(path: str) -> dict:
     primary = category_of(path)
     base = BASE_CATEGORY[primary]
     categories = [base]
+    if base in {"image", "video", "audio"}:
+        categories.append("media")
     uncertain = []
+    relative = ()
     origin = "shared"
     for prefix, source in MESSAGING_ROOTS:
         if folders[: len(prefix)] == prefix:
             origin = source
+            relative = folders[len(prefix) :]
             categories.append("messaging-media")
             break
     if origin == "shared" and folders:
@@ -77,8 +138,6 @@ def classify(path: str) -> dict:
             categories.append("download")
         elif folders[:2] == ("dcim", "camera") and base in {"image", "video"}:
             origin = "camera"
-            if base == "image":
-                categories.append("camera-photo")
         else:
             root = folders[0]
             screen_folder = (
@@ -95,13 +154,21 @@ def classify(path: str) -> dict:
             ):
                 origin = "screen-recordings"
                 categories.append("screen-recording")
-    # A name alone is a hint, even when the file is in Downloads or a chat folder.
-    if (
-        base == "image"
-        and origin != "screenshots"
-        and filename.startswith("screenshot")
-    ):
-        uncertain.append("screenshot")
+    result = dict(
+        category=primary, origin=origin, categories=categories, uncertain=uncertain
+    )
+    if base == "image":
+        evidence = photo_evidence(origin, folders, relative, filename, captured)
+        result["photo_evidence"] = evidence
+        if evidence == "screen-hint":
+            uncertain.append("screenshot")
+        if origin != "screenshots":
+            target = uncertain if evidence in {"unknown", "screen-hint"} else categories
+            target.append("photo")
+            if origin == "camera":
+                target.append("camera-photo")
+            if origin in CHAT_IMAGES:
+                target.append("chat-photo")
     if (
         base == "video"
         and origin != "screen-recordings"
@@ -113,9 +180,33 @@ def classify(path: str) -> dict:
         )
     ):
         uncertain.append("screen-recording")
-    return dict(
-        category=primary, origin=origin, categories=categories, uncertain=uncertain
-    )
+    return result
+
+
+def extension(path: str) -> str:
+    return PurePosixPath(path).suffix.removeprefix(".").casefold()
+
+
+class MatchTotals:
+    """Count only accepted identities, after any ranking and limit."""
+
+    def __init__(self, extensions=()):
+        self.count = self.bytes = 0
+        self.formats = {key: {"count": 0, "bytes": 0} for key in extensions}
+
+    def add(self, file):
+        self.count += 1
+        self.bytes += file["size"]
+        if self.formats:
+            group = self.formats[extension(file["path"])]
+            group["count"] += 1
+            group["bytes"] += file["size"]
+
+    def report(self):
+        data = {"count": self.count, "bytes": self.bytes}
+        if self.formats:
+            data["formats"] = {key: group.copy() for key, group in self.formats.items()}
+        return data
 
 
 @dataclass(frozen=True)
@@ -134,6 +225,16 @@ class Criteria:
     exclude_year: int | None = None
     largest: int | None = None
     latest: int | None = None
+    extensions: tuple[str, ...] = ()
+    review_media: bool = False
+
+    @property
+    def may_include_images(self):
+        if self.category not in {None, "image", "media", "messaging-media", "download"}:
+            return False
+        return not self.extensions or not CATEGORY_EXTENSIONS[IMAGES].isdisjoint(
+            self.extensions
+        )
 
     @property
     def limit(self):
@@ -152,6 +253,17 @@ class Criteria:
         return -file["size"], file["path"]
 
     def __post_init__(self):
+        if type(self.review_media) is not bool:
+            raise OptimizerError("use a boolean for media review")
+        if not isinstance(self.extensions, (list, tuple)) or any(
+            not isinstance(value, str) or not re.fullmatch(r"\.?\w[\w+-]{0,254}", value)
+            for value in self.extensions
+        ):
+            raise OptimizerError(
+                "provide a list of final file extensions, e.g. pdf, zip"
+            )
+        suffixes = (value.removeprefix(".").casefold() for value in self.extensions)
+        object.__setattr__(self, "extensions", tuple(dict.fromkeys(suffixes)))
         if self.largest is not None and self.latest is not None:
             raise OptimizerError("choose either largest or latest")
         for limit in (self.largest, self.latest):
@@ -184,6 +296,12 @@ class Criteria:
 
     def report(self) -> dict:
         fields = asdict(self)
+        if not self.review_media:
+            del fields["review_media"]
+        if self.extensions:
+            fields["extensions"] = list(self.extensions)
+        else:
+            del fields["extensions"]
         if self.largest is None:
             del fields["largest"]
         if self.latest is None:
@@ -191,6 +309,8 @@ class Criteria:
         return fields
 
     def match(self, path: str, size: int, classified: dict) -> str:
+        if self.extensions and extension(path) not in self.extensions:
+            return "excluded"
         if self.min_bytes is not None and size < self.min_bytes:
             return "excluded"
         if self.max_bytes is not None and size > self.max_bytes:
@@ -209,8 +329,16 @@ class Criteria:
                 return "excluded"
         if self.source is not None and self.source != classified["origin"]:
             return "excluded"
-        if self.category is None or self.category in classified["categories"]:
+        if self.category == "photo-or-screenshot":
+            if "screenshot" in classified["categories"]:
+                return "match"
+            category = "photo"
+        else:
+            category = self.category
+        if category is None or category in classified["categories"]:
+            if self.review_media and "photo" in classified["uncertain"]:
+                return "uncertain"
             return "match"
-        if self.category in classified["uncertain"]:
+        if category in classified["uncertain"]:
             return "uncertain"
         return "excluded"

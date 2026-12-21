@@ -1,6 +1,6 @@
 # 09. Compose common offline requests
 
-**Status:** ready-for-agent
+**Status:** done
 
 [Specification](../spec.md) · [User stories 7, 8, 9, 13, 14, 17](../spec.md#user-stories) · [Testing decisions](../spec.md#testing-decisions)
 
@@ -19,16 +19,28 @@ about risky actions.
 
 ## Acceptance criteria
 
-- [ ] Handle common inflections, pronouns, articles, accents, benign typos and word
+- [x] Handle common inflections, pronouns, articles, accents, benign typos and word
       order. Compose show, select, filter, total and prepare with source, format, date,
       limits and byte units.
-- [ ] Exercise recent photos, video size thresholds, WhatsApp totals, screenshots, PDFs
+- [x] Exercise recent photos, video size thresholds, WhatsApp totals, screenshots, PDFs
       and a 2024 photo move. Keep quoted names local and respect exclusions and
       negation.
-- [ ] A missing destination remains unresolved. Never discard unknown words that change
+- [x] A missing destination remains unresolved. Never discard unknown words that change
       scope or action. Clarify contradictory or uncertain units, dates and verbs.
-- [ ] Assert zero provider calls on supported phrases and the same visible criteria and
+- [x] Assert zero provider calls on supported phrases and the same visible criteria and
       approval boundaries across plugin and desktop.
+
+## Verification
+
+- [CLI examples](../../../../plugins/mobile-optimizer/tests/test_offline_language.py)
+  fail on any provider call. Both provider settings exercise the same Italian and
+  English requests.
+- [Bridge checks](../../../../desktop/src-tauri/src/assistant.rs) preserve criteria
+  and destination aliases. [Desktop tests](../../../../desktop/tests/goals.test.tsx)
+  measure the simulated WhatsApp files, preserve the current view and marks, and
+  stage a 2024 move without starting a transfer.
+- Named destination resolution and automatic review are covered by
+  [17](17-destinations.md) and [18](18-move.md).
 
 ## Blocked by
 

@@ -143,3 +143,83 @@ def test_ask_locally_for_yesterday_and_saved_space(call, optimizer_home):
     call(a, "ask", data={"question": "Activity 2024-02-31"}, fail=True)
     call(a, "ask", data={"question": "Activity", "serial": b}, fail=True)
     assert not (optimizer_home / "conversations").exists()
+
+
+def test_revisit_by_reference_is_bounded_inert_and_scoped(call, optimizer_home):
+    phone = "FAKE:A"
+    turn = dict(question="Private exchange", answer="Private reply")
+    ref = dict(id="a" * 64, modified=42, size=7)
+    view = dict(criteria={"extensions": ["PDF"]}, files=[ref])
+
+    for bad in (
+        {**view, "confirm": True},
+        {**view, "files": [{**ref, "path": "unused"}]},
+        {**view, "files": [ref, ref]},
+        {**view, "criteria": {"action": "move"}},
+        {**view, "criteria": {"name": "/private/path"}},
+    ):
+        call(phone, "append", "--confirm", data={**turn, "view": bad}, fail=True)
+    call(
+        phone,
+        "append",
+        "--confirm",
+        data={**turn, "question": "password: abc"},
+        fail=True,
+    )
+
+    thread = call(phone, "append", "--confirm", data={**turn, "view": view})["id"]
+    for number in range(2, 22):
+        snapshot = (
+            view if number == 2 else dict(criteria={"category": "video"}, files=[ref])
+        )
+        history = call(
+            phone,
+            "append",
+            "--id",
+            thread,
+            "--confirm",
+            data={**turn, "view": snapshot},
+        )
+        assert ref["id"] not in str(history)
+    reopened = call(phone, "open", "--id", thread)
+    assert len(reopened["turns"]) == 21
+    assert "summary" not in reopened["turns"][0]
+    assert sum("summary" in item for item in reopened["turns"]) == 20
+
+    def ask(question):
+        result = call(phone, "ask", "--id", thread, data={"question": question})
+        assert "Private" not in str(result)
+        return result
+
+    assert "view" not in ask("Return to view 1")
+    assert ask("Torna alla vista 2")["view"]["files"] == [ref]
+    assert ask("Go back to the PDFs")["number"] == 2
+    assert ask("Torna ai PDF di prima")["number"] == 2
+    assert ask("previous results")["number"] == 20
+    choices = ask("Torna ai video")
+    assert choices["status"] == "answered" and choices["answer"].count("#") == 3
+    assert ref["id"] not in str(choices) and len(json.dumps(choices)) < 2000
+    call("FAKE_A", "ask", "--id", thread, data={"question": "Torna ai PDF"}, fail=True)
+    call(phone, "delete", "--id", thread, "--confirm")
+    call(phone, "ask", "--id", thread, data={"question": "Torna ai PDF"}, fail=True)
+    assert (
+        ref["id"].encode()
+        not in (optimizer_home / "conversations" / "history.sqlite3").read_bytes()
+    )
+
+
+def test_temporary_lookup_does_not_open_history(call, optimizer_home):
+    summary = dict(number=4, category="photo", count=9, extensions=[])
+    query = dict(question="Torna alle foto", views=[summary])
+    assert call("SAMPLE", "ask", data=query) == {"number": 4, "status": "revisit"}
+    call("SAMPLE", "ask", data={**query, "views": [summary] * 21}, fail=True)
+    assert not (optimizer_home / "conversations").exists()
+
+
+@pytest.mark.parametrize(
+    "question",
+    ['Show PDFs named "activity.pdf"', 'Mostrami i PDF con "attività" nel nome'],
+)
+def test_filename_does_not_trigger_activity(call, question):
+    result = call("FAKE123", "ask", "--connected", data={"question": question})
+    assert result == {"status": "unhandled"}

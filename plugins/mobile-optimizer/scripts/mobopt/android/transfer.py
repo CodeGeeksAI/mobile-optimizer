@@ -6,28 +6,57 @@ import ctypes
 import errno
 import os
 import shlex
+import shutil
 import sys
 import stat
 import tempfile
 from collections import defaultdict
 from pathlib import Path, PurePosixPath
 
-from mobopt import selection, transfer_plan, trash
+from mobopt import selection, sessions, transfer_plan, trash
 from mobopt.android import files, offload
 from mobopt.android.browser import public_path
 
 
-def metadata(device, path: str) -> str:
+def metadata_command(path: str) -> str:
     """Check all path components below the shared root, including the final file."""
     selection.require(public_path(path))
     checks = files.regular_file_condition(path)
     quoted = shlex.quote(path)
-    command = (
+    return (
         f"if {checks}; then "
         f"stat -c '%s:%Y:%d:%i:%Z' {quoted}; "
         f"elif [ ! -e {quoted} ]; then echo missing; else echo changed; fi"
     )
-    return device.shell(command).strip()
+
+
+def metadata(device, path: str) -> str:
+    return device.shell(metadata_command(path)).strip()
+
+
+def check_identities(device, items):
+    """Reject a stale set before copying its first file, without another hash pass."""
+    commands, expected = [], []
+    length = 0
+
+    def check_batch():
+        actual = device.shell("\n".join(commands)).splitlines()
+        selection.require(actual == expected, transfer_plan.REVIEW)
+
+    for item in items:
+        selection.require(item["outcome"] == "ready", transfer_plan.REVIEW)
+        command = metadata_command(item["path"])
+        # Bound each adb argument in bytes, including long UTF-8 filenames.
+        size = len(command.encode()) + 1
+        if commands and length + size > 4096:
+            check_batch()
+            commands, expected = [], []
+            length = 0
+        commands.append(command)
+        expected.append(item["identity"])
+        length += size
+    if commands:
+        check_batch()
 
 
 def evidence(device, item: dict) -> dict:
@@ -62,7 +91,9 @@ def recheck(device, items):
     ]
 
 
-def preview(device, file: dict):
+def preview(device, file: dict, *, preserve_paths=False):
+    if preserve_paths:
+        return dict(**file, target=file["path"].lstrip("/"), **evidence(device, file))
     name = PurePosixPath(file["path"]).name
     if files.category_of(name) in offload.KINDS["all"]:
         year, month, _ = offload.dated(name, file["modified"])
@@ -72,6 +103,9 @@ def preview(device, file: dict):
 
 def index_files(destination: dict, sizes: set[int]):
     by_size = defaultdict(list)
+    if sessions.current():
+        # A previous customer's archive must never count as a verified copy.
+        return by_size
     for folder, directories, names in os.walk(transfer_plan.validate(destination)):
         base = Path(folder)
         directories[:] = [
@@ -93,18 +127,26 @@ def index_files(destination: dict, sizes: set[int]):
 
 
 def verified(destination: dict, path: Path, item: dict):
-    root = transfer_plan.validate(destination)
-    if not path.is_relative_to(root) or path.resolve(strict=True) != path:
-        return False
-    info = path.lstat()
-    return (
-        stat.S_ISREG(info.st_mode)
-        and info.st_dev == destination["device"]
-        and info.st_size == item["size"]
-        and offload.local_sha256(path) == item["digest"]
-        and path.lstat().st_mtime_ns == info.st_mtime_ns
-        and path.lstat().st_ino == info.st_ino
-    )
+    # Some SMB servers report a provisional modification time after utime.
+    # Retry a timestamp-only change once, including a fresh full digest.
+    for _ in range(2):
+        root = transfer_plan.validate(destination)
+        if not path.is_relative_to(root) or path.resolve(strict=True) != path:
+            return False
+        info = path.lstat()
+        if (
+            not stat.S_ISREG(info.st_mode)
+            or info.st_dev != destination["device"]
+            or info.st_size != item["size"]
+            or offload.local_sha256(path) != item["digest"]
+        ):
+            return False
+        after = path.lstat()
+        if not os.path.samestat(info, after) or info.st_size != after.st_size:
+            return False
+        if after.st_mtime_ns == info.st_mtime_ns:
+            return True
+    return False
 
 
 def publish(partial: Path, target: Path):
@@ -114,8 +156,7 @@ def publish(partial: Path, target: Path):
     except OSError as exc:
         if exc.errno not in {errno.ENOTSUP, errno.EPERM, errno.ENOSYS, errno.EACCES}:
             raise
-        # Never stream directly to the final name. On NAS disconnect even
-        # removing a half-written target could fail and block every retry.
+        # Prefer an atomic publication when the mounted volume supports it.
         libc = ctypes.CDLL(None, use_errno=True)
         source, dest = os.fsencode(partial), os.fsencode(target)
         if sys.platform == "darwin" and hasattr(libc, "renamex_np"):
@@ -129,10 +170,27 @@ def publish(partial: Path, target: Path):
             raise
         if failed:
             error = ctypes.get_errno()
-            raise OSError(error, os.strerror(error))
+            if error not in {errno.ENOTSUP, errno.ENOSYS}:
+                raise OSError(error, os.strerror(error))
+
+            # Some SMB mounts reject links and exclusive renames. Only an
+            # exclusive create may claim the final name. Leave an interrupted
+            # target for review rather than risk unlinking a replacement.
+            def private_file(path, flags):
+                return os.open(path, flags, 0o600)
+
+            with (
+                partial.open("rb") as source_file,
+                open(target, "xb", opener=private_file) as output,
+            ):
+                shutil.copyfileobj(source_file, output, length=1024 * 1024)
+                output.flush()
+                os.fsync(output.fileno())
 
 
-def archive(device, item: dict, destination: dict, index, *, on_publish=None):
+def archive(
+    device, item: dict, destination: dict, index, *, on_publish=None, publishing=None
+):
     root = transfer_plan.validate(destination)
     target = root / item["target"]
     selection.require(target.is_relative_to(root) and ".." not in target.parts)
@@ -145,6 +203,8 @@ def archive(device, item: dict, destination: dict, index, *, on_publish=None):
         ):
             return "collision", target
     if os.path.lexists(target):
+        if sessions.current() and publishing != str(target):
+            return "collision", target
         if not target.is_symlink() and verified(destination, target, item):
             return "archived", target
         return "collision", target
@@ -180,14 +240,17 @@ def archive(device, item: dict, destination: dict, index, *, on_publish=None):
         os.utime(target, (item["modified"], item["modified"]), follow_symlinks=False)
         if not verified(destination, target, item):
             return "unverified", target
-        index[item["size"]].append(target)
+        if not sessions.current():
+            index[item["size"]].append(target)
         return "copied", target
     finally:
         if transfer_plan.validate(destination) == root:
             partial.unlink(missing_ok=True)
 
 
-def remove_verified(device, item: dict, destination: dict, archive_path: Path):
+def remove_verified(
+    device, item: dict, destination: dict, archive_path: Path, *, stopping=None
+):
     """Do not infer a removal from an empty adb response or an earlier copy."""
     if not selection.valid_id(item.get("digest")) or not item.get("identity"):
         return "retained"
@@ -197,6 +260,8 @@ def remove_verified(device, item: dict, destination: dict, archive_path: Path):
     if not verified(destination, archive_path, item):
         return "retained"
     transfer_plan.validate(destination)
+    if (stopping or sessions.stopping)():
+        return "retained"
     refused = files.remove_paths(
         device, [item["path"]], files.REMOVE_FILE, expected=item
     )

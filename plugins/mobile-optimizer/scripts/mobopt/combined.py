@@ -5,8 +5,8 @@ from __future__ import annotations
 import json
 import sys
 
-from mobopt import selection
-from mobopt.android.file_filters import CATEGORIES, classify
+from mobopt import selection, transfer_plan
+from mobopt.android.file_filters import CATEGORIES, Criteria, classify
 from mobopt.errors import OptimizerError
 from mobopt.render import BYTES, Column, Report, Table, human_size
 
@@ -40,10 +40,11 @@ def combine(serial, request, mode, category):
     current = selection.snapshot(serial, request["selection"])
     files = current["files"]
     # Reclassify from paths. Never trust the caller's category or uncertain hints.
+    criteria = Criteria(category=category)
     overlaps = {
         file["id"]: file
         for file in files
-        if category in classify(file["path"])["categories"]
+        if criteria.match(file["path"], file["size"], classify(file["path"])) == "match"
     }
     choices = request.get("choices", {})
     selection.require(
@@ -63,6 +64,9 @@ def combine(serial, request, mode, category):
         if choice in assigned:
             assigned[choice].append(file)
     unresolved = len(overlaps) - len(choices)
+    sequence = {}
+    if not unresolved and assigned["transfer"] and assigned["trash"]:
+        sequence["sequence"] = transfer_plan.fingerprint(dict(mode=mode, **assigned))
 
     def partition(key):
         if unresolved:
@@ -74,6 +78,7 @@ def combine(serial, request, mode, category):
             excluded=current["excluded"],
             scope=current["scope"],
             previous=None,
+            **sequence,
             **selection.totals(subset),
         )
 
@@ -108,7 +113,7 @@ def report(args):
             f"Estimated phone space to free: {human_size(data['estimate'])}.",
             "Choose transfer, trash or skip for the undecided files before planning."
             if data["unresolved"]
-            else "Preview each nonempty selection separately. Recheck the remaining plan and ask for fresh approval before each step.",
+            else "Preview each nonempty selection separately. For both steps use delete plan --after-transfer <transfer plan ID>. Recheck and approve each step separately.",
         ]
     )
     if data["conflicts"]:

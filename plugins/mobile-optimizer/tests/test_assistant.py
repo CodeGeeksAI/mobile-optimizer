@@ -70,12 +70,16 @@ def test_preview_and_plain_text_only(monkeypatch, capsys):
     assert invoke(monkeypatch, capsys, "explain", "api", DATA)["status"] == "preview"
     assert not calls
     result = invoke(monkeypatch, capsys, "explain", "api", DATA, "--confirm")
-    assert result["answer"] == "<script>remove()</script>"
+    assert "remove" not in repr(result) and "proposal" not in result
+    assert "Liberi 50 B (5,0%)" in result["answer"]
+    assert "Scansione parziale" in result["answer"]
     assert len(calls) == 1
     sent = calls[0]
     assert "tools" not in sent and sent["store"] is False
     prompt = sent["input"][0]["content"]
-    assert "Quanto spazio" in prompt and "Images" in prompt and "partial" in prompt
+    assert (
+        "Quanto spazio" in prompt and "Images" not in prompt and "partial" not in prompt
+    )
     assert all(
         value not in prompt for value in ("FAKE123", "private", "sdcard", "invented")
     )
@@ -110,7 +114,11 @@ def test_plan_quota_and_private_literals(monkeypatch, capsys):
         invoke(monkeypatch, capsys, "explain", "plan", DATA, "--confirm")["status"]
         == "limit"
     )
-    for query in ("Where is private.jpg?", "FAKE123", "/sdcard/example"):
+    file_request = {**DATA, "question": "Where is private.jpg?"}
+    preview = invoke(monkeypatch, capsys, "explain", "plan", file_request, "--confirm")
+    assert preview["status"] == "preview"
+    assert "private.jpg" not in repr(preview)
+    for query in ("FAKE123", "/sdcard/example"):
         payload = {**DATA, "question": query}
         assert (
             invoke(monkeypatch, capsys, "explain", "plan", payload, "--confirm")[
@@ -216,7 +224,7 @@ def test_claude_is_an_explicit_separate_route(monkeypatch, capsys, reason):
         document = json.loads(body)
         assert "tools" not in document and len(document["messages"]) == 1
         prompt = document["messages"][0]["content"]
-        assert "Quanto spazio" in prompt and "Images" in prompt
+        assert "Quanto spazio" in prompt and "Images" not in prompt
         assert all(
             value not in prompt
             for value in ("FAKE123", "private", "sdcard", "invented")
@@ -249,7 +257,8 @@ def test_claude_is_an_explicit_separate_route(monkeypatch, capsys, reason):
     assert result["provider"] == "claude" and result["status"] == reason
     assert len(sent) == (0 if reason in ("unsupported", "credentials") else 1)
     if reason == "answered":
-        assert result["answer"] == "Hai 50 byte liberi."
+        assert "Liberi 50 B (5,0%)" in result["answer"]
+        assert "Immagini · 3 · 300 B" in result["answer"]
 
 
 def sse(*events):
@@ -462,3 +471,51 @@ def test_local_status_never_refreshes_or_returns_credentials(
     assert status() == "connected"
     signin._write("session.json", {**session, "expires_at": time.time() + 300})
     assert status() == "connected"
+
+
+@pytest.mark.parametrize("question", ["show photos" + " " * 1600, "show photos\x00", 1])
+@pytest.mark.parametrize("step", ["propose", "explain"])
+def test_invalid_question_never_reaches_provider(monkeypatch, capsys, question, step):
+    monkeypatch.setattr(codex, "explain", lambda *_: pytest.fail("unexpected request"))
+    payload = {**DATA, "question": question}
+    result = invoke(monkeypatch, capsys, step, "api", payload, "--confirm")
+    assert result["status"] == "invalid"
+
+
+@pytest.mark.parametrize("answer", ["a" * 64001, "ok\x00", {}, None])
+def test_reject_unsavable_answers(monkeypatch, capsys, answer):
+    monkeypatch.setattr(codex, "explain", lambda *_: {"answer": answer})
+    result = invoke(monkeypatch, capsys, "explain", "api", DATA, "--confirm")
+    assert result["status"] == "rejected"
+    assert "answer" not in result
+
+
+@pytest.mark.parametrize("serial", [{}, {"serial": None}])
+def test_cli_serial_is_protected_even_when_missing_in_report(
+    monkeypatch, capsys, serial
+):
+    payload = {
+        "question": "How much space is free on FAKESERIAL?",
+        "report": {"total_bytes": 1000, "free_bytes": 50, **serial},
+    }
+    monkeypatch.setattr(codex, "explain", lambda *_: pytest.fail("shared serial"))
+    monkeypatch.setattr(sys, "stdin", io.StringIO(json.dumps(payload)))
+    assert (
+        main(
+            [
+                "--serial",
+                "FAKESERIAL",
+                "--json",
+                "assistant",
+                "explain",
+                "--provider",
+                "codex",
+                "--billing",
+                "plan",
+                "--confirm",
+            ]
+        )
+        == 0
+    )
+    data = json.loads(capsys.readouterr().out)["data"]
+    assert data["status"] == "private" and "shared" not in data

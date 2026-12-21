@@ -1,6 +1,6 @@
 # 07. Resolve ambiguous references before review
 
-**Status:** ready-for-agent
+**Status:** done
 
 [Specification](../spec.md) · [User stories 13, 14, 19, 34](../spec.md#user-stories) · [Testing decisions](../spec.md#testing-decisions)
 
@@ -18,15 +18,15 @@ Selection provenance and review authority are safety-critical across both surfac
 
 ## Acceptance criteria
 
-- [ ] For “prendimi i PDF” offer show, select or prepare a copy. Accept an equivalent
+- [x] For “prendimi i PDF” offer show, select or prepare a copy. Accept an equivalent
       typed clarification without repeating the question.
-- [ ] If five files are visible and two different files marked, ask which set to use
+- [x] If five files are visible and two different files marked, ask which set to use
       with counts. When the reference is unique open review directly. Never infer
       approval.
-- [ ] Reproduce seven previously selected images, a fresh five-video view and “cancella
+- [x] Reproduce seven previously selected images, a fresh five-video view and “cancella
       questi”. No old image may reach review. A chat confirmation cannot start
       execution.
-- [ ] When bounds conflict propose the corrected range and wait. If content recognition
+- [x] When bounds conflict propose the corrected range and wait. If content recognition
       is unavailable offer an explicit alternative without applying it or dropping
       conditions.
 

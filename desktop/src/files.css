@@ -14,7 +14,7 @@
   flex-direction: column;
   gap: 10px;
 }
-.file-heading, .file-pager, .file-layout, .file-details dl > div {
+.file-heading, .file-pager, .file-views, .file-layout, .file-details dl > div {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -25,6 +25,10 @@
 .file-browser button:disabled { opacity: .4; cursor: default; }
 .file-browser button svg { width: 17px; height: 17px; }
 .file-layout { background: var(--sidebar); padding: 3px; border-radius: 10px; }
+.compare-sizes { padding: 7px; }
+.compare-sizes[aria-pressed=true] { background: var(--selected); }
+.file-entry meter { display: block; width: 100%; height: 8px; }
+.file-grid .file-entry small { width: 100%; }
 .file-layout button, .file-pager button { padding: 7px 10px; color: var(--muted); border-radius: 8px; }
 .file-layout button[aria-pressed=true] {
   background: var(--canvas);
@@ -107,8 +111,23 @@
 .file-details dt { color: var(--muted); }
 @media (max-width: 1030px) {
   .file-results, .file-details { padding: 16px; }
-  .file-entry, .file-columns { grid-template-columns: 40px minmax(0, 1fr) 83px; }
-  .file-entry small:nth-child(3), .file-columns small:nth-child(2) { display: none; }
+  .file-results h2 { font-size: 21px; }
+  .compare-sizes span { display: none; }
+  .file-results .file-columns { display: flex; padding-left: 90px; gap: 5px; }
+  .file-columns small:nth-child(2)::before { content: "· "; }
+  .file-columns small:last-child { margin-left: auto; }
+  .file-page:not(.file-grid) .file-entry {
+    grid-template-columns: 40px minmax(0, 1fr) 83px;
+    row-gap: 0;
+  }
+  .file-page:not(.file-grid) .file-icon { grid-row: 1 / 3; }
+  .file-page:not(.file-grid) .file-entry small:nth-child(3) { grid-row: 2; grid-column: 2; }
+  .file-page:not(.file-grid) .file-entry small:last-child { grid-row: 1 / 3; grid-column: 3; }
+}
+@media (max-height: 700px) {
+  .file-results { padding-block: 9px; gap: 5px; }
+  .file-heading > button { padding-block: 5px; }
+  .file-results .file-uncertain { margin-top: 4px; }
 }
 
 .file-selection-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 2px 6px; }

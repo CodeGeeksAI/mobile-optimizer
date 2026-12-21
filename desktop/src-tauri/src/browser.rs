@@ -11,6 +11,12 @@ use tauri::{ipc::Channel, State};
 #[derive(Default, Clone)]
 pub struct Scans(Arc<Mutex<HashMap<u32, ChildStdin>>>);
 
+impl Scans {
+    pub fn cancel_all(&self) {
+        self.0.lock().unwrap().clear();
+    }
+}
+
 #[derive(Deserialize, Serialize)]
 struct File {
     id: String,
@@ -24,6 +30,7 @@ struct File {
     category: String,
     origin: String,
     categories: Vec<String>,
+    photo_evidence: Option<String>,
     uncertain: Vec<String>,
 }
 
@@ -51,6 +58,9 @@ pub struct Data {
     sources: Vec<String>,
     #[serde(default)]
     gaps: Vec<String>,
+    #[serde(default)]
+    gap_reasons: HashMap<String, String>,
+    error: Option<String>,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -182,5 +192,6 @@ mod tests {
         assert_eq!((data.count, data.bytes), (20000, 200000));
         assert!(matches!(data.status, Status::Partial));
         assert_eq!(data.gaps, ["/sdcard/Restricted"]);
+        assert_eq!(data.gap_reasons["/sdcard/Restricted"], "permission");
     }
 }

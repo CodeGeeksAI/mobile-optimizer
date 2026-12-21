@@ -15,14 +15,19 @@ export function Capacity({ phone, language }: { phone: Phone; language: Language
   </div>;
 }
 
-export function Overview({ phone, language, open, goals }: {
-  phone: Phone; language: Language; open: (view: "files" | "storage") => void; goals: Goals;
+export function Overview({ phone, displayName, language, open, goals }: {
+  phone: Phone; displayName: string; language: Language;
+  open: (view: "files" | "storage") => void; goals: Goals;
 }) {
   const t = labels[language];
   return <div className="overview">
     <section className="phone-overview">
       <div className="phone-hero"><div className="handset" aria-hidden="true" />
-        <div><small className="online">{t.connected}</small><h2>{phone.model}</h2></div>
+        <div className="phone-hero-name">
+          <small className="online">{t.connected}</small>
+          <h2>{displayName}</h2>
+          {displayName !== phone.model && <small>{phone.model}</small>}
+        </div>
       </div>
       <dl>
         <div><dt><Smartphone />{t.android}</dt><dd>Android {phone.android}</dd></div>

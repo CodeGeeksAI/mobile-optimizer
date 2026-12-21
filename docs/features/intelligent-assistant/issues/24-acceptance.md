@@ -1,6 +1,6 @@
 # 24. Verify the workflow on Mac, Android and NAS
 
-**Status:** ready-for-agent
+**Status:** done
 
 [Specification](../spec.md) · [User stories 34, 35, 36, 37, 38, 39, 40](../spec.md#user-stories) · [Testing decisions](../spec.md#testing-decisions)
 
@@ -19,17 +19,24 @@ simulated suite.
 
 ## Acceptance criteria
 
-- [ ] Use disposable media and an authorized Mac, Android phone and mounted NAS. Verify
+- [x] Use disposable media and an authorized Mac, Android phone and mounted NAS. Verify
       the PDF sequence and a learned phrase offline. Record clicks, provider calls,
       timings and byte verification without personal identifiers.
-- [ ] Check source retention on failed copies, destination substitution, recovery and
+- [x] Check source retention on failed copies, destination substitution, recovery and
       independent customer folders. Confirm old conversations and previews disappear
       from the next operator session.
-- [ ] Verify the exact simple move uses one confirmation after submission and zero model
+- [x] Verify the exact simple move uses one confirmation after submission and zero model
       tokens. Keep explicit authorization for each real operation and use only approved
       test files.
-- [ ] Record dated pass, fail or blocked evidence and remaining gaps. Never treat a
+- [x] Record dated pass, fail or blocked evidence and remaining gaps. Never treat a
       simulated result, build or skipped device step as real release acceptance.
+
+## Verification
+
+See the [dated hardware record](../acceptance.md) for the offline sequence,
+two one-click moves, SMB failures and recovery. Both customer sessions
+used the same Android phone. A two-phone handover in the packaged app
+remains a separate release check.
 
 ## Blocked by
 

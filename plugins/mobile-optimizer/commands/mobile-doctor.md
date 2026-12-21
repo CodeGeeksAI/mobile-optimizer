@@ -37,4 +37,6 @@ ones. A label can describe more than one device. Use the actual serial to
 resolve the target. For a requested rename, preview
 `--serial "<serial>" profiles --name "<label>"` first and append `--confirm`
 only after approval. This changes a label on this computer. It does not
-rename the phone itself.
+rename the phone itself. To clear a label, preview the same command with
+`--name=` and request approval before confirming. The sidebar and Overview
+then return to the reported model.

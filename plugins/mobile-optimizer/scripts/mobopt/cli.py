@@ -18,6 +18,7 @@ from mobopt import (
     preview,
     runlog,
     selection,
+    sessions,
     storage_history,
 )
 from mobopt import deletion, transfer, trash_management
@@ -73,7 +74,7 @@ def journal_report() -> Report:
             ],
         )
     )
-    report.notes.append(f"Journal folder: {runlog.home()}")
+    report.notes.append(f"Journal folder: {runlog.journal_home()}")
     return report
 
 
@@ -101,6 +102,7 @@ def build_parser() -> argparse.ArgumentParser:
     profiles_parser.add_argument("--confirm", action="store_true", help=CONFIRM_HELP)
 
     assistant.arguments(commands)
+    sessions.arguments(commands)
     conversations.arguments(commands)
     file_scan.arguments(commands)
     transfer.arguments(commands)
@@ -384,6 +386,22 @@ def build_report(arguments) -> Report:
 def main(argv: list[str] | None = None) -> int:
     arguments = build_parser().parse_args(argv)
     try:
+        if arguments.command == "operator":
+            report = sessions.report(arguments)
+            print(to_json(report) if arguments.json else to_markdown(report))
+            return 0
+        # Doctor binds the ready device chosen from the ADB inventory.
+        with sessions.lease(
+            None if arguments.command == "doctor" else arguments.serial
+        ):
+            return execute(arguments)
+    except OptimizerError as problem:
+        print(f"error: {problem}", file=sys.stderr)
+        return 2
+
+
+def execute(arguments) -> int:
+    try:
         if arguments.command == "files":
             if arguments.step == "scan":
                 return file_scan.run(arguments)
@@ -401,7 +419,8 @@ def main(argv: list[str] | None = None) -> int:
         if arguments.command == "doctor" and arguments.json:
             status = problem.code if isinstance(problem, AdbError) else "adb_error"
             data = {"status": status, "devices": []}
-            add_profiles(data)
+            if not sessions.current():
+                add_profiles(data)
             print(to_json(Report("Connection check", data=data)))
         if (
             arguments.command == "setup"

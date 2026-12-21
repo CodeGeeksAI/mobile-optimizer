@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import {
   ChevronLeft, ChevronRight, File, FileAudio, FileImage, FileText, FileVideo,
-  Info, LayoutGrid, List, RefreshCw, Square,
+  ChartBar, Info, LayoutGrid, List, RefreshCw, Square,
 } from "lucide-react";
 import { size, type Language } from "./i18n";
 import { useFileScan, type PhoneFile } from "./useFileScan";
@@ -12,6 +12,7 @@ import { PendingTransfers } from "./Transfer";
 import { FileActions } from "./CombinedReview";
 import { MediaPreview } from "./MediaPreview";
 import { PhotoPreview, PhotoThumbnail } from "./PhotoPreview";
+import { failureReason, gapDescription } from "./fileTotals";
 import { fileLabels } from "./fileLabels";
 import { FileFilters, FileOrigin, useFileFilters } from "./fileFilters";
 import "./files.css";
@@ -36,30 +37,49 @@ export function Files(props: Props) {
 
 function FileWorkspace(props: Props) {
   const [generation, restart] = useState(0);
+  const [layout, setLayout] = useState<"grid" | "list">();
   const selection = useSelection(props.serial);
-  return <Collection key={generation} {...props} selection={selection} refresh={() => restart(g => g + 1)} />;
+  return <Collection key={generation} {...props} selection={selection} layout={layout} setLayout={setLayout}
+    refresh={() => restart(g => g + 1)} />;
 }
 
-function Collection({ serial, language, active = true, selection, refresh, goals }: Props & {
+function Collection({ serial, language, active = true, selection, refresh, goals, layout, setLayout }: Props & {
   selection: ReturnType<typeof useSelection>;
+  layout?: "grid" | "list";
+  setLayout: (layout?: "grid" | "list") => void;
   refresh: () => void;
 }) {
   const t = fileLabels[language];
   const [transferRefresh, refreshTransfers] = useState(0);
-  const { scan, cancel } = useFileScan(serial);
-  const { files, status, gaps, sources } = scan;
+  const scanner = useFileScan(serial);
+  const { scan, cancel } = scanner;
+  const { files, status, sources } = scan;
   const filters = useFileFilters(serial, files, status === "scanning");
-  const { matching } = filters;
-  const matchingPending = filters.pending || filters.failed;
-  const finding = filters.pending || Boolean(filters.applied && status === "scanning" && !matching.length);
+  const matching = goals?.preview ? [] : filters.matching;
+  const matchingPending = goals?.preview || filters.pending || filters.failed ||
+    status === "failed" || status === "cancelled";
+  const finding = goals?.preview || filters.pending || Boolean(filters.applied && status === "scanning" && !matching.length);
   const { selection: current, selectedIds, failed, edit, toggle } = selection;
   const hasScreenshot = useMemo(() => selectedIds.size > 0 &&
     files.some(file => selectedIds.has(file.id) && file.categories?.includes("screenshot")), [files, selectedIds]);
   const [applying, setApplying] = useState(false);
   const busy = selection.busy || applying;
-  const goal = useFileGoals(goals, filters, selection, status, busy, active);
+  const goal = useFileGoals(goals, filters, selection, scanner, busy, active, refresh);
+  // Keep the draft as well as the applied criteria. Typing in the filter
+  // editor invalidates a preview even before the next search starts.
+  const reviewScope = useMemo(() => ({
+    draft: filters.draft, applied: filters.applied, active, conversation: goals?.conversationRevision,
+    partial: status !== "complete" || !!current?.scope && current.scope.status !== "complete",
+    uncertain: filters.uncertain.length,
+    excluded: current?.count ? filters.matching.filter(file => !selectedIds.has(file.id)).length : 0,
+  }), [filters.draft, filters.applied, filters.uncertain, filters.matching, active, status, current, selectedIds, goals?.conversationRevision]);
   const matchingBytes = useMemo(() => matching.reduce((total, file) => total + file.size, 0), [matching]);
-  const [grid, setGrid] = useState(false);
+  const grid = layout ? layout === "grid" :
+    ["image", "photo", "chat-photo", "camera-photo", "photo-or-screenshot", "screenshot"].includes(filters.applied?.category ?? "");
+  const [comparison, compare] = useState<typeof filters.applied>();
+  const maximum = !matchingPending && status !== "scanning" && matching.length > 1
+    ? filters.result?.comparisonMax : undefined;
+  const comparing = !!maximum && comparison === filters.applied;
   const [focusedId, focus] = useState<string>();
   const index = Math.max(0, matching.findIndex(file => file.id === focusedId));
   const item = matching[index];
@@ -75,37 +95,43 @@ function Collection({ serial, language, active = true, selection, refresh, goals
   const modified = (file: PhoneFile) => file.modified > 0 && file.modified <= 8.64e12
     ? date.format(file.modified * 1000) : "—";
   const matchingDate = new Intl.DateTimeFormat(language, { dateStyle: "medium", timeZone: "UTC" });
-  const skipped = gaps.filter(path => path !== "Shared storage");
   const location = (source: string) => source === "Shared storage" ? t.shared : source;
 
   return <div className="file-browser">
     <section className="file-results" aria-busy={finding}>
       <div className="file-heading">
         <h2>{t.title}</h2>
-        <div className="file-layout">
-          <button aria-pressed={!grid} aria-label={t.list} onClick={() => setGrid(false)}><List /></button>
-          <button aria-pressed={grid} aria-label={t.grid} onClick={() => setGrid(true)}><LayoutGrid /></button>
+        <div className="file-views">
+          {!!maximum && <button className="compare-sizes" aria-pressed={comparing} title={t.compare}
+            aria-label={t.compare} onClick={() => compare(comparing ? undefined : filters.applied)}>
+            <ChartBar /><span>{t.compare}</span>
+          </button>}
+          <div className="file-layout">
+            <button aria-pressed={!layout} aria-label={t.auto} title={t.auto} onClick={() => setLayout()}>Auto</button>
+            <button aria-pressed={!grid} aria-label={t.list} title={t.list} onClick={() => setLayout("list")}><List /></button>
+            <button aria-pressed={grid} aria-label={t.grid} title={t.grid} onClick={() => setLayout("grid")}><LayoutGrid /></button>
+          </div>
         </div>
       </div>
       <div className="file-heading">
         <div className="file-counts">
-          {finding ? (scan.count > 0 && <strong>{scan.count.toLocaleString(language)} {t.scanned}</strong>) :
+          {finding || status === "failed" || status === "cancelled" ? (scan.count > 0 && <strong>{scan.count.toLocaleString(language)} {t.scanned}</strong>) :
             <strong aria-label={t.matching}>{matching.length.toLocaleString(language)} {matching.length === 1 ? t.oneFile : t.files} · {size(matchingBytes, language)}</strong>}
-          {status === "partial" ? <details className="scan-coverage">
+          {status === "partial" ? <details className="scan-coverage" open={!finding && !matching.length}>
             <summary><Info size={14} />{t.partial}</summary>
             <p>{t.gaps}</p>
-            {skipped.length > 0 && <small>{skipped.join(" · ")}</small>}
-          </details> : (!finding || status !== "complete") && <small role="status">{t[status]}</small>}
+            <small>{gapDescription(scan, language)}</small>
+          </details> : (!finding || status !== "complete") && <small role="status">{t[status]} {status === "failed" && failureReason(scan.error, language)}</small>}
         </div>
         {status === "scanning"
           ? <button onClick={cancel}><Square />{t.stop}</button>
-          : <button disabled={busy} onClick={refresh}><RefreshCw />{t.refresh}</button>}
+          : <button disabled={busy} onClick={() => { goals?.stop(); refresh(); }}><RefreshCw />{t.refresh}</button>}
       </div>
       {goal.question && <div className="file-request">
         <small>{language === "it" ? "Richiesta" : "Request"}</small>
         <q>{goal.question}</q>
       </div>}
-      <FileFilters filters={filters} language={language} />
+      <FileFilters filters={filters} language={language} completed={status === "complete" || status === "partial"} />
       <div className="file-selection-actions">
         <button disabled={busy || matchingPending || !matching.length}
           onClick={() => edit({ action: "select-matching", files: matching, scan_status: status })}>{t.selectMatching}</button>
@@ -122,7 +148,7 @@ function Collection({ serial, language, active = true, selection, refresh, goals
         </details>}
       </div>
       {failed && <small role="alert">{t.selectionError}</small>}
-      {(status === "complete" || status === "partial") && !matchingPending && !matching.length && <p>{t.empty}</p>}
+      {(status === "complete" || status === "partial") && !matchingPending && !matching.length && <p>{status === "partial" ? t.partialEmpty : t.empty}</p>}
       {finding && !item && <div className="file-placeholders" aria-hidden="true">
         <span /><span /><span />
       </div>}
@@ -143,7 +169,9 @@ function Collection({ serial, language, active = true, selection, refresh, goals
               {!grid && <small>{file.date?.day
                 ? matchingDate.format(new Date(file.date.day + "T00:00:00Z"))
                 : modified(file)}</small>}
-              <small>{size(file.size, language)}</small>
+              <small>{size(file.size, language)}
+                {comparing && <meter aria-hidden="true" min={0} max={maximum} value={file.size} />}
+              </small>
             </button>
           </div>)}
         </div>
@@ -154,10 +182,15 @@ function Collection({ serial, language, active = true, selection, refresh, goals
         </div>}
       </>}
     </section>
-    <aside className="file-details">
-      <PendingTransfers editing={busy} onApplying={setApplying} serial={serial} key={serial} language={language} refresh={transferRefresh} />
+    <aside className="file-details" onChangeCapture={goals?.revise} onClickCapture={event => {
+      // A manual change of operation or destination supersedes a pending proposal.
+      if ((event.target as Element).closest(".transfer-actions button")) goals?.revise();
+    }}>
+      <PendingTransfers editing={busy} onApplying={setApplying} serial={serial} key={serial} language={language}
+        reviewScope={reviewScope} refresh={transferRefresh} />
       <SelectionSummary language={language} selection={current} />
-      {current && (!!current.count || !!goal.suggestion?.target_bytes) && <FileActions key={goal.revision} hasScreenshot={hasScreenshot} suggestion={goal.suggestion}
+      {current && (!!current.count || !!goal.suggestion?.target_bytes) && <FileActions key={goal.revision} hasScreenshot={hasScreenshot} suggestion={goal.suggestion} onPlan={goal.setPlan}
+        initialReview={goal.initialReview} reviewScope={reviewScope}
         onApplying={setApplying} onPause={() => refreshTransfers(n => n + 1)} language={language} selection={current}
         editing={busy || goal.waiting} />}
       {item && <>
