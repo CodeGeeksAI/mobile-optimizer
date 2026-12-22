@@ -24,3 +24,4 @@
 .computer-trash article section > button { display: inline-flex; margin: 10px 10px 0 0; }
 .computer-trash .primary.danger { background: var(--danger); color: var(--canvas); }
 .computer-trash .recovery-actions { display: flex; flex-wrap: wrap; gap: 10px; }
+.computer-trash .change-review { max-width: 420px; }

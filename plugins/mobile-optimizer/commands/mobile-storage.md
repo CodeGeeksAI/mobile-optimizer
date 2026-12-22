@@ -14,7 +14,11 @@ Run:
 python3 "${CLAUDE_PLUGIN_ROOT}/scripts/mobile_optimizer.py" storage --top 20
 ```
 
-Use `--top <n>` for another number of files and `--root <phone folder>` to scan one folder, for example `--root /sdcard/DCIM/`. The scan of a full phone can take a minute.
+Choose a shared folder with `--root`, for example `--root "/sdcard/DCIM/"`
+or a folder under `/storage/`. Use a nonnegative integer for `--top`.
+Zero hides the largest files while keeping the totals. A full scan can take
+a minute. The folder limits the file measurements only. Device capacity
+and cached Android estimates still describe the phone.
 
 Identify the measurement time and scope. Android estimates by kind can
 be older than the file scan. Never add those figures together. Distinguish
@@ -51,5 +55,6 @@ These files may be valuable. Offer to show the matching criteria with
 Use `--serial "<serial>" storage --save` to measure and save a report.
 For a previous reading, use `--serial "<serial>" storage --saved` instead
 of running a new scan. No USB connection is needed. Verify the selected
-profile, state the measurement time and scope and label the numbers as
-historical. If there is no report, explain how to save the first one.
+profile, state the original time, folder, coverage and ranking limit, and
+label the numbers as historical. Never infer the limit from the row count.
+If there is no report, explain how to save the first one.

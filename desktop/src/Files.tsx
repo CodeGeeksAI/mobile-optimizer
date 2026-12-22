@@ -1,7 +1,7 @@
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   ChevronLeft, ChevronRight, File, FileAudio, FileImage, FileText, FileVideo,
-  ChartBar, Info, LayoutGrid, List, RefreshCw, Square,
+  Archive, ChartBar, Info, LayoutGrid, List, RefreshCw, Square,
 } from "lucide-react";
 import { size, type Language } from "./i18n";
 import { useFileScan, type PhoneFile } from "./useFileScan";
@@ -10,6 +10,7 @@ import { useFileGoals, type Goals } from "./useGoals";
 import { SelectionSummary } from "./SelectionSummary";
 import type { Transfer } from "./transferBridge";
 import { PendingTransfers } from "./Transfer";
+import { GuidedArchive, archiveLabels } from "./GuidedArchive";
 import { FileActions } from "./CombinedReview";
 import { MediaPreview } from "./MediaPreview";
 import { PhotoPreview, PhotoThumbnail } from "./PhotoPreview";
@@ -18,7 +19,7 @@ import { fileLabels } from "./fileLabels";
 import { FileFilters, FileOrigin, useFileFilters } from "./fileFilters";
 import "./files.css";
 
-interface Props { serial: string; language: Language; active?: boolean; goals?: Goals }
+interface Props { serial: string; phoneName?: string; language: Language; active?: boolean; goals?: Goals }
 const pageSize = 60;
 
 function FileIcon({ file }: { file: PhoneFile }) {
@@ -29,7 +30,7 @@ function FileIcon({ file }: { file: PhoneFile }) {
 }
 
 function name(file: FileIdentity) {
-  return file.path.split("/").at(-1);
+  return file.path.slice(file.path.lastIndexOf("/") + 1);
 }
 
 export function Files(props: Props) {
@@ -44,7 +45,7 @@ function FileWorkspace(props: Props) {
     refresh={() => { props.goals?.editedFiles(); restart(g => g + 1); }} />;
 }
 
-function Collection({ serial, language, active = true, selection, refresh, goals, layout, setLayout }: Props & {
+function Collection({ serial, phoneName, language, active = true, selection, refresh, goals, layout, setLayout }: Props & {
   selection: ReturnType<typeof useSelection>;
   layout?: "grid" | "list";
   setLayout: (layout?: "grid" | "list") => void;
@@ -65,7 +66,13 @@ function Collection({ serial, language, active = true, selection, refresh, goals
   const hasScreenshot = useMemo(() => selectedIds.size > 0 &&
     files.some(file => selectedIds.has(file.id) && file.categories?.includes("screenshot")), [files, selectedIds]);
   const [applying, setApplying] = useState(false);
-  const busy = selection.busy || applying;
+  const [archiving, setArchiving] = useState(false);
+  const notifyChange = goals?.setChangingFiles;
+  useLayoutEffect(() => {
+    notifyChange?.(applying);
+    return () => notifyChange?.(false);
+  }, [applying, notifyChange]);
+  const busy = selection.busy || applying || archiving;
   const goal = useFileGoals(goals, filters, selection, scanner, busy, active, refresh);
   async function dismissResult(report: Transfer) {
     if (report.mode !== "move" || report.serial !== serial) return;
@@ -92,14 +99,22 @@ function Collection({ serial, language, active = true, selection, refresh, goals
   const reviewScope = useMemo(() => {
     const exclusions = new Set(current?.excluded);
     const uncertain = new Set(current?.set_aside);
-    for (const file of filters.uncertain) if (!selectedIds.has(file.id)) uncertain.add(file.id);
+    // A different search can be open alongside frozen marks. Never count
+    // unrelated candidates or count one manual exclusion as uncertain too.
+    const inScope = current?.scope && filters.matching.some(file => selectedIds.has(file.id));
+    if (inScope) {
+      for (const file of filters.uncertain) {
+        if (!selectedIds.has(file.id) && !exclusions.has(file.id)) uncertain.add(file.id);
+      }
+    }
     return {
-      draft: filters.draft, applied: filters.applied, active, conversation: goals?.conversationRevision,
+      archiving, draft: filters.draft, applied: filters.applied, active, conversation: goals?.conversationRevision,
       partial: status !== "complete" || !!current?.scope && current.scope.status !== "complete",
       uncertain: uncertain.size,
-      excluded: current?.count ? filters.matching.filter(file => exclusions.has(file.id) && !uncertain.has(file.id)).length : 0,
+      uncertainPaths: uncertain.size ? files.filter(file => uncertain.has(file.id)).map(file => file.path) : [],
+      excluded: inScope ? filters.matching.filter(file => exclusions.has(file.id)).length : 0,
     };
-  }, [filters.draft, filters.applied, filters.uncertain, filters.matching, active, status, current, selectedIds, goals?.conversationRevision]);
+  }, [archiving, filters.draft, filters.applied, filters.uncertain, filters.matching, files, active, status, current, selectedIds, goals?.conversationRevision]);
   const matchingBytes = useMemo(() => matching.reduce((total, file) => total + file.size, 0), [matching]);
   const grid = layout ? layout === "grid" :
     ["image", "photo", "chat-photo", "camera-photo", "photo-or-screenshot", "screenshot"].includes(filters.applied?.category ?? "");
@@ -124,6 +139,17 @@ function Collection({ serial, language, active = true, selection, refresh, goals
     item?.category === "Audio" || item?.category === "Videos" ? "media" : undefined;
   const start = Math.floor(index / pageSize) * pageSize;
   const page = matching.slice(start, start + pageSize);
+  // Names may collide across pages, even with an exact-name filter.
+  const ambiguous = useMemo(() => {
+    const seen = new Set<string>();
+    const repeated = new Set<string>();
+    for (const file of matching) {
+      const key = name(file).toLowerCase();
+      if (seen.has(key)) repeated.add(key);
+      seen.add(key);
+    }
+    return repeated;
+  }, [matching]);
   const canNarrow = useMemo(() => {
     const matchingIds = new Set(matching.map(file => file.id));
     return current?.files.some(file => !matchingIds.has(file.id)) ?? false;
@@ -134,10 +160,21 @@ function Collection({ serial, language, active = true, selection, refresh, goals
   const matchingDate = new Intl.DateTimeFormat(language, { dateStyle: "medium", timeZone: "UTC" });
   const location = (source: string) => source === "Shared storage" ? t.shared : source;
 
-  return <div className="file-browser">
+  return <>
+    {archiving && <GuidedArchive applying={applying} setApplying={setApplying} serial={serial} phoneName={phoneName} language={language} scan={scan}
+      active={active} onRescan={refresh} onPause={() => refreshTransfers(n => n + 1)}
+      close={report => {
+        setArchiving(false);
+        if (report) void dismissResult(report);
+      }} />}
+    <div className="file-browser" hidden={archiving}>
     <section className="file-results surface-card" aria-busy={finding}>
       <div className="file-heading">
         <h2>{t.title}</h2>
+        <button disabled={busy || goal.waiting || (status !== "complete" && status !== "partial")}
+          onClick={() => { goals?.revise(); setArchiving(true); }}>
+          <Archive />{archiveLabels[language].title}
+        </button>
         <div className="file-views">
           {!!maximum && <button className="compare-sizes" aria-pressed={comparing} title={t.compare}
             aria-label={t.compare} onClick={() => compare(comparing ? undefined : filters.applied)}>
@@ -195,35 +232,42 @@ function Collection({ serial, language, active = true, selection, refresh, goals
           <small>{t.name}</small><small>{item.date?.day ? t.matchedDate : t.modified}</small><small>{t.size}</small>
         </div>}
         <div key={start} ref={rows} className={grid ? "file-page file-grid" : "file-page"}>
-          {page.map((file, offset) => <div key={file.id} className="file-row">
-            <input className="file-mark" type="checkbox" aria-label={`${t.mark} ${name(file)}`}
-              checked={selectedIds.has(file.id)} disabled={busy} onChange={() => toggle(file)} />
-            <button data-file-id={file.id} title={file.path} aria-current={file.id === item.id || undefined}
-              className="file-entry" onClick={() => focus(file.id)} onKeyDown={event => {
-                if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
-                const at = start + offset;
-                const target = event.key === "Home" ? 0 : event.key === "End" ? matching.length - 1 :
-                  event.key === "ArrowDown" || grid && event.key === "ArrowRight" ? at + 1 :
-                  event.key === "ArrowUp" || grid && event.key === "ArrowLeft" ? at - 1 : undefined;
-                if (target === undefined) return;
-                event.preventDefault();
-                if (matching[target]) {
-                  keyboard.current = true;
-                  focus(matching[target].id);
-                }
-              }}>
-              {grid && active && file.category === "Images"
-                ? <PhotoThumbnail serial={serial} file={file} fallback={<FileIcon file={file} />} />
-                : <FileIcon file={file} />}
-              <strong>{name(file)}</strong>
-              {!grid && <small>{file.date?.day
-                ? matchingDate.format(new Date(file.date.day + "T00:00:00Z"))
-                : modified(file)}</small>}
-              <small>{size(file.size, language)}
-                {comparing && <meter aria-hidden="true" min={0} max={maximum} value={file.size} />}
-              </small>
-            </button>
-          </div>)}
+          {page.map((file, offset) => {
+            const filename = name(file);
+            const parent = ambiguous.has(filename.toLowerCase()) ? file.path.slice(0, file.path.lastIndexOf("/")) : "";
+            return <div key={file.id} className="file-row">
+              <input className="file-mark" type="checkbox" aria-label={`${t.mark} ${filename}${parent ? " · " + parent : ""}`}
+                checked={selectedIds.has(file.id)} disabled={busy} onChange={() => toggle(file)} />
+              <button data-file-id={file.id} title={file.path} aria-current={file.id === item.id || undefined}
+                className="file-entry" onClick={() => focus(file.id)} onKeyDown={event => {
+                  if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+                  const at = start + offset;
+                  const target = event.key === "Home" ? 0 : event.key === "End" ? matching.length - 1 :
+                    event.key === "ArrowDown" || grid && event.key === "ArrowRight" ? at + 1 :
+                    event.key === "ArrowUp" || grid && event.key === "ArrowLeft" ? at - 1 : undefined;
+                  if (target === undefined) return;
+                  event.preventDefault();
+                  if (matching[target]) {
+                    keyboard.current = true;
+                    focus(matching[target].id);
+                  }
+                }}>
+                {grid && active && !archiving && file.category === "Images"
+                  ? <PhotoThumbnail serial={serial} file={file} fallback={<FileIcon file={file} />} />
+                  : <FileIcon file={file} />}
+                <span className="file-label">
+                  <strong>{filename}</strong>
+                  {parent && <span className="file-parent">{parent}</span>}
+                </span>
+                {!grid && <small>{file.date?.day
+                  ? matchingDate.format(new Date(file.date.day + "T00:00:00Z"))
+                  : modified(file)}</small>}
+                <small>{size(file.size, language)}
+                  {comparing && <meter aria-hidden="true" min={0} max={maximum} value={file.size} />}
+                </small>
+              </button>
+            </div>;
+          })}
         </div>
         {matching.length > pageSize && <div className="file-pager">
           <button aria-label={t.previous} disabled={!start} onClick={() => focus(matching[start - pageSize].id)}><ChevronLeft /></button>
@@ -237,10 +281,10 @@ function Collection({ serial, language, active = true, selection, refresh, goals
       if ((event.target as Element).closest(".transfer-actions button")) goals?.revise();
     }}>
       <div className="surface-card">
-        <PendingTransfers editing={busy} onApplying={setApplying} serial={serial} key={serial} language={language}
+        <PendingTransfers phoneName={phoneName} editing={busy} onApplying={setApplying} serial={serial} key={serial} language={language}
           onReviewed={setResumedPlan} onDismissResult={dismissResult} reviewScope={reviewScope} refresh={transferRefresh} />
         <SelectionSummary language={language} selection={current} />
-        {current && (!!current.count || !!goal.suggestion?.target_bytes) && <FileActions key={goal.revision} hasScreenshot={hasScreenshot} suggestion={goal.suggestion} onPlan={goal.setPlan}
+        {current && (!!current.count || !!goal.suggestion?.target_bytes) && <FileActions phoneName={phoneName} onRescan={refresh} key={goal.revision} hasScreenshot={hasScreenshot} suggestion={goal.suggestion} onPlan={goal.setPlan}
           resumedPlan={resumedPlan} onDismissResult={dismissResult} initialReview={goal.initialReview} reviewScope={reviewScope}
           onRecheck={() => edit({ action: "for-removal" })}
           onApplying={setApplying} onPause={() => refreshTransfers(n => n + 1)} language={language} selection={current}
@@ -254,13 +298,13 @@ function Collection({ serial, language, active = true, selection, refresh, goals
             <button aria-label={t.forward} disabled={index + 1 >= matching.length} onClick={() => focus(matching[index + 1].id)}><ChevronRight /></button>
           </div>
         </div>
-        {active && focusedId === item.id && item.category === "Images"
+        {active && !archiving && focusedId === item.id && item.category === "Images"
           ? <PhotoPreview serial={serial} file={item}
               language={language} fallback={<FileIcon file={item} />} navigate={step => {
                 const target = matching[index + step];
                 if (target) focus(target.id);
               }} />
-          : active && focusedId === item.id && mediaKind
+          : active && !archiving && focusedId === item.id && mediaKind
             ? <MediaPreview key={`${item.id}-${item.modified}-${item.size}`} serial={serial} file={item} language={language} kind={mediaKind} />
             : <FileIcon file={item} />}
         <h3>{name(item)}</h3>
@@ -272,5 +316,5 @@ function Collection({ serial, language, active = true, selection, refresh, goals
         </dl>
       </section>}
     </aside>
-  </div>;
+  </div></>;
 }

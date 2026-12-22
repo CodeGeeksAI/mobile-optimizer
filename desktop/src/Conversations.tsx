@@ -1,3 +1,4 @@
+import type { MaintenanceProposal } from "./Maintenance";
 import { invoke } from "@tauri-apps/api/core";
 import { useLayoutEffect, useRef, useState } from "react";
 import { MessagesSquare, X } from "lucide-react";
@@ -114,7 +115,7 @@ export function useConversations(serial: string | undefined, language: Language,
     // Temporary snapshots stay in this component. The local resolver only
     // needs their index entries, never the old question, answer or file list.
     const views = temporary || chat?.history === false ? chat?.turns.flatMap(turn => turn.view && turn.summary ? [turn.summary] : []) : undefined;
-    const reply = await invoke<LocalAnswer | Revisit | { status: "unhandled"; investigating?: boolean }>(
+    const reply = await invoke<LocalAnswer | Revisit | { status: "maintenance"; proposal: MaintenanceProposal; answer?: string } | { status: "unhandled"; investigating?: boolean }>(
       "ask_history", { serial, question, connected, id: chat?.id, views },
     );
     if (reply.status === "revisit") {

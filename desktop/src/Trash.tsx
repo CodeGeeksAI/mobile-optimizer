@@ -1,20 +1,21 @@
-import { HardDrive, RefreshCw, Trash2 } from "lucide-react";
+import { FolderOpen, HardDrive, RefreshCw, Smartphone, Trash2 } from "lucide-react";
 import { invoke } from "@tauri-apps/api/core";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { size, type Language } from "./i18n";
+import { ChangeReview } from "./ChangeReview";
 import { chooseFolder } from "./transferBridge";
 import "./trash.css";
 
 const labels = {
   en: {
-    restore: "Restore to phone…", confirmPhone: "Restore to this phone", restored: "Restored and verified on the phone",
-    phone: "Original phone", reconnect: "Connect the original phone to restore here. You can recover to the computer offline.",
+    restore: "Restore to phone…", confirmPhone: "Restore 1 file to phone", restored: "Restored and verified on the phone",
+    reconnect: "Connect the original phone to restore here. You can recover to the computer offline.",
     phoneCollision: "The original path is occupied. No files were overwritten.",
     phoneFolder: "The original folder is missing or unsafe. Check it on the phone.",
     phoneCheck: "Checking the phone and trash copy…", writing: "Restoring and verifying the file on the phone…",
     uncertain: "The restore could not be verified. Check the phone for a partial file.",
     alternative: "You can recover the verified trash copy to the computer instead.",
-    recover: "Recover to computer…", confirm: "Recover this copy", recovered: "Verified copy saved",
+    recover: "Recover to computer…", confirm: "Recover 1 file", recovered: "Verified copy saved",
     collision: "A file already has this name. Choose another folder.", full: "Not enough space. Choose another folder.",
     keep: "Recovery keeps the copy in trash and never overwrites another file.",
     refresh: "Refresh", none: "No trash records for this phone.", checking: "Checking local copies…",
@@ -28,14 +29,14 @@ const labels = {
     apply: "Remove permanently", cancel: "Cancel", save: "Save retention", complete: "Completed", partial: "Some copies could not be removed.",
   },
   it: {
-    restore: "Ripristina sul telefono…", confirmPhone: "Ripristina su questo telefono", restored: "File ripristinato e verificato sul telefono",
-    phone: "Telefono originale", reconnect: "Collega il telefono originale per il ripristino. Puoi recuperare sul computer anche offline.",
+    restore: "Ripristina sul telefono…", confirmPhone: "Ripristina 1 file sul telefono", restored: "File ripristinato e verificato sul telefono",
+    reconnect: "Collega il telefono originale per il ripristino. Puoi recuperare sul computer anche offline.",
     phoneCollision: "Il percorso originale è occupato. Nessun file è stato sovrascritto.",
     phoneFolder: "La cartella originale è assente o non sicura. Controllala sul telefono.",
     phoneCheck: "Verifica del telefono e della copia nel cestino…", writing: "Ripristino e verifica del file sul telefono…",
     uncertain: "Impossibile verificare il ripristino. Controlla se sul telefono è rimasto un file incompleto.",
     alternative: "In alternativa, puoi recuperare la copia verificata sul computer.",
-    recover: "Recupera sul computer…", confirm: "Recupera questa copia", recovered: "Copia verificata e salvata",
+    recover: "Recupera sul computer…", confirm: "Recupera 1 file", recovered: "Copia verificata e salvata",
     collision: "Esiste già un file con questo nome. Scegli un’altra cartella.", full: "Spazio insufficiente. Scegli un’altra cartella.",
     keep: "Il recupero conserva la copia nel cestino e non sovrascrive altri file.",
     refresh: "Aggiorna", none: "Nessuna voce nel cestino di questo telefono.", checking: "Verifica delle copie locali…",
@@ -73,9 +74,9 @@ type Recovery = {
 
 type Target = "phone" | "computer";
 type RecoveryView = { target: Target; report: Recovery; folder?: string };
-type Props = { serial: string; language: Language; connected?: boolean };
+type Props = { serial: string; language: Language; connected?: boolean; phoneName?: string };
 
-export function Trash({ serial, language, connected = false }: Props) {
+export function Trash({ serial, language, phoneName, connected = false }: Props) {
   const t = labels[language];
   const [inventory, setInventory] = useState<Inventory>();
   const [revision, refresh] = useState(0);
@@ -103,6 +104,13 @@ export function Trash({ serial, language, connected = false }: Props) {
       .finally(() => { if (current) checking(false); });
     return () => { current = false; };
   }, [revision, serial]);
+
+  // A reconnect needs a new review, including when a preview was still in flight.
+  const connection = useRef(0);
+  useEffect(() => {
+    connection.current++;
+    setRestore(view => view?.target === "phone" && view.report.status === "preview" ? undefined : view);
+  }, [serial, connected]);
 
   async function change(volume: string, action: Action, days?: string, review?: string) {
     checking(true);
@@ -132,7 +140,8 @@ export function Trash({ serial, language, connected = false }: Props) {
 
   async function recover(item: Copy, target: Target, approval?: RecoveryView) {
     const phone = target === "phone";
-    if (phone && !connected) return;
+    if (busy || (phone && !connected)) return;
+    const generation = connection.current;
     if (phone) setPhoneStep(approval ? "writing" : "phoneCheck");
     checking(true);
     fail(false);
@@ -154,16 +163,18 @@ export function Trash({ serial, language, connected = false }: Props) {
         (report.status === "preview" && (!report.review || report.outcome !== "ready")) ||
         (approval ? report.review !== review || report.destination !== approval.report.destination ||
           !["complete","failed"].includes(report.status) : !["preview","blocked"].includes(report.status))) throw new Error();
+      if (phone && !approval && generation !== connection.current) return;
       setRestore({ target, folder: folder || undefined, report });
     } catch { fail(true); }
     finally { checking(false); setPhoneStep(undefined); }
   }
 
   const toPhone = restore?.target === "phone";
+  const reviewing = restore?.report.status === "preview";
   return <section className="computer-trash">
-    <button disabled={busy} onClick={() => { setResult(undefined); refresh(n => n + 1); }}><RefreshCw size={17} aria-hidden="true" />{t.refresh}</button>
+    {!reviewing && <button disabled={busy} onClick={() => { setResult(undefined); refresh(n => n + 1); }}><RefreshCw size={17} aria-hidden="true" />{t.refresh}</button>}
     {busy && <p role="status">{phoneStep ? t[phoneStep] : t.checking}</p>}
-    {!connected && inventory?.volumes.some(v => v.recoverable) && <p>{t.reconnect}</p>}
+    {!reviewing && !connected && inventory?.volumes.some(v => v.recoverable) && <p>{t.reconnect}</p>}
     {failed && <p role="alert">{t.failed}</p>}
     {result && result.status !== "preview" && <p role="status">{t[result.status]}</p>}
     {!inventory?.volumes.length && inventory && <p className="surface-card empty-state"><Trash2 size={30} aria-hidden="true" />{t.none}</p>}
@@ -173,7 +184,7 @@ export function Trash({ serial, language, connected = false }: Props) {
         <strong>{v.available ? t.available : t.offline} · {t.policy} · {textDays(v.days)}</strong>
         <span>{t.free} · {amount(v.free_bytes)}　{t.used} · {amount(v.used_bytes)}　{t.recoverable} · {v.recoverable ?? t.unavailable}</span>
       </header>
-      {v.available && !preview && restore?.report.status !== "preview" && <fieldset disabled={busy}>
+      {v.available && !preview && !reviewing && <fieldset disabled={busy}>
         <label>{t.policy} <select value={v.days} onChange={event => change(v.id, "retention", event.target.value)}>
           {["7","15","30","60","90","manual"].map(days => <option key={days} value={days}>{textDays(days)}</option>)}
         </select></label>
@@ -189,25 +200,27 @@ export function Trash({ serial, language, connected = false }: Props) {
           <button className={policy ? "primary" : "primary danger"} disabled={busy || (!policy && !result.count)}
             onClick={() => change(v.id,result.action,result.days,result.review)}>{policy ? t.save : t.apply}</button></>}
       </section>}
-      {v.items.map(item => <div key={item.id}>
+      {v.items.map(item => reviewing && restore.report.record === item.id ? <section key={item.id}>
+        <ChangeReview language={language} From={Trash2} To={toPhone ? Smartphone : FolderOpen}
+          from={toPhone ? v.path : `${v.path} · ${item.path}`}
+          to={toPhone ? `${phoneName ?? serial} · ${restore.report.destination}` : restore.report.destination}
+          consequence={t.keep} details={<small>{serial} · {amount(item.size)} · {t.stored} {date(item.stored_at)}</small>}
+          action={toPhone ? t.confirmPhone : t.confirm} disabled={busy || (toPhone && !connected)}
+          confirm={() => recover(item, restore.target, restore)}
+          edit={toPhone ? undefined : () => recover(item, "computer")} cancel={() => setRestore(undefined)} />
+      </section> : <div key={item.id}>
         <strong>{item.path}</strong>
         <span>{t[item.status]} · {size(item.size,language)} · {t.stored} {date(item.stored_at)}</span>
         {item.expires_at !== null && !["expired","emptied"].includes(item.status) &&
           <small>{t.expiry} {date(item.expires_at)} {item.eligible && " · " + t.eligible}</small>}
-        {v.available && item.status === "available" && !preview && restore?.report.status !== "preview" &&
+        {v.available && item.status === "available" && !preview && !reviewing &&
           <div className="recovery-actions">
             <button disabled={busy} onClick={() => recover(item,"computer")}>{t.recover}</button>
             <button disabled={busy || !connected} onClick={() => recover(item,"phone")}>{t.restore}</button>
           </div>}
         {restore?.report.record === item.id && <section>
-          {toPhone && <p>{t.phone} · {serial} · {amount(item.size)}</p>}
           <strong>{restore.report.destination}</strong>
-          {restore.report.status === "preview" ? <>
-            <p>{t.keep}</p>
-            <button disabled={busy} onClick={() => setRestore(undefined)}>{t.cancel}</button>
-            <button className="primary" disabled={busy || (toPhone && !connected)}
-              onClick={() => recover(item, restore.target, restore)}>{toPhone ? t.confirmPhone : t.confirm}</button>
-          </> : restore.report.status === "complete" ?
+          {restore.report.status === "complete" ?
             <p role="status">{toPhone ? t.restored : t.recovered}</p> :
             <p role="alert">{toPhone ? phoneFailure(restore.report.outcome) :
               restore.report.outcome === "collision" ? t.collision : restore.report.outcome === "full" ? t.full : t.failed}</p>}

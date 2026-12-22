@@ -5,7 +5,7 @@ import { StorageCapacity } from "../src/StorageCapacity";
 import type { StorageReport } from "../src/storageReport";
 
 const reference: StorageReport = {
-  serial: "TEST123", measured_at: "2026-01-02T03:04:05Z", root: "/sdcard/",
+  serial: "TEST123", measured_at: "2026-01-02T03:04:05Z", root: "/sdcard/", top: 20,
   total_bytes: 241377162035, used_bytes: 109306917683, free_bytes: 132070244352,
   files: { status: "partial", count: 10000, bytes: 28024661606, categories: [], folders: [], largest: [] },
   android_categories: { status: "cached", rows: [{ name: "Photos", bytes: 132070244352 }] },

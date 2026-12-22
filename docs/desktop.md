@@ -2,9 +2,10 @@
 
 The [macOS development build](../desktop/DEVELOPMENT.md) uses the same
 engine as the plugin. This guide describes the intended experience.
-Check the [implementation tickets](features/mobile-optimizer-desktop/spec.md#implementation-tickets)
-for progress and [release acceptance](features/mobile-optimizer-desktop/issues/31-release-acceptance.md)
-for outstanding verification.
+See the [initial scope](features/mobile-optimizer-desktop/spec.md#implementation-tickets),
+[maintenance tickets](features/desktop-maintenance/spec.md#implementation-tickets)
+and [physical acceptance checks](features/desktop-maintenance/issues/31-live-acceptance.md)
+for progress and outstanding verification.
 The original interactive prototypes, including mock D, are archived in
 Git at `943e630:generated_images/`. Use the running app to verify behavior.
 
@@ -27,8 +28,20 @@ engine and an assistant for requests that span multiple steps.
 | Recover | Restore to the original phone or recover to a computer folder. | Explain the available destinations and conflicts. |
 | Check the result | Measure free space again and report what changed. | Suggest another option if the owner still needs space. |
 
-The initial sections are Overview, Storage and Files. Start on macOS with
-guided installation, native file selection, light and dark appearances and
+Open **Overview** for the selected phone, **Storage** for usage and cleanup,
+**Files** for browsing and archiving, **Apps** for installed software and
+**Diagnostics** for health, performance and past readings. **Activity** records
+confirmed actions. **Computer trash** holds recoverable files.
+
+**Analyze phone** runs the five local checks in sequence. Reuse readings
+across sections and show any gaps. **Plan to free space** accepts a target,
+keeps exclusions and lets the owner select individual actions. Show each
+operation in the same review used in its own section. Present any change
+in measured free space separately from estimates for remaining choices.
+See the [maintenance specification](features/desktop-maintenance/spec.md)
+for priorities, recovery and interrupted operations.
+
+Start on macOS with guided installation, native file selection, light and dark appearances and
 one prominent action per step. Show a specific remedy for a known problem.
 If the phone is missing, guide the owner through possible causes one at a
 time. See the [connection check](../GLOSSARY.md#connection-check) and
@@ -129,10 +142,15 @@ A follow-up refers to the current phone,
 filters, operation and selection, including the owner’s latest manual edits.
 Keep this session context separate from explicitly saved preferences.
 
-The desktop app is usable without an AI account. When connected, the
-assistant can navigate, apply filters, change a selection and prepare a
-preview. The owner can do the same things directly. Both paths update the
-same visible state. Keep the goal field available across sections so the
+The desktop app is usable without an AI account. Local requests can
+open a cleanup group, filter the app list, inspect current readings or
+open a date range in History. When the owner asks for unused apps, keep
+missing usage records separate. A question about yesterday must use a
+saved reading or say that none is available.
+
+The assistant can navigate, apply filters, change a selection and prepare
+a preview. The owner can do the same things directly. Both paths update the
+same visible state. A chat reply never confirms an operation. Keep the goal field available across sections so the
 owner can ask about storage while viewing files and return to the selection.
 
 A request opens the relevant section and shows editable criteria. Display
@@ -270,10 +288,12 @@ originals. Report completed and outstanding files separately. Permanent
 deletion is an explicit, configurable alternative with a clear warning
 and confirmation.
 
-The current [cleanup workflow](../plugins/mobile-optimizer/commands/mobile-cleanup.md)
-deletes whole groups permanently. It has no screenshot group or individual
-file selection. The new plugin capability must respect explicit media
-approval and the exact reviewed list.
+In [Cleanup](../plugins/mobile-optimizer/commands/mobile-cleanup.md), inspect
+potentially valuable files and exclude individual items before approving.
+Use verified local trash by default, or archive the selection. Media needs
+explicit approval. The existing permanent CLI group operation has no recovery
+copy. Never substitute it if the trash volume is unavailable.
+See [ADR 0006](adr/0006-recover-personal-files-during-cleanup.md).
 
 ## Retention and recovery
 
@@ -313,8 +333,8 @@ selection silently.
 The owner can edit the selection, destination or operation. Recalculate the
 preview after any edit and bind approval to the final selection and device.
 Copy keeps originals and frees no space. Move removes each original only
-after an identical copy is verified, including a match already present under
-another name. Show the estimate before approval and measured free space after
+after an identical copy is verified, including a renamed copy when
+[recursive search](features/desktop-maintenance/transfer-performance.md) is enabled. Show the estimate before approval and measured free space after
 the run. Keep unverified originals and explain any failures.
 
 Today [offload](../plugins/mobile-optimizer/commands/mobile-offload.md)

@@ -265,6 +265,10 @@ mod tests {
                 assert_eq!(result["status"], status);
                 if status == "ready" {
                     assert_eq!(result["phone"]["model"], "Test Phone");
+                    assert_eq!(result["phone"]["manufacturer"], "Example");
+                    assert_eq!(result["phone"]["api_level"], "35");
+                    assert_eq!(result["phone"]["security_patch"], "2026-01-01");
+                    assert_eq!(result["phone"]["adb_version"], "1.0.41");
                     assert_eq!(result["phone"]["battery"], 75);
                 } else {
                     assert!(result.get("phone").is_none());
@@ -279,6 +283,278 @@ mod tests {
                 .unwrap();
             assert_eq!(second["phone"]["serial"], "FAKE456");
             assert_eq!(second["profiles"].as_array().unwrap().len(), 2);
+
+            let mut apps = engine.command();
+            apps.env("PATH", &paths)
+                .env("MOBILE_OPTIMIZER_HOME", &home)
+                .env("FAKE_ADB_STATE", "pair")
+                .env("FAKE_SCAN", "apps");
+            let report = execute(
+                apps,
+                &["--serial=FAKE456", "apps", "list", "--unused-days", "0"],
+            )
+            .await
+            .unwrap();
+            assert!(crate::apps::decode(report.clone(), "FAKE123").is_err());
+            let inventory = crate::apps::decode(report.clone(), "FAKE456").unwrap();
+            assert_eq!(serde_json::to_value(inventory).unwrap(), report);
+            let rows = report["apps"].as_array().unwrap();
+            assert_eq!(rows.len(), 7);
+            let find = |package: &str| rows.iter().find(|row| row["package"] == package).unwrap();
+            assert_eq!(find("com.example.chat")["idle_days"], 60);
+            assert_eq!(
+                find("com.example.chat")["name"],
+                find("com.example.news")["name"]
+            );
+            assert!(find("com.example.news")["idle_days"].is_null());
+            assert!(find("com.example.old")["name"].is_null());
+            assert_eq!(find("com.android.systemui")["status"], "protected");
+
+            let app_command = || {
+                let mut cmd = engine.command();
+                cmd.env("PATH", &paths)
+                    .env("MOBILE_OPTIMIZER_HOME", &home)
+                    .env("FAKE_ADB_STATE", "pair")
+                    .env("FAKE_SCAN", "apps");
+                cmd
+            };
+            use crate::apps::{decode_change, Action};
+            let package = "com.example.chat";
+            for (action, step, outcome) in [
+                (Action::ClearData, "clear-data", "cleared"),
+                (Action::Uninstall, "uninstall", "removed"),
+            ] {
+                let mut args = vec!["--serial=FAKE456", "apps", step, package];
+                let preview = execute(app_command(), &args).await.unwrap();
+                let decode = |value, serial, package, review| {
+                    decode_change(action, value, serial, package, review)
+                };
+                assert!(decode(preview.clone(), "FAKE123", package, None).is_err());
+                assert!(decode(preview.clone(), "FAKE456", "com.example.news", None).is_err());
+                let typed = decode(preview.clone(), "FAKE456", package, None).unwrap();
+                if action == Action::ClearData {
+                    let data = serde_json::to_value(typed).unwrap();
+                    assert_eq!(data["data_bytes"], 17715200);
+                    assert_eq!(data["cache_bytes"], 45056);
+                    assert!(
+                        decode_change(Action::Uninstall, data, "FAKE456", package, None).is_err()
+                    );
+                }
+                let token = preview["review"].as_str().unwrap();
+                args.extend(["--review", token, "--confirm"]);
+                let result = execute(app_command(), &args).await.unwrap();
+                assert_eq!(result["outcome"], outcome);
+                decode(result, "FAKE456", package, Some(token)).unwrap();
+                assert!(execute(app_command(), &args).await.is_err());
+            }
+
+            let factory = || {
+                let mut cmd = app_command();
+                cmd.env("FAKE_SCAN", "factory-app");
+                cmd
+            };
+            let mut remove = vec![
+                "--serial=FAKE456",
+                "apps",
+                "uninstall",
+                "com.samsung.android.app.tips",
+            ];
+            let preview = execute(factory(), &remove).await.unwrap();
+            remove.extend(["--review", preview["review"].as_str().unwrap(), "--confirm"]);
+            execute(factory(), &remove).await.unwrap();
+            let history = execute(factory(), &["--serial=FAKE456", "journal"])
+                .await
+                .unwrap();
+            let record = history["entries"][0]["app_restore"]["record"]
+                .as_str()
+                .unwrap();
+            let mut restore = vec!["--serial=FAKE456", "apps", "restore-access", record];
+            let preview = execute(factory(), &restore).await.unwrap();
+            crate::apps::decode_restore(preview.clone(), "FAKE456", record, None).unwrap();
+            let token = preview["review"].as_str().unwrap();
+            restore.extend(["--review", token, "--confirm"]);
+            let result = execute(factory(), &restore).await.unwrap();
+            assert_eq!(result["outcome"], "restored");
+            crate::apps::decode_restore(result, "FAKE456", record, Some(token)).unwrap();
+            assert!(execute(factory(), &restore).await.is_err());
+
+            let mut performance = engine.command();
+            performance
+                .env("PATH", &paths)
+                .env("MOBILE_OPTIMIZER_HOME", &home)
+                .env("FAKE_ADB_STATE", "pair");
+            let report = execute(
+                performance,
+                &["--serial=FAKE456", "performance", "report", "--top=2"],
+            )
+            .await
+            .unwrap();
+            assert!(crate::performance::decode(report.clone(), "FAKE123", 2).is_err());
+            assert!(crate::performance::decode(report.clone(), "FAKE456", 3).is_err());
+            let typed = crate::performance::decode(report, "FAKE456", 2).unwrap();
+            let data = serde_json::to_value(typed).unwrap();
+            assert_eq!(data["cpu_percent"], 10.0);
+            assert_eq!(data["by_cpu"][0]["core_percent"], 73.9);
+            assert_eq!(data["by_memory"].as_array().unwrap().len(), 2);
+            assert!(data["temperature_c"].is_null());
+            assert_eq!(data["available_ram_bytes"], 2048 * 1024);
+
+            let cleanup = || {
+                let mut cmd = engine.command();
+                cmd.env("PATH", &paths)
+                    .env("MOBILE_OPTIMIZER_HOME", &home)
+                    .env("FAKE_ADB_STATE", "pair");
+                cmd
+            };
+            let mut trim = vec!["--serial=FAKE456", "performance", "apply", "trim-caches"];
+            let preview = execute(cleanup(), &trim).await.unwrap();
+            let token = preview["review"].as_str().unwrap();
+            let action = crate::optimization::Action::TrimCaches;
+            crate::optimization::decode(preview.clone(), "FAKE456", action, None).unwrap();
+            trim.extend(["--review", token, "--confirm"]);
+            let result = execute(cleanup(), &trim).await.unwrap();
+            assert_eq!(result["status"], "complete");
+            assert_eq!(result["measured_change_bytes"], 0);
+            crate::optimization::decode(result, "FAKE456", action, Some(token)).unwrap();
+            assert!(execute(cleanup(), &trim).await.is_err());
+
+            for (name, action) in [
+                (
+                    "kill-background",
+                    crate::optimization::Action::KillBackground,
+                ),
+                ("compile", crate::optimization::Action::Compile),
+            ] {
+                let mut args = vec!["--serial=FAKE456", "performance", "apply", name];
+                let preview = execute(cleanup(), &args).await.unwrap();
+                let token = preview["review"].as_str().unwrap();
+                crate::optimization::decode(preview.clone(), "FAKE456", action, None).unwrap();
+                args.extend(["--review", token, "--confirm"]);
+                let result = execute(cleanup(), &args).await.unwrap();
+                assert_eq!(result["status"], "complete");
+                assert_eq!(result["before"]["available_ram_bytes"], 2048 * 1024);
+                assert_eq!(result["after"]["cpu_percent"], 10.0);
+                assert!(result["after"]["temperature_c"].is_null());
+                crate::optimization::decode(result, "FAKE456", action, Some(token)).unwrap();
+            }
+
+            let animations = || {
+                let mut cmd = cleanup();
+                cmd.env("FAKE_SCAN", "animations");
+                cmd
+            };
+            let mut option = "--scale=0".to_string();
+            for action in [
+                crate::optimization::Action::Animations,
+                crate::optimization::Action::RestoreAnimations,
+            ] {
+                let name = action.argument();
+                let mut args = vec!["--serial=FAKE456", "performance", "apply", name, &option];
+                let preview = execute(animations(), &args).await.unwrap();
+                let token = preview["review"].as_str().unwrap();
+                crate::optimization::decode(preview.clone(), "FAKE456", action, None).unwrap();
+                args.extend(["--review", token, "--confirm"]);
+                let result = execute(animations(), &args).await.unwrap();
+                assert_eq!(result["status"], "complete");
+                assert_eq!(result["after"]["animations"], preview["target"]);
+                crate::optimization::decode(result, "FAKE456", action, Some(token)).unwrap();
+                let journal = execute(animations(), &["--serial=FAKE456", "journal"])
+                    .await
+                    .unwrap();
+                let entry = &journal["entries"][0];
+                assert_eq!(entry["action"], name);
+                if action == crate::optimization::Action::Animations {
+                    option = format!("--record={}", entry["animation_restore"].as_str().unwrap());
+                } else {
+                    assert_eq!(entry["observed"]["transition_animation_scale"], "null");
+                    assert_eq!(entry["recovery"], false);
+                }
+            }
+
+            let mut offline = cleanup();
+            offline.env("FAKE_ADB_STATE", "absent");
+            let history = execute(offline, &["--serial=FAKE456", "diagnostics", "--days=7"])
+                .await
+                .unwrap();
+            let typed: crate::diagnostics::History = serde_json::from_value(history).unwrap();
+            let data = serde_json::to_value(typed).unwrap();
+            assert_eq!(data["retention_days"], 90);
+            let samples = data["samples"].as_array().unwrap();
+            assert!(samples.iter().all(|row| row.get("by_cpu").is_none()));
+            assert!(samples.iter().any(|row| {
+                row["source"] == "compile"
+                    && row["phase"] == "after"
+                    && row["comparable_cpu"] == true
+            }));
+
+            let plan = execute(cleanup(), &["--serial=FAKE123", "cleanup", "plan"])
+                .await
+                .unwrap();
+            assert!(crate::cleanup::decode(plan.clone(), "FAKE456").is_err());
+            let decoded = crate::cleanup::decode(plan.clone(), "FAKE123").unwrap();
+            assert_eq!(serde_json::to_value(decoded).unwrap(), plan);
+            let id = format!("--plan-id={}", plan["plan_id"].as_str().unwrap());
+            let show = [
+                "cleanup",
+                "show",
+                &id,
+                "--group=empty-folders",
+                "--limit=50",
+            ];
+            let data = execute(cleanup(), &[&["--serial=FAKE123"][..], &show].concat())
+                .await
+                .unwrap();
+            assert!(crate::cleanup::details(data.clone(), "FAKE123", "app-caches", 50).is_err());
+            let typed = crate::cleanup::details(data, "FAKE123", "empty-folders", 50).unwrap();
+            let folders = serde_json::to_value(typed).unwrap();
+            assert_eq!(folders["items"][0]["path"], "/sdcard/Empty");
+            assert_eq!(folders["group"]["bytes"], 0);
+            assert!(
+                execute(cleanup(), &[&["--serial=FAKE456"][..], &show].concat())
+                    .await
+                    .is_err()
+            );
+
+            let plan_id = plan["plan_id"].as_str().unwrap();
+            let review = [
+                "--serial=FAKE123",
+                "cleanup",
+                "technical",
+                &id,
+                "--group=empty-folders",
+            ];
+            let data = execute(cleanup(), &review).await.unwrap();
+            let preview =
+                crate::cleanup::technical(data, "FAKE123", plan_id, "empty-folders", None).unwrap();
+            let token = format!("--review={}", preview.review);
+            let apply = [&review[..], &[&token, "--confirm"]].concat();
+            let data = execute(cleanup(), &apply).await.unwrap();
+            assert_eq!(data["removed"], 1);
+            crate::cleanup::technical(
+                data,
+                "FAKE123",
+                plan_id,
+                "empty-folders",
+                Some(&preview.review),
+            )
+            .unwrap();
+            assert!(execute(cleanup(), &apply).await.is_err());
+
+            let mut health = engine.command();
+            health
+                .env("PATH", &paths)
+                .env("MOBILE_OPTIMIZER_HOME", &home)
+                .env("FAKE_ADB_STATE", "pair");
+            let summary = execute(health, &["--serial=FAKE456", "health", "--summary"])
+                .await
+                .unwrap();
+            assert!(crate::health::decode(summary.clone(), "FAKE123").is_err());
+            let typed = crate::health::decode(summary, "FAKE456").unwrap();
+            let data = serde_json::to_value(typed).unwrap();
+            assert_eq!(data["charge_percent"]["value"], 56);
+            assert_eq!(data["temperature_c"]["status"], "unavailable");
+            assert_eq!(data["available_ram_bytes"]["value"], 2048 * 1024);
+            assert_eq!(data["patch_age_days"]["value"], 31);
 
             let mut measure = engine.command();
             measure
@@ -329,8 +605,12 @@ mod tests {
                     continue;
                 }
                 let data = result.unwrap();
-                assert!(crate::storage::decode(data.clone(), "FAKE456").is_err());
-                let typed = crate::storage::decode(data.clone(), "FAKE123").unwrap();
+                let decode =
+                    |serial, root, top| crate::storage::decode(data.clone(), serial, root, top);
+                assert!(decode("FAKE456", "/sdcard/", 20).is_err());
+                assert!(decode("FAKE123", "/sdcard/DCIM/", 20).is_err());
+                assert!(decode("FAKE123", "/sdcard/", 2).is_err());
+                let typed = decode("FAKE123", "/sdcard/", 20).unwrap();
                 let result = serde_json::to_value(typed).unwrap();
                 assert_eq!(result, data);
                 assert_eq!(result["free_bytes"], 129391136u64 * 1024);
@@ -349,6 +629,25 @@ mod tests {
                     assert_eq!(result["files"]["status"], "partial");
                 }
             }
+
+            let mut cmd = engine.command();
+            cmd.env("PATH", &paths).env("FAKE_ADB_STATE", "device");
+            let data = execute(
+                cmd,
+                &[
+                    "--serial=FAKE123",
+                    "storage",
+                    "--root=/sdcard/DCIM",
+                    "--top=0",
+                ],
+            )
+            .await
+            .unwrap();
+            let typed = crate::storage::decode(data.clone(), "FAKE123", "/sdcard/DCIM", 0).unwrap();
+            assert_eq!(serde_json::to_value(typed).unwrap(), data);
+            assert_eq!(data["files"]["count"], 1);
+            assert_eq!(data["files"]["status"], "complete");
+            assert_eq!(data["files"]["largest"], serde_json::json!([]));
         });
     }
 

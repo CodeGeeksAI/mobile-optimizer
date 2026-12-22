@@ -3,11 +3,10 @@
 from __future__ import annotations
 
 import json
-import secrets
 import time
 from pathlib import Path
 
-from mobopt import selection, sessions, transfer_plan
+from mobopt import plans, selection, sessions, transfer_plan
 from mobopt.errors import OptimizerError
 
 REVIEW = "review this phone's trash again before confirming"
@@ -114,18 +113,10 @@ def state(record):
 
 
 def review_once(args, data):
-    """Bind the complete impact to one approval, even across concurrent clients."""
-    directory = transfer_plan.directory(args.serial) / "trash-reviews"
-    if not args.confirm:
-        token = secrets.token_hex(32)
-        transfer_plan.write_json(directory / token, transfer_plan.fingerprint(data))
-        return token
-    selection.require(selection.valid_id(args.review), REVIEW)
-    path = directory / args.review
-    try:
-        fingerprint = json.loads(path.read_bytes())
-        path.unlink()
-    except FileNotFoundError as exc:
-        raise OptimizerError(REVIEW) from exc
-    selection.require(fingerprint == transfer_plan.fingerprint(data), REVIEW)
-    return args.review
+    return plans.review_once(
+        transfer_plan.directory(args.serial) / "trash-reviews",
+        data,
+        confirm=args.confirm,
+        review=args.review,
+        message=REVIEW,
+    )

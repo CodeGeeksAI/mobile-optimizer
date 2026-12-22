@@ -54,6 +54,7 @@ test.each([
         phone: { serial: "FIRST", android: "15", battery: 45, model: "Sample", total: 99999, free: 5000 },
       };
     }
+    if (command === "health_summary") return null;
     expect(command).toBe("phone_activity");
     calls.push(serial + "/" + dateFrom);
     if (serial === "FIRST") return late;
@@ -73,4 +74,35 @@ test.each([
   await user.click(screen.getByText(submit));
   expect(calls).toEqual(["FIRST/null", "SECOND/null", "SECOND/2024-06-01"]);
   expect(screen.queryByRole("button", { name: /undo|restore|annulla|ripristina/i })).toBeNull();
+});
+
+test("factory removal recovery describes access only", async () => {
+  const report = result("FIRST");
+  mockIPC(() => ({ ...report, entries: [{ ...report.entries[0], action: "uninstall-profile",
+    detail: "com.example.clock", status: "complete", outcome: "removed", removal: null, recovery: true }] }));
+  render(<Activity serial="FIRST" language="en" />);
+  expect(await screen.findByText("Remove app from primary profile")).toBeTruthy();
+  expect(screen.getByText(/Deleted data stays lost/)).toBeTruthy();
+  expect(screen.queryByText("Recoverable now · Yes")).toBeNull();
+});
+
+test("failed data reset is distinct from removal and has no recovery action", async () => {
+  const report = result("FIRST");
+  mockIPC(() => ({ ...report, entries: [{ ...report.entries[0], action: "clear-data",
+    detail: "com.example.clock", status: "failed", outcome: "refused", removal: null, recovery: false }] }));
+  render(<Activity serial="FIRST" language="it" />);
+  expect(await screen.findByText("Azzeramento dati app (irreversibile)")).toBeTruthy();
+  expect(screen.getByText(/Azzeramento rifiutato/)).toBeTruthy();
+  expect(screen.getByText("Recuperabile ora · No")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: /ripristina/i })).toBeNull();
+});
+
+test("an uncertain compilation explains what is known without suggesting a retry", async () => {
+  const report = result("FIRST");
+  mockIPC(() => ({ ...report, entries: [{ ...report.entries[0], action: "compile",
+    status: "unknown", outcome: "uncertain", selected_bytes: null, removal: null, recovery: false }] }));
+  render(<Activity serial="FIRST" language="en" />);
+  expect(await screen.findByText(/No need to run it again/)).toBeTruthy();
+  expect(screen.queryByText("Selected · Unknown")).toBeNull();
+  expect(screen.queryByText("Unknown · Uncertain")).toBeNull();
 });

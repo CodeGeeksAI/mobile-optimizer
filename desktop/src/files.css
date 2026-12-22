@@ -92,7 +92,9 @@
 .file-entry { min-width: 0; font-size: 14px; }
 .file-entry small:last-child { white-space: nowrap; color: var(--ink); font-weight: 600; }
 .file-entry:focus-visible { outline-offset: -3px; }
-.file-entry strong { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.file-label { min-width: 0; }
+.file-parent { display: block; color: var(--muted); font-weight: 400; font-size: 12px; overflow-wrap: anywhere; }
+.file-entry strong { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .file-entry[aria-current] { color: var(--accent); background: var(--selected); }
 .file-icon {
   display: grid;

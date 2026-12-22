@@ -14,7 +14,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-from mobopt import selection, sessions
+from mobopt import runlog, selection, sessions
 from mobopt.errors import OptimizerError
 
 REVIEW = "this plan has changed or belongs to another operation or phone; review again"
@@ -46,6 +46,69 @@ def fingerprint(data: dict) -> str:
     return hashlib.sha256(json.dumps(data, sort_keys=True).encode()).hexdigest()
 
 
+def duplicate_search(change: bool | None = None, *, confirm=False) -> bool:
+    """One local preference, never inherited by a customer session."""
+    if sessions.current():
+        selection.require(change is None, "change duplicate search in personal mode")
+        return False
+    path = runlog.base_home() / "duplicate-search.json"
+    if change is not None:
+        if confirm:
+            write_json(path, {"duplicate_search": change})
+        return change
+    try:
+        value = json.loads(path.read_bytes())["duplicate_search"]
+        if not isinstance(value, bool):
+            raise ValueError
+        return value
+    except FileNotFoundError:
+        return False
+    except (ValueError, KeyError, TypeError) as exc:
+        raise OptimizerError(
+            "reset the invalid preference with transfer duplicate-search --set off --confirm"
+        ) from exc
+
+
+LAYOUTS = ("year-month", "original", "flat")
+
+
+def layout_id(destination: dict) -> str:
+    # Named and directly chosen folders share a preference on the same volume.
+    keys = ("path", "volume", "device", "inode", "birth")
+    return fingerprint({key: destination[key] for key in keys})
+
+
+def folder_layout(serial, destination, change=None, *, confirm=False):
+    if sessions.current():
+        selection.require(change is None, "change folder organization in personal mode")
+        return "year-month"
+    path = directory(serial) / "layouts" / f"{layout_id(destination)}.json"
+    if change is not None:
+        selection.require(change in LAYOUTS, REVIEW)
+        if confirm:
+            write_json(path, {"layout": change})
+        return change
+    try:
+        layout = json.loads(path.read_bytes())["layout"]
+        selection.require(
+            layout in LAYOUTS, "reset folder organization for this destination"
+        )
+        return layout
+    except FileNotFoundError:
+        return "year-month"
+    except (ValueError, KeyError, TypeError) as exc:
+        raise OptimizerError("reset folder organization for this destination") from exc
+
+
+def check_layout(plan):
+    """A changed default requires a new review before starting a fresh job."""
+    if plan.get("inherited_layout"):
+        selection.require(
+            folder_layout(plan["serial"], plan["destination"]) == plan["layout"],
+            "folder organization changed; review again",
+        )
+
+
 def save(
     serial: str,
     mode: str,
@@ -55,6 +118,8 @@ def save(
     sequence=None,
     after_transfer=None,
     archive=None,
+    layout=None,
+    inherited_layout=False,
 ):
     plan = dict(
         serial=serial,
@@ -70,6 +135,10 @@ def save(
         plan["after_transfer"] = after_transfer
     if archive is not None:
         plan["archive"] = archive
+    if mode in {"copy", "move"}:
+        plan["duplicate_search"] = duplicate_search()
+        if layout is not None:
+            plan.update(layout=layout, inherited_layout=inherited_layout)
     reference = fingerprint(plan)
     write_json(directory(serial) / reference / "plan.json", plan)
     return {**plan, "plan": reference}
@@ -88,6 +157,12 @@ def load(serial: str, mode: str | tuple[str, ...], reference: str):
         )
         files = selection.exact_files(serial, plan["items"])
         selection.require(files and len(files) == len(plan["items"]), REVIEW)
+        if plan["mode"] in {"copy", "move"}:
+            # Legacy personal plans always searched. Keep their original
+            # fingerprint and semantics even if today's setting differs.
+            search = plan.get("duplicate_search", True)
+            selection.require(isinstance(search, bool), REVIEW)
+            plan["duplicate_search"] = search and not sessions.current()
     except (OSError, KeyError, TypeError, ValueError) as exc:
         raise OptimizerError(REVIEW) from exc
     return {**plan, "plan": reference}

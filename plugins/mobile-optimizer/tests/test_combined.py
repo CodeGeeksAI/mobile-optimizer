@@ -311,6 +311,8 @@ def test_halt_before_further_changes(cli, plans, phone, monkeypatch, reason):
         assert (nas / "2023/01/IMG_20230101.jpg").read_bytes() == b"one"
         history = reopen("journal")
         (entry,) = history["entries"]
+        assert history["summary"]["records"] == 1
+        assert entry["timings"] == result["timings"]
         assert entry["status"] == "partial" and entry["outcome"] == "copied"
         assert entry["removal"] == result["items"][0]["removal"]
         assert entry["selected_bytes"] == 3 and entry["measured_change_bytes"] == 0

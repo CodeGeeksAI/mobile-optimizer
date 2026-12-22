@@ -14,7 +14,9 @@ from fakes import (
     MODIFIED,
     PREVIEW_PHOTO,
     FakePhone,
+    app_outputs,
     fixture,
+    inventory_phone,
     preview_png,
 )
 
@@ -146,7 +148,31 @@ elif (
     args[0] == "-s" and args[1] in serials and args[2] == "shell" and state == "device"
 ):
     command = args[3]
-    if command.startswith("content query "):
+    if mode == "factory-app":
+        package = "com.samsung.android.app.tips"
+        marker = Path(os.environ["MOBILE_OPTIMIZER_HOME"]) / "simulated-removal"
+        phone = inventory_phone()
+        phone.outputs.update(app_outputs(package))
+        if command == f"pm uninstall --user 0 --versionCode 41 {package}":
+            marker.touch()
+            print("Success")
+        elif command == f"cmd package install-existing --user 0 {package}":
+            marker.unlink()
+            print("Package installed")
+        else:
+            if marker.exists():
+                dump = f"dumpsys package {package}"
+                phone.outputs[dump] = phone.outputs[dump].replace(
+                    "installed=true", "installed=false", 1
+                )
+            else:
+                installed = f"package:android\npackage:{package}"
+                phone.outputs["pm list packages --user 0"] = installed
+                phone.outputs["pm list packages -s -e --user 0"] = installed
+            print(phone.shell(command))
+    elif mode == "apps":
+        print(inventory_phone().shell(command))
+    elif command.startswith("content query "):
         if mode == "structured" and "datetaken" in command:
             from datetime import datetime
 
@@ -344,22 +370,71 @@ elif (
         print(preview_library(args[1]).shell(command))
     elif transfer_scan and command.startswith(("if [ ! -L ", "sha256sum ")):
         print(transfer.shell(command))
+    elif command == "getprop ro.build.version.security_patch":
+        print("2026-01-01")
+    elif command == "date '+%Y-%m-%d %H:%M:%S'":
+        print("2026-02-01 10:00:00")
+    elif command == "cat /proc/uptime":
+        print("90000.02 102310.20")
+    elif command == "cat /proc/meminfo":
+        print(
+            "MemTotal: 8192 kB\nMemAvailable: 2048 kB\nSwapTotal: 2048 kB\nSwapFree: 512 kB"
+        )
+    elif command == "cat /proc/loadavg":
+        print("1.20 0.90 0.70 2/4000 123")
+    elif command.startswith("top -b "):
+        print(fixture("top.txt"))
+    elif command == "dumpsys meminfo":
+        print(fixture("meminfo.txt"))
+    elif mode == "animations" and command.startswith("settings "):
+        assert args[1] == "FAKE456"
+        path = Path(os.environ["MOBILE_OPTIMIZER_HOME"]) / "simulated-animations.json"
+        values = {
+            "window_animation_scale": "0.5",
+            "transition_animation_scale": "null",
+            "animator_duration_scale": "1.0",
+        }
+        if path.exists():
+            values = json.loads(path.read_text())
+        if command.startswith("settings get global window_animation_scale"):
+            print("\n".join(values.values()))
+        else:
+            _, verb, namespace, key, *rest = command.split()
+            assert namespace == "global" and key in values and verb in {"put", "delete"}
+            values[key] = "null" if verb == "delete" else rest[0]
+            path.write_text(json.dumps(values))
+    elif command.startswith("settings get global window_animation_scale"):
+        print("0.5\nnull\n1.0")
     elif command == "getprop ro.product.model":
         print("Test Phone")
     elif command.startswith("getprop "):
         print("Example\nTest Phone\n15\n35\n2026-01-01")
     elif command == "dumpsys battery":
         print("level: 75" if args[1] == FakePhone.serial else "level: 56")
+    elif command == "cmd package compile -m speed-profile -a":
+        assert args[1] == "FAKE456"
+        print("Success")
+    elif command in {"am kill-all", "pm trim-caches 999G"}:
+        assert args[1] == "FAKE456"
     elif command == "dumpsys diskstats":
         if os.environ.get("FAKE_STORAGE") == "missing":
             sys.exit("Can't find service: diskstats")
         print(fixture("diskstats.txt"), end="")
+    elif command.startswith("technical_item()"):
+        print(transfer.shell(command))
+    elif command.startswith("find /sdcard/ -mindepth") and "folders exit %s" in command:
+        print("/sdcard/Empty\0\nfolders exit 0")
     elif command.startswith("find ") and "find exit %s" in command:
         if os.environ.get("FAKE_STORAGE") == "partial":
             print("find: /sdcard/Restricted: Permission denied")
         if os.environ.get("FAKE_STORAGE") not in {"empty", "missing"}:
-            print("1280\t1700000000\t/sdcard/DCIM/Camera/test.jpg")
-            print("2048\t1700000000\t/sdcard/Movies/test.mp4")
+            root = shlex.split(command)[1]
+            for size, path in (
+                (1280, "/sdcard/DCIM/Camera/test.jpg"),
+                (2048, "/sdcard/Movies/test.mp4"),
+            ):
+                if path.startswith(root):
+                    print(f"{size}\t1700000000\t{path}")
         code = 1 if os.environ.get("FAKE_STORAGE") == "partial" else 0
         print(f"\nfind exit {code}")
     elif command == "df -k /data":

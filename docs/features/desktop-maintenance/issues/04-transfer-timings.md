@@ -1,6 +1,6 @@
 # 04. Explain transfer time in Activity
 
-**Status:** ready-for-agent
+**Status:** done
 
 [Specification](../spec.md) · [Requirements](../transfer-performance.md#progress-and-timings) · [Delivery rules](../spec.md#delivery-rules) · [Acceptance scenarios](../spec.md#acceptance-scenarios)
 
@@ -17,10 +17,23 @@ Accurate totals require distinguishing overlapping I/O, restarts and user waitin
 
 ## Acceptance criteria
 
-- [ ] Measure active intervals locally. Separate preview and confirmed work, exclude approval waits and paused time, and record only phases that ran.
-- [ ] Measure checks, search, transfer, synchronization, verification, publication and removal where available. Treat a direct ADB pull to the NAS as one combined interval unless separate measurements exist.
-- [ ] Expose durations in structured plugin results and one Activity summary per transfer. Use aligned values and short bars on a common scale. Preserve file outcomes and label missing historical timings unavailable.
-- [ ] Use a controlled clock to test a long confirmation delay, skipped search, failure, pause and retry. Never double-count completed work or add personal names, paths or device identifiers to timing records.
+- [x] Measure active intervals locally. Separate preview and confirmed work, exclude approval waits and paused time, and record only phases that ran.
+- [x] Measure checks, search, transfer, synchronization, verification, publication and removal where available. Treat a direct ADB pull to the NAS as one combined interval unless separate measurements exist.
+- [x] Expose durations in structured plugin results and one Activity summary per transfer. Use aligned values and short bars on a common scale. Preserve file outcomes and label missing historical timings unavailable.
+- [x] Use a controlled clock to test a long confirmation delay, skipped search, failure, pause and retry. Never double-count completed work or add personal names, paths or device identifiers to timing records.
+
+## Verification
+
+- 144 focused Python tests passed. A controlled clock covered an hour
+  awaiting approval, a day paused, failed checks, Stop, interrupted pulls,
+  restart after a removal and independent runs of one Offload plan.
+  Timing checkpoint failure did not repeat removal. The CLI and Activity
+  agreed without live phase events.
+- The Rust timing schema test and seven Activity UI tests passed, including
+  historical entries and shared bar widths. TypeScript and focused Ruff
+  checks passed. The integrated keyboard check passed in headless Chrome
+  at 900 × 600 in both languages and both themes.
+- All transfers used synthetic data. No phone or mounted share was tested.
 
 ## Blocked by
 

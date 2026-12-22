@@ -81,8 +81,8 @@ def test_installed_tools_follow_phone_state(ask):
         ("Tell me about Venice", "manage your phone"),
         ("Spiegami la relatività", "gestire il telefono"),
         ("Spiegami lo spazio cosmico", "gestire il telefono"),
-        ("What is the battery temperature?", "diagnostic is unavailable"),
-        ("Controlla la batteria", "diagnosi non è disponibile"),
+        ("Check for malware", "diagnostic is unavailable"),
+        ("Controlla se ho un virus", "diagnosi non è disponibile"),
     ],
 )
 def test_no_general_chat_or_unmeasured_diagnosis(

@@ -209,3 +209,16 @@ test("a failed browser return shows the reason inside the open setup panel", asy
   expect(failure.textContent).toContain("Access denied");
   expect(screen.queryByLabelText("Connected")).toBeNull();
 });
+
+test.each(["Privacy", "Connect assistant"])("Escape closes %s even when WebKit leaves focus on the page", async name => {
+  mockIPC(() => ({ status: "disconnected" }));
+  const user = userEvent.setup();
+  render(<Assistant title="Storage" language="en" report={report} />);
+  const button = screen.getByRole("button", { name });
+  await user.click(button);
+  button.blur();
+  expect(button.getAttribute("aria-expanded")).toBe("true");
+  await user.keyboard("{Escape}");
+  expect(button.getAttribute("aria-expanded")).toBe("false");
+  expect(document.activeElement).toBe(button);
+});

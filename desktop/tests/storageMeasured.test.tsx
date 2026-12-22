@@ -8,7 +8,7 @@ import type { StorageReport } from "../src/storageReport";
 const report: StorageReport = {
   serial: "FAKE123",
   measured_at: "2026-01-02T03:04:05+00:00",
-  root: "/sdcard/Android/media/example.media/Movies/IndependentFilmArchive",
+  root: "/sdcard/Android/media/example.media/Movies/IndependentFilmArchive", top: 20,
   total_bytes: 241377162035,
   used_bytes: 109306917683,
   free_bytes: 132070244352,
@@ -47,7 +47,7 @@ test.each([
   const partial = { ...report, files: { ...report.files, status: "partial" as const, count, bytes } };
   render(<StorageMeasured report={partial} language="it" />);
   expect(screen.getAllByRole("definition").map(value => value.textContent)).toEqual(expected);
-  expect(screen.queryByText("Scansione parziale")).toBeNull();
+  expect(screen.getByText(/Scansione parziale/)).toBeTruthy();
   const user = userEvent.setup();
   const info = screen.getByRole("button", { name: "Quali file sono inclusi?" });
   expect(screen.queryByRole("tooltip")).toBeNull();

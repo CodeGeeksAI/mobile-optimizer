@@ -253,3 +253,22 @@ test("keyboard navigation keeps long names available across grid pages without m
   expect(document.activeElement).toBe(screen.getByTitle(files[0].path));
   expect(document.querySelector(".file-mark:checked")).toBeNull();
 });
+
+test("same names on different pages identify the folder in the checkbox and grid", async () => {
+  const { channels } = fakeBridge();
+  const user = userEvent.setup();
+  const [first] = pluginStream();
+  if (first.event !== "batch") throw new Error("progress expected");
+  const files = first.data.files.slice(0, 61);
+  files[0] = { ...files[0], path: "/sdcard/Download/Trip.jpg" };
+  files[60] = { ...files[60], path: "/sdcard/Pictures/trip.jpg" };
+  render(<Files language="en" serial="FAKE123" />);
+  act(() => channels[0].onmessage({ event: "batch", data: { ...first.data, files, count: 61 } }));
+  expect(screen.getByLabelText("Select Trip.jpg · /sdcard/Download")).toBeTruthy();
+  expect(within(screen.getByTitle(files[0].path)).getByText("/sdcard/Download")).toBeTruthy();
+  await user.click(screen.getByLabelText("Grid"));
+  screen.getByTitle(files[0].path).focus();
+  await user.keyboard("{End}");
+  expect(screen.getByLabelText("Select trip.jpg · /sdcard/Pictures")).toBeTruthy();
+  expect(within(screen.getByTitle(files[60].path)).getByText("/sdcard/Pictures")).toBeTruthy();
+});

@@ -51,6 +51,7 @@ export function StorageCapacity({ report, language }: { report: StorageReport; l
   ];
 
   return <section className="storage-card storage-capacity-card">
+    <h3>{language === "it" ? "Intero dispositivo" : "Entire device"}</h3>
     <CapacityGauge ratio={ratio} language={language} />
     <dl className="storage-capacity-legend">
       {rows.map(({ label, bytes, swatch }) => <div key={label}>

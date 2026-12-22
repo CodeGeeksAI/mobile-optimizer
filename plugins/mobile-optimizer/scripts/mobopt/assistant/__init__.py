@@ -22,6 +22,7 @@ from mobopt.assistant import (
     disclosure,
     history,
     investigation,
+    maintenance,
     observations,
     phrases,
     proposals,
@@ -74,7 +75,8 @@ ERRORS = {
 
 def arguments(commands):
     parser = commands.add_parser(
-        "assistant", help="propose editable file filters or explain measured storage"
+        "assistant",
+        help="open maintenance views, propose editable file filters or explain storage",
     )
     parser.add_argument(
         "step",
@@ -204,6 +206,12 @@ def perform(args, payload):
             sessions.bind_phone(serial)
         historical = report.get("historical", False)
         connected = payload.get("connected", profile) is True and historical is False
+        if result := maintenance.resolve(
+            question, serial, connected, workspace=False, payload=payload
+        ):
+            if binding or "interpretation" in payload:
+                return {"status": "invalid"}
+            return result
         guidance = capabilities.guide(question, connected=connected, profile=profile)
         if guidance:
             return guidance
@@ -574,6 +582,8 @@ def run(args):
         )
         report.notes.append("The provider confirms access when a request completes.")
     elif data["status"] == "proposed":
+        if data.get("answer"):
+            report.notes.append(data["answer"])
         if data.get("learned"):
             report.notes.append(
                 "Saved phrase. Scan this phone again and prepare a new review."

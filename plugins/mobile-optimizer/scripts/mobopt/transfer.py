@@ -5,6 +5,7 @@ from __future__ import annotations
 import errno
 import json
 import sys
+from contextlib import contextmanager
 from pathlib import Path
 
 from mobopt import (
@@ -15,6 +16,8 @@ from mobopt import (
     sessions,
     transfer_job,
     transfer_plan,
+    transfer_progress,
+    transfer_timings,
     trash,
 )
 from mobopt.android import transfer as android
@@ -30,6 +33,20 @@ def arguments(commands):
     group = commands.add_parser("transfer", help="transfer selected files")
     actions = group.add_subparsers(dest="step", required=True)
     destinations.arguments(actions)
+    search = actions.add_parser(
+        "duplicate-search", help="inspect or change recursive search for all phones"
+    )
+    search.add_argument("--set", choices=("on", "off"))
+    search.add_argument("--confirm", action="store_true")
+    layout = actions.add_parser(
+        "layout", help="folder organization for this phone and destination"
+    )
+    layout.add_argument("--dest", help="existing folder, defaults to saved preference")
+    layout.add_argument("--set", choices=transfer_plan.LAYOUTS)
+    layout.add_argument(
+        "--binding", help="require the previously inspected folder identity"
+    )
+    layout.add_argument("--confirm", action="store_true")
     settings = actions.add_parser("destination", help="one preference per phone")
     choice = settings.add_mutually_exclusive_group()
     choice.add_argument("--remember", metavar="FOLDER")
@@ -37,6 +54,12 @@ def arguments(commands):
     settings.add_argument("--confirm", action="store_true")
     plan = actions.add_parser(
         "plan", help="preview a files select data object on stdin"
+    )
+    transfer_progress.argument(plan)
+    plan.add_argument(
+        "--layout",
+        choices=transfer_plan.LAYOUTS,
+        help="override folder organization once",
     )
     plan.add_argument("--mode", required=True, choices=MODES)
     target = plan.add_mutually_exclusive_group()
@@ -53,6 +76,8 @@ def arguments(commands):
     actions.add_parser("pending", help="list interrupted transfers for this phone")
     for step in ("run", "resume", "stop"):
         run = actions.add_parser(step, help=f"{step} an exact preview")
+        if step != "stop":
+            transfer_progress.argument(run)
         run.add_argument("--mode", required=True, choices=MODES)
         run.add_argument("--plan", required=True)
         run.add_argument("--confirm", action="store_true")
@@ -113,6 +138,50 @@ def stop_report(args):
     return report
 
 
+def duplicate_search_report(args):
+    change = None if args.set is None else args.set == "on"
+    enabled = transfer_plan.duplicate_search(change, confirm=args.confirm)
+    dry_run = change is not None and not args.confirm
+    report = Report(
+        "Recursive duplicate search",
+        data=dict(duplicate_search=enabled, dry_run=dry_run),
+    )
+    report.notes.append(
+        "On. Finds renamed files too. Searching can slow down transfers, especially on a NAS."
+        if enabled
+        else "Off. Only the planned targets are checked for duplicates."
+    )
+    if dry_run:
+        report.notes.append("Dry run. Add --confirm to save this preference.")
+    return report
+
+
+def layout_report(args):
+    selection.require(
+        not sessions.current(), "change folder organization in personal mode"
+    )
+    destination = transfer_plan.choose(args.serial, args.dest)
+    binding = transfer_plan.layout_id(destination)
+    selection.require(
+        args.binding is None or args.binding == binding, transfer_plan.RECONNECT
+    )
+    layout = transfer_plan.folder_layout(
+        args.serial, destination, args.set, confirm=args.confirm
+    )
+    data = dict(
+        serial=args.serial,
+        destination=destination["path"],
+        binding=binding,
+        layout=layout,
+        dry_run=args.set is not None and not args.confirm,
+    )
+    report = Report("Folder organization", data=data)
+    report.notes.append(f"{destination['path']} · {layout}")
+    if data["dry_run"]:
+        report.notes.append("Dry run. Add --confirm to save this preference.")
+    return report
+
+
 def destination_report(args):
     data = transfer_plan.settings(args.serial, args.remember, args.forget, args.confirm)
     report = Report("Transfer destination", data=data)
@@ -133,12 +202,15 @@ def preview(
     alias=None,
     kind=None,
     label=None,
+    layout=None,
 ):
     selection.require(
         isinstance(request, dict) and request.get("serial") == device.serial
     )
     files = selection.snapshot(device.serial, request, removal=mode == "move")["files"]
     selection.require(files, "select at least one file")
+    transfer_progress.counts(0, len(files))
+    transfer_progress.phase("destination")
     if alias is not None or kind is not None:
         selection.require(folder is None, destinations.CHOOSE)
         destination = destinations.resolve(device.serial, alias, kind)
@@ -156,8 +228,11 @@ def preview(
         archive = operator_archive.propose(device, destination, label)
     else:
         selection.require(label is None, "use --label with a professional --alias")
+    organization = transfer_plan.folder_layout(device.serial, destination, layout)
     items = [
-        android.preview(device, file, preserve_paths=archive is not None)
+        android.preview(
+            device, file, preserve_paths=archive is not None, layout=organization
+        )
         for file in files
     ]
     if archive is None:
@@ -172,14 +247,19 @@ def preview(
         items,
         sequence=request.get("sequence"),
         archive=archive,
+        layout=None if sessions.current() else organization,
+        inherited_layout=layout is None,
     )
 
 
 def phone_space(device):
+    transfer_timings.change("source")
     try:
         return data_partition(device)[1]
     except (OSError, AdbError):
         return None
+    finally:
+        transfer_timings.change()
 
 
 def result(
@@ -196,6 +276,8 @@ def result(
         alias=plan["destination"].get("alias") or plan["destination"].get("name"),
         destination_kind=plan["destination"].get("kind"),
         destination_name=plan["destination"].get("name"),
+        duplicate_search=plan["duplicate_search"],
+        layout=plan.get("layout"),
         archive_label=plan.get("archive", {}).get("label"),
         capacity_bytes=capacity,
         mode=plan["mode"],
@@ -216,6 +298,11 @@ def result(
         measured_change_bytes=after - before
         if before is not None and after is not None
         else None,
+    )
+    data["timings"] = (
+        transfer_timings.save_review(plan)
+        if status == "preview"
+        else transfer_timings.snapshot()
     )
     report = Report("Selected files", data=data)
     report.notes.extend(
@@ -239,6 +326,10 @@ def result(
         report.notes.append(f"Verified new copies: {human_size(data['copied_bytes'])}.")
     if status in {"preview", "dry_run"}:
         report.notes.append(
+            "Recursive duplicate search: "
+            + ("on." if plan["duplicate_search"] else "off.")
+        )
+        report.notes.append(
             f"Move may free {human_size(estimate)}. Verified originals may leave the phone even when an identical copy already exists."
             if move
             else "Copy keeps all originals and frees no phone space."
@@ -256,10 +347,6 @@ def result(
             f"Measured change: {change:+d} bytes"
             if change is not None
             else "Measured change unavailable."
-        )
-    if space is not None and space < remaining:
-        report.notes.append(
-            "Space may be insufficient. Existing identical copies are verified during the run."
         )
     report.tables.append(
         Table(
@@ -367,7 +454,13 @@ def journal(plan, row, change=None, *, pending=False):
         detail["measured_change_bytes"] = change
     if pending:
         detail["pending"] = True
-    runlog.record(plan["serial"], plan["mode"], json.dumps(detail), None)
+    runlog.record(
+        plan["serial"],
+        plan["mode"],
+        json.dumps(detail),
+        None,
+        timings=transfer_timings.snapshot(),
+    )
 
 
 def pause_reason(job, row):
@@ -396,6 +489,7 @@ def pause_reason(job, row):
 def execute(device, job, progress, recorded):
     plan = job.plan
     serial = device.serial
+    transfer_progress.phase("destination")
     if recorded is None:
         job.start(phone_space(device))
         recorded = {}
@@ -419,7 +513,7 @@ def execute(device, job, progress, recorded):
                 )
         else:
             try:
-                if index is None:
+                if plan["duplicate_search"] and index is None:
                     index = android.index_files(
                         destination, {i["size"] for i in plan["items"]}
                     )
@@ -437,6 +531,7 @@ def execute(device, job, progress, recorded):
                     "outcome": outcome,
                     "removal": "uncertain" if uncertain else "retained",
                 }
+        transfer_timings.change()
         items.append(row)
         cause = pause_reason(job, row)
         if cause or len(items) == len(plan["items"]):
@@ -447,14 +542,14 @@ def execute(device, job, progress, recorded):
         finished = not cause or (cause == "missing" and verified)
         change = after - before if before is not None and after is not None else None
         if finished or verified:
-            if not previous or previous.get("pending"):
-                journal(plan, row, change, pending=not finished)
+            journal(plan, row, change, pending=not finished)
         elif len(items) > 1 and change is not None:
             # The next file failed before publication. Keep the observation
             # with the last completed item, without counting the pending file.
             journal(plan, items[-2], change)
         if finished:
             job.finish_item(row)
+            transfer_progress.counts(job.state["done"], len(plan["items"]))
             if job.state["done"] == len(plan["items"]):
                 cause = None
         progress(
@@ -544,20 +639,38 @@ def recheck_resume(device, job, recorded):
     return completed + remaining
 
 
-def report(args):
-    selection.require(
-        args.serial and args.serial not in {".", ".."}, "specify a phone with --serial"
-    )
+@contextmanager
+def reviewed_job(plan, resume, confirm):
+    with transfer_job.locked(plan) as job:
+        transfer_progress.counts(job.state.get("done", 0), len(plan["items"]))
+        transfer_progress.phase("destination")
+        job.check(resume)
+        if not resume:
+            transfer_plan.check_layout(plan)
+        with transfer_timings.attempt(job, confirm):
+            yield job
+
+
+def report(args, *, device=None):
     try:
+        if args.step == "duplicate-search":
+            return duplicate_search_report(args)
+        selection.require(
+            args.serial and args.serial not in {".", ".."},
+            "specify a phone with --serial",
+        )
         if args.step == "aliases":
             return destinations.report(args)
+        if args.step == "layout":
+            return layout_report(args)
         if args.step == "destination":
             return destination_report(args)
         if args.step == "pending":
             return pending_report(args.serial)
         if args.step == "stop":
             return stop_report(args)
-        device = select_device(args.serial)
+        if device is None:
+            device = select_device(args.serial)
         if args.step == "plan":
             plan = preview(
                 device,
@@ -567,6 +680,7 @@ def report(args):
                 alias=args.alias,
                 kind=args.kind,
                 label=args.label,
+                layout=args.layout,
             )
             space, capacity = plan_space(plan)
             return result(plan, "preview", plan["items"], space, capacity=capacity)
@@ -581,8 +695,8 @@ def report(args):
             print(message, file=sys.stderr, flush=True)
 
         resume = args.step == "resume"
-        with transfer_job.locked(plan) as job:
-            job.check(resume)
+        with reviewed_job(plan, resume, args.confirm) as job:
+            recorded = job.journaled() if resume else None
             if (
                 args.confirm
                 and not resume
@@ -598,7 +712,6 @@ def report(args):
                         "a destination file now conflicts with this plan; review again",
                     )
             space, capacity = plan_space(plan, job.state.get("done", 0))
-            recorded = job.journaled() if resume else None
             if resume:
                 remaining = recheck_resume(device, job, recorded)
                 if not args.confirm:

@@ -87,6 +87,14 @@ def latest(
             )
             for table in snapshot["tables"]
         ]
+        # Older snapshots recorded the limit only in the ranking title.
+        if "top" not in data:
+            data["top"] = None
+            for table in tables:
+                limit, _, rest = table.title.partition(" ")
+                if limit.isdecimal() and rest == f"largest files in {data['root']}":
+                    data["top"] = int(limit)
+                    break
         return Report(
             "Saved storage report",
             tables=tables,

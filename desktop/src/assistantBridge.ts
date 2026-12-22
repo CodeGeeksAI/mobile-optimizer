@@ -138,7 +138,7 @@ export function requestAssistant(
   provider: Provider, billing: Billing, key: string,
   request: { action: "connect" | "models" } | { action: "candidate"; serial: string; question: string; candidate: SearchRequest }
     | { action: "explain"; question: string; report: Measurement; model?: string; consent?: string; token_limit?: number; budget?: Budget }
-    | { action: "propose"; online: boolean; question: string; report: Measurement; model?: string; consent?: string; token_limit?: number; budget?: Budget; criteria?: Criteria;
+    | { action: "propose"; online: boolean; question: string; report: Measurement | Pick<Measurement, "serial">; model?: string; consent?: string; token_limit?: number; budget?: Budget; criteria?: Criteria;
         selection_count: number; visible_count?: number; same_set?: boolean; previous_question?: string; interpretation?: Interpretation; verified_filters?: VerifiedFilters },
   requestId?: string,
 ) {

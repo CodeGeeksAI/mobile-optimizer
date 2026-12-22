@@ -11,7 +11,7 @@ from mobopt.android.adb import (
     state_hint,
 )
 from mobopt.android.disk import data_partition
-from mobopt.android.system import read_battery, read_properties
+from mobopt.android.system import battery_charge, read_battery, read_properties
 from mobopt.render import BYTES, Column, Report, Table
 
 PROPERTIES = {
@@ -56,12 +56,17 @@ def doctor(serial: str | None) -> Report:
     properties = read_properties(device, list(PROPERTIES.values()))
     if len(properties) != len(PROPERTIES):
         raise AdbError("incomplete phone properties; reconnect the phone")
-    total, free = data_partition(device)
-    level = read_battery(device).get("level", "")
-    battery = (
-        int(level) if level.isascii() and level.isdigit() and len(level) <= 3 else None
-    )
-    if battery is not None and battery > 100:
+    try:
+        total, free = data_partition(device)
+        if not total:
+            total = free = None
+    except (AdbError, ValueError):
+        total = free = None
+    try:
+        battery = battery_charge(read_battery(device))
+    except AdbError:
+        # A failed last read can also mean the cable was unplugged.
+        choose_device(attached_devices(), device.serial)
         battery = None
     report.data = {
         "status": "ready",
@@ -69,7 +74,11 @@ def doctor(serial: str | None) -> Report:
         "phone": {
             "serial": device.serial,
             "model": properties["ro.product.model"],
+            "manufacturer": properties["ro.product.manufacturer"],
             "android": properties["ro.build.version.release"],
+            "api_level": properties["ro.build.version.sdk"],
+            "security_patch": properties["ro.build.version.security_patch"],
+            "adb_version": adb_version.removeprefix("Android Debug Bridge version "),
             "battery": battery,
             "total": total,
             "free": free,

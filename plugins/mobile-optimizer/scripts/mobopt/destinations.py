@@ -7,7 +7,7 @@ import secrets
 import unicodedata
 from pathlib import Path
 
-from mobopt import operator_archive, sessions, transfer_plan, trash
+from mobopt import operator_archive, sessions, transfer_plan, transfer_progress, trash
 from mobopt.android import transfer as android
 from mobopt.errors import OptimizerError
 from mobopt.render import BYTES, Column, Report, Table
@@ -127,6 +127,7 @@ def resolve(serial, alias, kind=None):
 
 def check(plan, remaining):
     """Refuse stale names, registrations or storage before any transfer starts."""
+    transfer_progress.phase("destination")
     destination = plan["destination"]
     if "alias" in destination:
         require(
@@ -138,15 +139,26 @@ def check(plan, remaining):
     ready = [item for item in remaining if item["outcome"] == "ready"]
     required = sum(item["size"] for item in ready)
     if usage.free < required and "archive" not in plan:
-        # A renamed, byte-identical archive needs no new space. Never count
-        # a size match alone, including after a partially completed transfer.
-        index = android.index_files(destination, {item["size"] for item in ready})
+        # Check the exact name first, even on a full disk. Only identical
+        # bytes at that path can avoid a write when search is disabled.
+        root = Path(destination["path"])
+        pending = {}
         for item in ready:
-            if any(android.verified(destination, p, item) for p in index[item["size"]]):
-                required -= item["size"]
+            outcome, target = android.inspect_target(root, destination, item)
+            if outcome == "ready":
+                pending[target] = item
+        required = sum(item["size"] for item in pending.values())
+        if usage.free < required and plan["duplicate_search"]:
+            sizes = {item["size"] for item in pending.values()}
+            index = android.index_files(destination, sizes)
+            for item in pending.values():
+                if any(
+                    android.verified(destination, p, item) for p in index[item["size"]]
+                ):
+                    required -= item["size"]
     require(
         usage.free >= required,
-        "not enough free space for the selected files; free space or select fewer files",
+        f"not enough free space for the selected files; free {required - usage.free} more bytes or select fewer files",
     )
     return usage
 

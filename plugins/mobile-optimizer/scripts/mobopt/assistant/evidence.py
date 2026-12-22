@@ -8,6 +8,7 @@ from mobopt.assistant import (
     capabilities,
     history,
     investigation,
+    maintenance,
     meaning,
     proposals,
 )
@@ -75,6 +76,8 @@ def total(serial, filters, budget, question):
 def host(args, payload):
     question, candidate = payload["question"], payload["candidate"]
     action = candidate["action"]
+    if action in maintenance.INPUTS:
+        return maintenance.host(args.serial, payload)
     if (
         "review" in payload
         or action not in PARAMETERS

@@ -137,9 +137,98 @@ pub struct HelpActions {
     storage: Capability,
 }
 
+// App and recovery targets are resolved locally. These destinations can
+// open a manual review but never carry a plan or an approval.
+#[derive(Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum AppFilter {
+    All,
+    Unused,
+    Preinstalled,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Group {
+    TempFiles,
+    ThumbnailCache,
+    GalleryBin,
+    AppInstallers,
+    WhatsappSent,
+    AppCaches,
+    EmptyFolders,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Indicator {
+    BatteryCondition,
+    TemperatureC,
+    AvailableRamBytes,
+    ChargePercent,
+    UptimeDays,
+    PatchAgeDays,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(tag = "action", rename_all = "kebab-case", deny_unknown_fields)]
+pub enum Maintenance {
+    Analysis {},
+    Priorities {},
+    Space {
+        target_bytes: std::num::NonZeroU64,
+        exclude_photos: bool,
+    },
+    Uninstall {
+        package: String,
+    },
+    ClearData {
+        package: String,
+    },
+    RestoreAccess {
+        record: String,
+    },
+    TrimCaches {},
+    KillBackground {},
+    Compile {},
+    Animations {
+        scale: crate::optimization::Scale,
+    },
+    RestoreAnimations {
+        record: String,
+    },
+    Apps {
+        filter: AppFilter,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        days: Option<std::num::NonZeroU32>,
+    },
+    Cleanup {
+        #[serde(skip_serializing_if = "Option::is_none")]
+        group: Option<Group>,
+    },
+    Health {
+        #[serde(skip_serializing_if = "Option::is_none")]
+        indicator: Option<Indicator>,
+    },
+    Performance {},
+    Diagnostics {
+        #[serde(skip_serializing_if = "Option::is_none")]
+        days: Option<u16>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        date_from: Option<String>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        date_to: Option<String>,
+    },
+}
+
 #[derive(Deserialize, Serialize)]
 #[serde(tag = "status", rename_all = "lowercase")]
 pub enum LocalAnswer {
+    Maintenance {
+        proposal: Maintenance,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        answer: Option<String>,
+    },
     Revisit {
         number: usize,
         view: Option<Box<View>>,
@@ -236,4 +325,41 @@ fn help_only_passes_built_in_availability() {
         serde_json::to_value(result).unwrap()["capabilities"],
         json!({"files":{"available":true},"storage":{"available":false}})
     );
+}
+
+#[test]
+fn maintenance_views_only_accept_local_controls() {
+    let item =
+        json!({"status":"maintenance","proposal":{"action":"apps","filter":"unused","days":182}});
+    let parsed = serde_json::from_value::<LocalAnswer>(item.clone()).unwrap();
+    assert_eq!(serde_json::to_value(parsed).unwrap(), item);
+    for proposal in [
+        json!({"action":"apps","filter":"unused","days":0}),
+        json!({"action":"cleanup","group":"unknown"}),
+        json!({"action":"health","indicator":"execute"}),
+        json!({"action":"performance","confirm":true}),
+        json!({"action":"diagnostics","serial":"other"}),
+        json!({"action":"uninstall"}),
+        json!({"action":"clear-data","package":"org.example","confirm":true}),
+        json!({"action":"animations","scale":"2"}),
+        json!({"action":"space","target_bytes":0,"exclude_photos":true}),
+        json!({"action":"space","target_bytes":1024,"plan_id":"invented"}),
+        json!({"action":"restore-access","record":"fake","command":"run"}),
+    ] {
+        assert!(serde_json::from_value::<Maintenance>(proposal).is_err());
+    }
+}
+
+#[test]
+fn editable_goals_keep_exact_scope_without_authorization() {
+    for proposal in [
+        json!({"action":"space","target_bytes":10737418240_u64,"exclude_photos":true}),
+        json!({"action":"clear-data","package":"org.example"}),
+        json!({"action":"animations","scale":"0.5"}),
+        json!({"action":"restore-animations","record":"a".repeat(64)}),
+    ] {
+        let reply = json!({"status":"maintenance","proposal":proposal});
+        let parsed = serde_json::from_value::<LocalAnswer>(reply.clone()).unwrap();
+        assert_eq!(serde_json::to_value(parsed).unwrap(), reply);
+    }
 }

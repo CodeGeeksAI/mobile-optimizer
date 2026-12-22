@@ -117,10 +117,96 @@ def regular_file_condition(path: str) -> str:
     return " && ".join(checks)
 
 
+# Keep the platform symlink /sdcard, pin the physical parent below it and
+# operate on a single relative name. Never descend into a folder for deletion.
+def technical_probe(folder: bool) -> str:
+    check = (
+        '[ -d "$name" ] && empty=$(find "$name" -maxdepth 0 -empty -print) '
+        '&& [ "$empty" = "$name" ]'
+        if folder
+        else '[ -f "$name" ] && hash=$(sha256sum < "$name")'
+    )
+    return f"""technical_item() (
+    cd -P /sdcard && root=$(pwd -P) || exit 1
+    hash=
+    parent=${{1%/*}}
+    name=./${{1##*/}}
+    cd -P "./${{parent#/sdcard}}" && [ "$(pwd -P)" = "$root${{parent#/sdcard}}" ] || exit 1
+    [ ! -L "$name" ] && {check} || exit 1
+    identity=$(stat -c '%s:%Y:%d:%i:%Z' "$name") || exit 1
+    evidence="$identity:${{hash%% *}}"
+"""
+
+
+def technical_batches(items):
+    batch, length = [], 0
+    for item in items:
+        # Keep the whole shell script below the adb argument limit.
+        size = len(shlex.quote(item["path"]).encode()) + 180
+        if batch and length + size > 6000:
+            yield batch
+            batch, length = [], 0
+        batch.append(item)
+        length += size
+    if batch:
+        yield batch
+
+
+def technical_snapshot(device, items, *, folder):
+    """Keep content and stat evidence local to the measured cleanup plan."""
+    for batch in technical_batches(items):
+        commands = [technical_probe(folder) + '    echo "$evidence"\n)']
+        for item in batch:
+            path = shlex.quote(require_shared_path(item["path"]))
+            commands.append(f"technical_item {path} || echo unavailable")
+        try:
+            rows = device.shell("\n".join(commands), timeout=7200).splitlines()
+        except AdbError:
+            continue
+        if len(rows) == len(batch):
+            for item, row in zip(batch, rows):
+                item["evidence"] = row
+
+
 def remove_paths(
-    device, paths: list[str], remove_command: str, *, expected: dict | None = None
+    device,
+    paths: list[str],
+    remove_command: str,
+    *,
+    expected: dict | None = None,
+    technical: list[dict] | None = None,
 ) -> list[str]:
     """Remove paths permanently; return the ones that are still there."""
+    if technical is not None:
+        from mobopt.android.cleanup import generated_thumbnail, tidy_folder
+
+        folder = remove_command == REMOVE_EMPTY_FOLDER
+        allowed = tidy_folder if folder else generated_thumbnail
+        if (
+            expected is not None
+            or remove_command not in {REMOVE_FILE, REMOVE_EMPTY_FOLDER}
+            or paths != [item["path"] for item in technical]
+            or not all(allowed(require_shared_path(path)) for path in paths)
+        ):
+            raise OptimizerError("choose generated previews or empty folders only")
+        # rmdir also enforces emptiness at the instant of removal.
+        script = (
+            technical_probe(folder)
+            + f"""    [ "$evidence" = "$2" ] &&
+    [ ! -L "$name" ] && {remove_command} "$name" && [ ! -e "$name" ]
+)"""
+        )
+        commands = [script]
+        for item in technical:
+            path = shlex.quote(item["path"])
+            evidence = shlex.quote(item["evidence"])
+            commands.append(
+                f"technical_item {path} {evidence} && echo removed || echo refused"
+            )
+        rows = device.shell("\n".join(commands), timeout=7200).splitlines()
+        if len(rows) != len(paths) or set(rows) - {"removed", "refused"}:
+            raise AdbError("removal unconfirmed; reconnect and scan again")
+        return [path for path, row in zip(paths, rows) if row == "refused"]
     if expected is not None:
         # Selected-file operations require evidence for exactly one public file.
         # Check again in the same shell as rm to minimize the replacement window.

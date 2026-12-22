@@ -33,8 +33,8 @@ def memory(device):
 
 
 def temperature(device):
-    celsius = int(system.read_battery(device)["temperature"]) / 10
-    if not -100 <= celsius <= 150:
+    celsius = system.battery_temperature(system.read_battery(device))
+    if celsius is None:
         raise ValueError
     return dict(celsius=celsius, method="dumpsys battery")
 
@@ -43,7 +43,9 @@ def cpu(device):
     busy, capacity = performance.cpu_sample(device)
     if not 0 <= busy <= capacity or capacity <= 0:
         raise ValueError
-    return dict(busy_percent=round(100 * busy / capacity, 1), method="top · 2 s")
+    return dict(
+        busy_percent=performance.busy_percent(busy, capacity), method="top · 2 s"
+    )
 
 
 def estimate_text(record, it):
@@ -174,7 +176,10 @@ def request(question):
     if capabilities.SLOW_PHONE.fullmatch(text):
         return "slowness", None
     match = space_goal.GOAL.fullmatch(text) or space_goal.NEED.fullmatch(text)
-    if match and space_goal.EXCLUDE_PHOTOS.fullmatch(match[2] or ""):
+    if match and (
+        space_goal.EXCLUDE_PHOTOS.fullmatch(match[2] or "")
+        or space_goal.FILES_ONLY.fullmatch(match[2] or "")
+    ):
         return "reclaim", space_goal.target_bytes(match)
 
 

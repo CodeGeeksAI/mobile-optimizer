@@ -10,7 +10,7 @@ import threading
 from datetime import datetime, timezone
 
 from mobopt import combined, preview, selection
-from mobopt.android import browser, file_dates
+from mobopt.android import browser, file_dates, offload
 from mobopt.android.adb import AdbError, select_device
 from mobopt.android.alternatives import Alternatives
 from mobopt.android.file_filters import (
@@ -33,6 +33,9 @@ def arguments(commands):
     preview.arguments(steps)
     steps.add_parser(
         "filter", help="apply file criteria to a scan snapshot from JSON on stdin"
+    )
+    steps.add_parser(
+        "archive", help="group a files scan snapshot on stdin by Offload year"
     )
     scan = steps.add_parser("scan", help="inventory shared collections")
     scan.add_argument("--date-from", help="first day, inclusive (YYYY-MM-DD)")
@@ -183,10 +186,13 @@ def filtered_snapshot(request: dict, expected_serial: str | None) -> Report:
 
 def filter_report(args) -> Report:
     try:
-        return filtered_snapshot(json.load(sys.stdin), args.serial)
+        request = json.load(sys.stdin)
+        if args.step == "archive":
+            return offload.archive_snapshot(request, args.serial)
+        return filtered_snapshot(request, args.serial)
     except (ValueError, UnicodeError) as exc:
         raise OptimizerError(
-            "provide a valid filter request as JSON on standard input"
+            "provide a valid files request as JSON on standard input"
         ) from exc
 
 

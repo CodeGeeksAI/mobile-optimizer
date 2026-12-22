@@ -137,10 +137,9 @@ def test_ask_locally_for_yesterday_and_saved_space(call, optimizer_home):
     assert "Ricollega" in result["answer"]
     current = ask("How much space is free now?")
     assert current["free_bytes"] == 25 and "Reconnect" in current["answer"]
-    assert (
-        call(a, "ask", "--connected", data={"question": "Free 20 GB"})["status"]
-        == "unhandled"
-    )
+    assert call(a, "ask", "--connected", data={"question": "Free 20 GB"})[
+        "proposal"
+    ] == dict(action="space", target_bytes=20 * 1024**3, exclude_photos=False)
     call(a, "ask", data={"question": "Activity 2024-02-31"}, fail=True)
     call(a, "ask", data={"question": "Activity", "serial": b}, fail=True)
     assert not (optimizer_home / "conversations").exists()

@@ -1,18 +1,26 @@
 mod activity;
+mod analysis;
+mod apps;
 mod assistant;
 mod assistant_phrases;
 mod browser;
+mod cleanup;
 mod combined;
 mod conversations;
 mod deletion;
 mod destinations;
+mod diagnostics;
 mod engine;
 mod file_filters;
 mod folder;
+mod health;
+mod optimization;
 mod pdf_preview;
+mod performance;
 mod preview;
 mod selection;
 mod setup;
+mod space;
 mod storage;
 mod transfer;
 mod trash;
@@ -81,6 +89,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             operator_session,
             activity::phone_activity,
+            analysis::analyze_phone,
             assistant::codex_status,
             assistant::assistant_request,
             assistant_phrases::assistant_phrases,
@@ -95,6 +104,11 @@ pub fn run() {
             preview::cancel_preview,
             pdf_preview::render_pdf_page,
             selection::edit_selection,
+            selection::archive_by_year,
+            cleanup::cleanup_plan,
+            cleanup::cleanup_group,
+            cleanup::review_technical_cleanup,
+            cleanup::apply_technical_cleanup,
             combined::combine_files,
             combined::recheck_step,
             connection,
@@ -102,6 +116,19 @@ pub fn run() {
             deletion::delete_run,
             file_filters::filter_files,
             folder::choose_folder,
+            apps::app_inventory,
+            apps::review_app_removal,
+            apps::confirm_app_removal,
+            apps::review_app_reset,
+            apps::confirm_app_reset,
+            apps::review_app_restore,
+            apps::confirm_app_restore,
+            diagnostics::diagnostic_history,
+            diagnostics::set_diagnostic_retention,
+            health::health_summary,
+            optimization::review_optimization,
+            optimization::apply_optimization,
+            performance::performance_report,
             rename_profile,
             setup::adb_setup,
             setup::open_adb_license,
@@ -111,11 +138,16 @@ pub fn run() {
             trash::change_trash,
             destinations::named_destinations,
             transfer::transfer_destination,
+            transfer::transfer_layout,
+            transfer::transfer_duplicate_search,
             transfer::transfer_plan,
             transfer::transfer_run,
             transfer::transfer_stop,
             transfer::transfer_pending,
             transfer::review_resume,
+            space::space_plan,
+            space::review_space_step,
+            space::apply_space_step,
             storage::storage_report,
             storage::saved_storage_report,
             storage::storage_suggestions

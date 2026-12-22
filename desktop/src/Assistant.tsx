@@ -1,3 +1,6 @@
+import { useSpacePlan } from "./SpacePlan";
+import { useOptimization } from "./Optimization";
+import type { MaintenanceRoute } from "./Maintenance";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ArrowUp, ChevronDown, LoaderCircle, ShieldCheck, Sparkles, Square, X } from "lucide-react";
 import { type Billing, type Measurement, type AssistantResult, type ModelOption, type Provider, cancelAssistant, cancelLogin, measuredView, requestAssistant, savedCodexSession } from "./assistantBridge";
@@ -14,6 +17,7 @@ import { questionLanguage } from "./questionLanguage";
 import { useOperator } from "./OperatorSession";
 import { ScanFailure, type Goals } from "./useGoals";
 import { type LocalAnswer, ConversationButton, Conversations, useConversations } from "./Conversations";
+import { TransferProgress } from "./TransferProgress";
 import "./assistant.css";
 
 const copy = {
@@ -30,7 +34,7 @@ const copy = {
     replace: "This request would replace the current plan. Continue?", keepPlan: "Keep plan", replacePlan: "Replace plan",
     scanning: "Scanning the phone…", filtering: "Finding matching files…", selecting: "Updating selection…",
     latest: "Finding the most recent files…", largest: "Finding the largest files…", largestVideos: "Finding the largest videos…",
-    prompt: "Show files, select photos or ask about storage", send: "Send question", close: "Close", loading: "Waiting for a response…",
+    prompt: "Show files, find unused apps or check the phone", send: "Send question", close: "Close", loading: "Waiting for a response…",
     boundary: "Simple searches stay local. Once connected, routine questions may include total and free bytes, category totals, coverage and measurement time. You can review possible personal details before sending. Detection is imperfect. Avoid private information. File lists, previews, media and phone identity stay here.",
     local: "You can keep browsing without an AI account.", reconnect: "Reconnect",
     model: "Model for future requests", automatic: "Automatic", models: "Load model options",
@@ -72,7 +76,7 @@ const copy = {
     replace: "La richiesta sostituirebbe il piano attuale. Vuoi continuare?", keepPlan: "Mantieni piano", replacePlan: "Sostituisci piano",
     scanning: "Scansione del telefono…", filtering: "Ricerca dei file…", selecting: "Aggiornamento della selezione…",
     latest: "Ricerca dei file più recenti…", largest: "Ricerca dei file più grandi…", largestVideos: "Ricerca dei video più grandi…",
-    prompt: "Mostra file, seleziona foto o chiedi dello spazio", send: "Invia domanda", close: "Chiudi", loading: "In attesa di una risposta…",
+    prompt: "Mostra file, trova app inutilizzate o controlla il telefono", send: "Invia domanda", close: "Chiudi", loading: "In attesa di una risposta…",
     boundary: "Le ricerche semplici restano in locale. Una volta collegato, l’assistente può ricevere domande comuni, byte totali e liberi, totali per categoria, copertura e data della misura. Puoi controllare i possibili dati personali prima dell’invio. Il rilevamento è imperfetto. Evita informazioni private. Elenco dei file, anteprime, contenuti e identità del telefono restano qui.",
     local: "Puoi continuare a navigare senza un account AI.", reconnect: "Ricollega",
     model: "Modello per le prossime richieste", automatic: "Automatico", models: "Carica i modelli",
@@ -107,15 +111,17 @@ function validAnswer(text: unknown): text is string {
   return typeof text === "string" && !!text.trim() && Array.from(text).length <= 64000;
 }
 
-type Props = { serial?: string; language: Language; title: string; report?: Measurement; measuredAt?: string; goals?: Goals };
+type Props = { serial?: string; language: Language; title: string; report?: Measurement; measuredAt?: string; maintenance?: MaintenanceRoute; goals?: Goals };
 
 export function Assistant(props: Props) {
   return <PhoneAssistant key={props.serial} {...props} />;
 }
 
-function PhoneAssistant({ serial, language, title, report, measuredAt, goals }: Props) {
+function PhoneAssistant({ serial, language, title, report, measuredAt, maintenance, goals }: Props) {
   const t = copy[language];
   const operator = useOperator();
+  const space = useSpacePlan();
+  const optimizing = useOptimization()?.running;
   const [provider, setProvider] = useState<Provider>("codex");
   const providerName = provider === "codex" ? "Codex" : "Claude";
   const [billing, setBilling] = useState<Billing>("plan");
@@ -245,6 +251,7 @@ function PhoneAssistant({ serial, language, title, report, measuredAt, goals }: 
     let respondingIn = id ? questionLanguage(question, language) : language;
     setReplyLanguage(respondingIn);
     const active = () => version === conversation.revision.current && id === requestId.current;
+    const revision = maintenance?.revision.current;
     const start = action === "explain" && goals?.snapshot.current;
     // A file proposal, clarification or local investigation does not use
     // the capacity reading. Check that reading only for answers based on it.
@@ -273,13 +280,31 @@ function PhoneAssistant({ serial, language, title, report, measuredAt, goals }: 
           !sameDisclosure || disclosure.question !== question)) throw "stale";
       if (id && (question.length > 3200 || Array.from(question).length > 1600)) throw "oversized";
       if (id && /[\p{Cc}\p{Cf}\p{Cs}]/u.test(question)) throw "invalid";
-      if (start && start.busy) throw "stale";
+      if (start && goals?.changingFiles) throw "stale";
       if (review && (local?.status !== "investigated" || local.snapshot !== start)) throw "stale";
-      const saved = interpretation ? undefined : review ? { status: "revisit" as const, view: review } : action === "explain" && (serial || !report)
+      const response = interpretation ? undefined : review ? { status: "revisit" as const, view: review } : action === "explain" && (serial || !report)
         ? await conversation.ask(question, !!goals || !!report && !report.historical).catch(reason => { throw reason === "unrecoverable" ? reason : "invalid"; }) : undefined;
       if (!active()) return;
       if (changed()) throw "stale";
+      // A new amount in a visible file goal refines its existing filters
+      // and exclusions. Ask the file engine to re-evaluate that same draft.
+      const saved = start && start.fileGoal && response?.status === "maintenance" &&
+        response.proposal.action === "space" && !response.proposal.exclude_photos ? undefined : response;
       if (revisit && saved?.status === "unhandled") throw "unrecoverable";
+      if (saved?.status === "maintenance") {
+        if (!maintenance || !serial || maintenance.revision.current !== revision ||
+            questionInput.current?.value !== draft) throw "stale";
+        if (!goals && saved.proposal.action !== "diagnostics") throw "unavailable";
+        if (space?.busy || optimizing) throw "stale";
+        maintenance.open(saved.proposal, space);
+        if (saved.answer) setLocal({ status: "measurement", answer: saved.answer });
+        budget.local();
+        setQuestion(value => value === question ? "" : value);
+        return;
+      }
+      // An idle archive locks file edits, but other local views can open
+      // without replacing that draft or authorizing its transfer.
+      if (start && start.busy) throw "stale";
       if (saved && saved.status !== "unhandled" && saved.status !== "revisit") {
         if (!validAnswer(saved.answer)) throw "malformed";
         setReply(undefined);
@@ -292,6 +317,8 @@ function PhoneAssistant({ serial, language, title, report, measuredAt, goals }: 
       snapshot = action === "explain" && serial ? await conversation.ready() : undefined;
       if (!active()) return;
       if (changed()) throw "stale";
+      const investigating = saved?.status === "unhandled" && saved.investigating;
+      const localReport = report ?? (investigating && serial && goals ? { serial } : undefined);
       if (action === "explain") {
         if (saved?.status === "revisit") {
           if (!start || !goals || !saved.view) throw "unrecoverable";
@@ -311,30 +338,31 @@ function PhoneAssistant({ serial, language, title, report, measuredAt, goals }: 
           await record(saved.answer);
           return;
         }
-        if (!report || (!goals && !connected)) {
+        if (!localReport || (!goals && !connected)) {
           if (serial && !goals) setError("unavailable");
           else setPanel("setup");
           return;
         }
       }
-      if (saved?.status === "unhandled" && saved.investigating) setPhase("investigating");
+      if (investigating) setPhase("investigating");
       else if (id && connected && !interpretation) setPhase("loading");
       const previous = consent ? disclosure?.previous :
         editable?.question === question && editable.snapshot === start ? editable.previous :
         !clarification?.interpretation && clarification?.snapshot === start ? clarification?.question : undefined;
       let result = await requestAssistant(provider, billing, key.current,
-        start ? { action: "propose", online: connected && !interpretation, interpretation, question, report: report!, model: model || undefined, consent, ...limits,
+        start ? { action: "propose", online: connected && !interpretation && !investigating, interpretation, question, report: localReport!, model: model || undefined, consent, ...limits,
           criteria: start.criteria, selection_count: start.count, visible_count: start.visibleCount,
           same_set: start.sameSet, previous_question: previous }
           : action === "explain" ? { action, question, report: report!, model: model || undefined, consent, ...limits } : { action }, id);
       if (!result || typeof result.status !== "string") throw "malformed";
       if (interpretation) {
         if (result.shared || result.provider || result.billing || result.proposal?.action !== interpretation.action) throw "stale";
-      } else if ((!start || connected) && (result.provider !== provider || result.billing !== billing)) throw "invalid";
+      } else if (!investigating && (!start || connected) && (result.provider !== provider || result.billing !== billing)) throw "invalid";
       const usage = id && version === conversation.revision.current
         ? budget.account(id, result, question, !active() || !!changed(result)) : undefined;
       if (!active()) return;
-      if (changed(result)) throw "stale";
+      if (changed(result) || (investigating && (maintenance?.revision.current !== revision ||
+          questionInput.current?.value !== draft))) throw "stale";
       if (action === "connect" && result.status === "connected") {
         if (!operator) localStorage.setItem("codexPaused", billing === "plan" ? "no" : "yes");
         setConnected(true);
@@ -503,13 +531,26 @@ function PhoneAssistant({ serial, language, title, report, measuredAt, goals }: 
 
   const interpreting = t[phase];
   const replacement = goals?.replacement === "ask" ? copy[goals.request?.question ? replyLanguage : language] : undefined;
-  const progress = replacement || goals?.partial ? undefined : goals?.progress ? t[goals.progress] : busy === "explain" ? interpreting : undefined;
+  const progress = replacement || goals?.partial ? undefined : goals?.progress
+    ? typeof goals.progress === "string" ? t[goals.progress] : goals.progress
+    : busy === "explain" ? interpreting : undefined;
   const setupTitle = connected ? providerName + " · " + (billing === "plan" ? t.connected : t.configured) : t.setup;
   const panelTitle = panel === "privacy" ? t.privacy : setupTitle;
   const alert = error && <p role="alert">{copy[replyLanguage].errors[error as keyof typeof t.errors]}{error === "scanFailed" && " " + scanCause}</p>;
-  return <header className="toolbar assistant" onKeyDown={event => {
-    if (event.key === "Escape" && !busy) setPanel(undefined);
-  }}>
+  const toolbar = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (!panel || busy) return;
+    // macOS WebKit can leave focus on the document after a button click.
+    function dismiss(event: KeyboardEvent) {
+      if (event.key !== "Escape" || event.defaultPrevented || event.isComposing) return;
+      if (event.target !== document.body && !toolbar.current?.contains(event.target as Node)) return;
+      toolbar.current?.querySelector<HTMLButtonElement>('.assistant-actions [aria-expanded="true"]')?.focus();
+      setPanel(undefined);
+    }
+    document.addEventListener("keydown", dismiss);
+    return () => document.removeEventListener("keydown", dismiss);
+  }, [panel, busy]);
+  return <header className="toolbar assistant" ref={toolbar}>
     <div><h1>{title}</h1>
       <div className="assistant-actions">
         {serial && <ConversationButton expanded={panel === "history"} state={conversation} disabled={busy === "connect" || busy === "models"} toggle={() => {
@@ -592,9 +633,11 @@ function PhoneAssistant({ serial, language, title, report, measuredAt, goals }: 
           budget.dismiss();
           setQuestion(event.target.value);
         }} />
-      <span className="request-progress" role="status" aria-atomic="true">
-        {progress && <><LoaderCircle size={17} aria-hidden="true" />{progress}</>}
-      </span>
+      {typeof progress === "object"
+        ? <span className="request-progress"><TransferProgress progress={progress} language={language} /></span>
+        : <span className="request-progress" role="status" aria-atomic="true">
+          {progress && <><LoaderCircle size={17} aria-hidden="true" />{progress}</>}
+        </span>}
       {progress && <button type="button" className="stop-request" onClick={stop}><Square size={15} />{t.stop}</button>}
       <button className="primary" aria-label={t.send} disabled={busy === "connect" || busy === "models" || conversation.loading || !draft.trim()}><ArrowUp size={19} /></button>
     </form>

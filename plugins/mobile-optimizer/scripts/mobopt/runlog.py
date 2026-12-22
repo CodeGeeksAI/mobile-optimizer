@@ -72,11 +72,14 @@ def record(
     selected_bytes: int | None = None,
     measured_change_bytes: int | None = None,
     recovery: bool | None = None,
+    timings: dict | None = None,
+    attempt: bool = False,
+    app: dict | None = None,
+    animation: dict | None = None,
 ) -> None:
     """Append one applied change to the journal.
 
-    `undo` is the command that reverts the change, or None when it cannot be
-    reverted.
+    Structured restoration uses the recorded target instead of an undo string.
     """
     entry = {
         "time": time.strftime("%Y-%m-%d %H:%M:%S"),
@@ -90,6 +93,10 @@ def record(
         ("selected_bytes", selected_bytes),
         ("measured_change_bytes", measured_change_bytes),
         ("recovery", recovery),
+        ("timings", timings),
+        ("attempt", attempt or None),
+        ("app", app),
+        ("animation", animation),
     ):
         if value is not None:
             entry[key] = value
@@ -101,16 +108,38 @@ def record(
         os.fsync(journal.fileno())
 
 
-def _reconcile(entries):
+def _reconcile(entries, include_attempts):
     """Keep the audit trail append-only, but count a plan's file only once."""
     items = {}
     measurements = {}
+    attempts = {}
+    latest_file = {}
     for index, entry in enumerate(entries):
+        target = entry.get("app") or entry.get("animation")
+        if isinstance(target, dict) and isinstance(target.get("record"), str):
+            change = entry["serial"], entry["action"], target["record"]
+            if entry.get("attempt"):
+                attempts[change] = index
+            elif change in attempts:
+                entries[attempts.pop(change)] = None
+            continue
         if entry.get("action") not in {"copy", "move", "trash"}:
             continue
         try:
             detail = json.loads(entry["detail"])
             plan = entry["serial"], entry["action"], detail["plan"]
+            if plan in attempts:
+                entries[attempts.pop(plan)] = None
+            if entry.get("attempt") and "path" not in detail:
+                # A pause can follow a recorded file. Attach its cumulative
+                # timing to that outcome without counting a second operation.
+                if include_attempts and plan not in latest_file:
+                    attempts[plan] = index
+                else:
+                    if include_attempts and "timings" in entry:
+                        latest_file[plan]["timings"] = entry["timings"]
+                    entries[index] = None
+                continue
             key = (*plan, detail["path"])
             previous = items.get(key)
         except (KeyError, TypeError, ValueError):
@@ -119,6 +148,7 @@ def _reconcile(entries):
         if previous is not None:
             entries[previous] = None
         items[key] = index
+        latest_file[plan] = entry
         # A transfer measurement is cumulative from the original start, even
         # across resumes. Only the latest observation contributes to totals.
         if "measured_change_bytes" in detail:
@@ -132,7 +162,11 @@ def _reconcile(entries):
 
 
 def read_journal(
-    serial: str | None = None, date_from: str | None = None, date_to: str | None = None
+    serial: str | None = None,
+    date_from: str | None = None,
+    date_to: str | None = None,
+    *,
+    include_attempts: bool = False,
 ) -> list[dict]:
     """Filter before returning data. A sanitized folder is not a phone identity."""
     entries = []
@@ -150,7 +184,7 @@ def read_journal(
         # Apply the date filter after resolving updates from a later run.
         return [
             entry
-            for entry in _reconcile(entries)
+            for entry in _reconcile(entries, include_attempts)
             if (not date_from or entry["time"][:10] >= date_from)
             and (not date_to or entry["time"][:10] <= date_to)
         ]

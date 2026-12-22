@@ -12,6 +12,17 @@ use tauri::{ipc::Channel, State};
 pub struct Scans(Arc<Mutex<HashMap<u32, ChildStdin>>>);
 
 impl Scans {
+    pub fn register(&self, pipe: ChildStdin) -> u32 {
+        static NEXT: AtomicU32 = AtomicU32::new(1);
+        let id = NEXT.fetch_add(1, Ordering::Relaxed);
+        self.0.lock().unwrap().insert(id, pipe);
+        id
+    }
+
+    pub fn finish(&self, id: u32) {
+        self.0.lock().unwrap().remove(&id);
+    }
+
     pub fn cancel_all(&self) {
         self.0.lock().unwrap().clear();
     }
@@ -138,14 +149,9 @@ pub async fn scan_files(
     serial: String,
     events: Channel<Event>,
 ) -> Result<u32, String> {
-    static NEXT: AtomicU32 = AtomicU32::new(1);
-    let id = NEXT.fetch_add(1, Ordering::Relaxed);
     let mut child = launch(engine.command().into_std(), &serial)?;
+    let id = scans.register(child.stdin.take().unwrap());
     let pipes = scans.0.clone();
-    pipes
-        .lock()
-        .unwrap()
-        .insert(id, child.stdin.take().unwrap());
     tauri::async_runtime::spawn_blocking(move || {
         let result = read_scan(&mut child, &serial, |event| events.send(event).is_ok());
         pipes.lock().unwrap().remove(&id);
@@ -158,7 +164,7 @@ pub async fn scan_files(
 #[tauri::command]
 pub fn cancel_scan(scans: State<'_, Scans>, id: u32) {
     // Drop only this scan's stdin, even if another scan has already started.
-    scans.0.lock().unwrap().remove(&id);
+    scans.finish(id);
 }
 
 #[cfg(test)]

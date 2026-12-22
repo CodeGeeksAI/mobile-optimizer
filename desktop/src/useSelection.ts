@@ -1,3 +1,4 @@
+import { useSpacePlan } from "./SpacePlan";
 import { invoke } from "@tauri-apps/api/core";
 import { useMemo, useRef, useState } from "react";
 import type { PhoneFile, ScanEvent } from "./useFileScan";
@@ -29,6 +30,7 @@ type SelectionEdit =
   | { action: "clear" | "undo" | "for-removal" };
 
 export function useSelection(serial: string, onEdit?: () => void) {
+  const space = useSpacePlan();
   const [selection, setSelection] = useState<FileSelection>();
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -49,6 +51,7 @@ export function useSelection(serial: string, onEdit?: () => void) {
     try {
       const next = await prepare(update);
       setSelection(next);
+      if (update.action === "unmark" && next.excluded.includes(update.id)) space?.exclude(update.id);
       onEdit?.();
       return next;
     } catch {

@@ -7,6 +7,7 @@ pub struct StorageReport {
     serial: String,
     measured_at: String,
     root: String,
+    top: Option<u64>,
     total_bytes: u64,
     used_bytes: u64,
     free_bytes: u64,
@@ -73,9 +74,17 @@ struct LargeFile {
     bytes: u64,
 }
 
-pub(crate) fn decode(data: serde_json::Value, serial: &str) -> Result<StorageReport, String> {
+pub(crate) fn decode(
+    data: serde_json::Value,
+    serial: &str,
+    root: &str,
+    top: u64,
+) -> Result<StorageReport, String> {
     let report: StorageReport = serde_json::from_value(data).map_err(|_| "invalid_report")?;
-    if report.serial != serial {
+    if report.serial != serial
+        || report.root != format!("{}/", root.trim_end_matches('/'))
+        || report.top != Some(top)
+    {
         return Err("invalid_report".into());
     }
     Ok(report)
@@ -85,12 +94,19 @@ pub(crate) fn decode(data: serde_json::Value, serial: &str) -> Result<StorageRep
 pub async fn storage_report(
     engine: State<'_, Engine>,
     serial: String,
+    root: String,
+    top: u64,
 ) -> Result<StorageReport, String> {
-    let argument = format!("--serial={serial}");
-    decode(
-        engine.run(&[&argument, "storage", "--save"]).await?,
-        &serial,
-    )
+    let data = engine
+        .run(&[
+            &format!("--serial={serial}"),
+            "storage",
+            "--save",
+            &format!("--root={root}"),
+            &format!("--top={top}"),
+        ])
+        .await?;
+    decode(data, &serial, &root, top)
 }
 
 #[derive(Deserialize)]

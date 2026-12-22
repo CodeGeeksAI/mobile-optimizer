@@ -17,7 +17,7 @@ GB = 1024**3
 GOAL = re.compile(
     r"(?:(?:i want to|please|can you|(?:can you )?help me(?: to)?|how can i|"
     r"vorrei|voglio|puoi|aiutami a|puoi aiutarmi a|come posso) )?"
-    r"(?:free(?: up)?|reclaim|recover|libera(?:re)?|recupera(?:re)?) "
+    r"(?:free(?: up)?|reclaim|recover|libera(?:mi|re)?|recupera(?:re)?) "
     r"(?:at least |almeno )?(\d{1,7}(?:[.,]\d{1,3})?)\s*gb"
     r"(?: of space| di spazio)?(?: (.+))?"
 )
@@ -31,6 +31,7 @@ EXCLUDE_PHOTOS = re.compile(
     r"(?:senza (?:perdere|toccare|spostare|cancellare|eliminare)|escludendo|escluse) "
     r"(?:le (?:mie )?)?(?:foto|fotografie))"
 )
+FILES_ONLY = re.compile(r"(?:from files only|solo dai file) " + EXCLUDE_PHOTOS.pattern)
 PROTECTION = re.compile(
     r"(?:(?:without (?:touching|moving)|excluding) (?:my )?photos (?:or|and) videos (?:from|since)"
     r"|senza (?:toccare|spostare) (?:le )?foto (?:o|e|né) (?:i )?video (?:dal|a partire dal)) "

@@ -7,7 +7,7 @@ import subprocess
 from pathlib import PurePosixPath
 
 from mobopt import selection, trash
-from mobopt.android import adb, browser, offload
+from mobopt.android import adb, browser, transfer
 
 
 def _destination(path):
@@ -64,7 +64,7 @@ sha256sum < "$file"
             [adb.adb_executable(), "-s", device.serial, "shell", "-T", command],
             stdin=snapshot,
             capture_output=True,
-            timeout=offload.TRANSFER_TIMEOUT_SECONDS,
+            timeout=transfer.TRANSFER_TIMEOUT_SECONDS,
             check=False,
         )
     except (OSError, subprocess.TimeoutExpired, adb.AdbError):

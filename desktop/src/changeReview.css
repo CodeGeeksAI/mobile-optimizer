@@ -1,0 +1,11 @@
+.change-review { font-size: 14px; min-width: 0; }
+.change-review .review-route span { color: inherit; }
+.change-review summary { font-weight: 600; color: var(--accent); cursor: pointer; }
+.change-review details small { display: block; margin-block: 4px; }
+.change-review-buttons > button { justify-content: center; padding: 7px 9px; font-size: 13px; font-weight: 600; }
+.change-review-buttons > button:not(.primary) { color: var(--accent); }
+.change-review-buttons > button.primary.danger { background: var(--danger); color: var(--canvas); }
+.change-review [role="alert"] { color: var(--danger); }
+.change-review label { display: flex; align-items: flex-start; gap: 7px; }
+.change-review input[type="checkbox"] { flex-shrink: 0; }
+.change-review-buttons { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }

@@ -1,0 +1,10 @@
+Packages:
+  Package [com.example.chat] (abc):
+    nonLocalizedLabel=Messenger
+  Package [com.example.news] (def):
+    nonLocalizedLabel=Messenger
+  Package [com.example.old] (a12):
+    nonLocalizedLabel=null
+Hidden system packages:
+  Package [com.example.old] (a13):
+    nonLocalizedLabel=Not active

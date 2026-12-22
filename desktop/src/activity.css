@@ -19,3 +19,25 @@
 .activity article[data-status="partial"] strong { color: var(--warning); }
 .activity article[data-status="unknown"] strong { color: var(--muted); }
 .activity time { color: var(--muted); font-size: 13px; }
+
+.transfer-timings { max-width: 39rem; font-size: 14px; }
+.transfer-timings summary { cursor: pointer; color: var(--accent); padding-block: 6px; }
+.transfer-timings h4 { margin: 10px 0 6px; }
+.transfer-timings dl { margin: 0; }
+.transfer-timings dl > div {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  align-items: center;
+  padding-block: 3px;
+}
+.transfer-timings dd {
+  margin: 0;
+  display: grid;
+  grid-template-columns: 1fr 10ch;
+  align-items: center;
+  gap: 8px;
+  text-align: end;
+}
+.transfer-timings dd span { height: 6px; background: var(--border); border-radius: 3px; }
+.transfer-timings dd i { display: block; height: 100%; background: var(--accent); border-radius: inherit; }

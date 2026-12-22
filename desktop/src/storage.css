@@ -18,6 +18,7 @@
 }
 
 .storage,
+.storage-controls,
 .storage-summary,
 .storage-detail,
 .storage-tables {
@@ -59,7 +60,45 @@
 }
 
 .storage-actions button:enabled:hover { background: var(--selected); }
-.storage > [role="alert"] { color: var(--danger); }
+.storage [role="alert"] { color: var(--danger); }
+
+.storage-scope {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px var(--storage-gap);
+}
+
+.storage-scope label {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+  color: var(--muted);
+  font-size: 14px;
+}
+
+.storage-scope label:first-child, .storage-custom { flex: 1 1 230px; }
+.storage-scope small { flex-basis: 100%; color: var(--muted); }
+.storage-device summary { color: var(--accent); cursor: pointer; margin-bottom: 12px; }
+.storage-device .storage-summary { align-items: start; }
+@container storage (min-width: 760px) {
+  .storage > .storage-tables:has(> section + section) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+.storage-scope select,
+.storage-scope input {
+  width: 100%;
+  min-width: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--canvas);
+  color: var(--ink);
+  font-size: 16px;
+}
+
+.storage-scope input[aria-invalid="true"] { border-color: var(--danger); }
+.storage-scope [role="alert"] { flex-basis: 100%; }
+.storage-measured-scope { margin-top: 6px; }
 
 .storage-card {
   min-width: 0;

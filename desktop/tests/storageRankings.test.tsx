@@ -8,7 +8,7 @@ const gb = 1024 ** 3;
 const longFolder = "/sdcard/Movies/2026/" + "a-long-unbroken-folder-name".repeat(4);
 const longFile = longFolder + "/recording.bin";
 const report: StorageReport = {
-  serial: "FAKE", measured_at: "2026-01-02T03:04:05+00:00", root: "/sdcard/",
+  serial: "FAKE", measured_at: "2026-01-02T03:04:05+00:00", root: "/sdcard/", top: 20,
   total_bytes: 64 * gb, used_bytes: 36 * gb, free_bytes: 28 * gb,
   android_categories: { status: "unavailable", rows: [] },
   files: {

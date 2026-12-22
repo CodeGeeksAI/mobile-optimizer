@@ -4,9 +4,13 @@ export interface Phone {
   serial: string;
   model: string;
   android: string;
+  manufacturer?: string;
+  api_level?: string;
+  security_patch?: string;
+  adb_version?: string;
   battery: number | null;
-  total: number;
-  free: number;
+  total: number | null;
+  free: number | null;
 }
 
 export type Problem = "checking" | "no_device" | "unauthorized" | "offline" |

@@ -10,7 +10,7 @@ import App from "../src/App";
 import type { StorageReport } from "../src/storageReport";
 
 const captured: StorageReport = {
-  serial: "FAKE123", measured_at: "2026-01-02T03:04:05+00:00", root: "/sdcard/",
+  serial: "FAKE123", measured_at: "2026-01-02T03:04:05+00:00", root: "/sdcard/", top: 20,
   total_bytes: 235730924 * 1024, free_bytes: 129391136 * 1024, used_bytes: 106339788 * 1024,
   android_categories: {
     status: "cached",
@@ -56,19 +56,19 @@ function capacity(label: string) {
 test("displays captured CLI numbers, order, coverage and cached estimates", async () => {
   mockIPC((command, parameters) => {
     expect(command).toBe("storage_report");
-    expect(parameters).toEqual({ serial: "FAKE123" });
+    expect(parameters).toEqual({ serial: "FAKE123", root: "/sdcard/", top: 20 });
     return captured;
   });
   render(<Storage serial="FAKE123" language="en" />);
-  const time = await screen.findByText("Measured 2026-01-02 03:04:05 UTC");
+  const time = await screen.findByText("Measured " + new Date(captured.measured_at).toLocaleString("en"));
   expect(time.closest("time")?.dateTime).toBe(captured.measured_at);
   expect(capacity("Free")).toBe("123.4 GB");
   expect(capacity("Used")).toBe("101.4 GB");
   expect(capacity("Total")).toBe("224.8 GB");
   expect(screen.getAllByRole("heading").map(heading => heading.textContent)).toEqual([
-    "Internal storage", "Accessible files", "Files by type", "Heaviest folders", "Cached Android categories", "Largest files",
+    "Internal storage", "Entire device", "Accessible files", "Files by type", "Heaviest folders", "Cached Android categories", "Largest files",
   ]);
-  expect(screen.queryByText(/Partial scan/)).toBeNull();
+  expect(screen.getByText(/Partial scan/)).toBeTruthy();
   const info = screen.getByRole("button", { name: "Which files are included?" });
   expect(screen.queryByRole("tooltip")).toBeNull();
   const user = userEvent.setup();
@@ -102,7 +102,7 @@ test("refresh clears the old measurement and distinguishes failure, empty files 
   const user = userEvent.setup();
   const publish = vi.fn();
   render(<Storage serial="FAKE123" language="it" onReport={publish} />);
-  await screen.findByText("Misurato 2026-01-02 03:04:05 UTC");
+  await screen.findByText("Misurato " + new Date(captured.measured_at).toLocaleString("it"));
   expect(capacity("Liberi")).toBe("123,4 GB");
   const refresh = screen.getByRole<HTMLButtonElement>("button", { name: "Aggiorna" });
   await user.tab();
@@ -118,7 +118,7 @@ test("refresh clears the old measurement and distinguishes failure, empty files 
   await act(async () => rejectRefresh(new Error("disconnected")));
   expect(screen.getByRole("alert").textContent).toContain("Controlla la connessione");
   await user.click(screen.getByRole("button", { name: "Aggiorna" }));
-  expect(await screen.findByText("Misurato 2026-01-02 03:10:05 UTC")).toBeTruthy();
+  expect(await screen.findByText("Misurato " + new Date(empty.measured_at).toLocaleString("it"))).toBeTruthy();
   expect(screen.queryByRole("alert")).toBeNull();
   expect(publish.mock.calls.filter(([report]) => report)).toEqual([[captured], [empty]]);
   expect(screen.getByText("Nessun file trovato.")).toBeTruthy();
@@ -171,13 +171,13 @@ test("reopens a disconnected profile after restart, independently of its externa
   const user = userEvent.setup();
   const first = render(<App />);
   await user.selectOptions(await screen.findByLabelText("Choose phone"), "FAKE123");
-  await screen.findByText("Measured 2026-01-02 03:04:05 UTC");
+  await screen.findByText("Measured " + new Date(captured.measured_at).toLocaleString("en"));
   first.unmount();
   render(<App />);
   const chooser = () => screen.findByLabelText("Choose phone");
   await user.selectOptions(await chooser(), "FAKE123");
   expect(await screen.findByText("Phone disconnected · Saved storage report")).toBeTruthy();
-  await screen.findByText("Measured 2026-01-02 03:04:05 UTC");
+  await screen.findByText("Measured " + new Date(captured.measured_at).toLocaleString("en"));
   expect(capacity("Free")).toBe("123.4 GB");
   expect(screen.queryByRole("button", { name: "Refresh" })).toBeNull();
   await user.click(screen.getByRole("button", { name: "Computer trash" }));
@@ -190,7 +190,7 @@ test("reopens a disconnected profile after restart, independently of its externa
   attached = "FAKE123";
   await user.selectOptions(await chooser(), "FAKE123");
   await user.click(await screen.findByRole("button", { name: "View storage" }));
-  expect(await screen.findByText("Measured 2026-01-02 03:10:05 UTC")).toBeTruthy();
+  expect(await screen.findByText("Measured " + new Date(empty.measured_at).toLocaleString("en"))).toBeTruthy();
   expect(screen.queryByText("Phone disconnected · Saved storage report")).toBeNull();
 });
 
@@ -217,12 +217,12 @@ test("reconnecting the same phone replaces its saved snapshot with a fresh measu
   mockIPC(command => command === "saved_storage_report" ? captured :
     new Promise<StorageReport>(resolve => { finish = resolve; }));
   const { rerender } = render(<Storage serial="FAKE123" language="en" connected={false} />);
-  await screen.findByText("Measured 2026-01-02 03:04:05 UTC");
+  await screen.findByText("Measured " + new Date(captured.measured_at).toLocaleString("en"));
   rerender(<Storage serial="FAKE123" language="en" />);
   expect(screen.getByRole("status").textContent).toContain("Measuring");
   expect(screen.queryByText("Free")).toBeNull();
   await act(async () => finish(empty));
-  expect(screen.getByText("Measured 2026-01-02 03:10:05 UTC")).toBeTruthy();
+  expect(screen.getByText("Measured " + new Date(empty.measured_at).toLocaleString("en"))).toBeTruthy();
   expect(screen.queryByText(/Phone disconnected/)).toBeNull();
 });
 
@@ -262,7 +262,7 @@ test("opening, resizing, changing preferences and refreshing preserve the curren
   expect(mark.checked).toBe(true);
   calls.length = 0;
   await user.click(screen.getByRole("button", { name: "Storage" }));
-  await screen.findByText("Measured 2026-01-02 03:04:05 UTC");
+  await screen.findByText("Measured " + new Date(captured.measured_at).toLocaleString("en"));
   act(() => {
     vi.stubGlobal("innerWidth", 900);
     window.dispatchEvent(new Event("resize"));
@@ -272,12 +272,101 @@ test("opening, resizing, changing preferences and refreshing preserve the curren
     window.dispatchEvent(new Event("languagechange"));
   });
   expect(document.documentElement.dataset.theme).toBe("dark");
-  expect(screen.getByText("Misurato 2026-01-02 03:04:05 UTC")).toBeTruthy();
+  expect(screen.getByText("Misurato " + new Date(captured.measured_at).toLocaleString("it"))).toBeTruthy();
   expect(capacity("Liberi")).toBe("123,4 GB");
   expect(calls).toEqual(["storage_report"]);
   await user.click(screen.getByRole("button", { name: "Aggiorna" }));
-  await screen.findByText("Misurato 2026-01-02 03:10:05 UTC");
+  await screen.findByText("Misurato " + new Date(empty.measured_at).toLocaleString("it"));
   await user.click(screen.getByRole("button", { name: "File" }));
   expect(screen.getByRole<HTMLInputElement>("checkbox", { name: "Seleziona test.txt" }).checked).toBe(true);
   expect(calls).toEqual(["storage_report", "storage_report"]);
+});
+
+test("validates the draft without relabeling the measured files or sending a scan", async () => {
+  const request = vi.fn().mockResolvedValueOnce(captured).mockResolvedValueOnce({
+    ...empty, root: "/sdcard/Trip photos/", top: 0,
+  });
+  mockIPC(request);
+  const user = userEvent.setup();
+  render(<Storage serial={captured.serial} language="en" />);
+  await screen.findByText(/Ranking limit 20/);
+  await user.selectOptions(screen.getByLabelText("Files to measure"), "custom");
+  const root = screen.getByRole<HTMLInputElement>("textbox", { name: "Folder path" });
+  const top = screen.getByRole<HTMLInputElement>("spinbutton", { name: "Largest files to show" });
+  const refresh = screen.getByRole<HTMLButtonElement>("button", { name: "Refresh" });
+  expect([root.value, top.value]).toEqual(["/sdcard/", "20"]);
+  await user.type(root, "../other");
+  expect(screen.getByRole("alert").textContent).toContain("/storage/");
+  expect(refresh.disabled).toBe(true);
+  await user.clear(root);
+  await user.type(root, "/sdcard/Trip photos");
+  await user.clear(top);
+  await user.type(top, "-1");
+  expect(screen.getByRole("alert").textContent).toContain("whole number");
+  expect(refresh.disabled).toBe(true);
+  await user.clear(top);
+  await user.type(top, "0");
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(screen.getByText("/sdcard/")).toBeTruthy();
+  expect(screen.getByText(/Ranking limit 20/)).toBeTruthy();
+  expect(request).toHaveBeenCalledTimes(1);
+  await user.keyboard("{Enter}");
+  await screen.findByText("No files found.");
+  expect(request).toHaveBeenLastCalledWith("storage_report", {
+    serial: captured.serial, root: "/sdcard/Trip photos", top: 0,
+  });
+  expect(screen.getByText("/sdcard/Trip photos/")).toBeTruthy();
+  expect(screen.getByText(/Ranking limit 0/)).toBeTruthy();
+  expect(screen.queryByText("/sdcard/")).toBeNull();
+});
+
+test("a late scoped refresh cannot change a different saved folder on disconnect", async () => {
+  const saved = { ...captured, root: "/sdcard/Movies/", top: 7 };
+  let finish!: (report: StorageReport) => void;
+  const delayed = new Promise<StorageReport>(resolve => { finish = resolve; });
+  const request = vi.fn().mockResolvedValueOnce(captured).mockReturnValueOnce(delayed).mockResolvedValueOnce(saved);
+  mockIPC(request);
+  const user = userEvent.setup();
+  const publish = vi.fn();
+  const { rerender } = render(<Storage serial={captured.serial} language="it" onReport={publish} />);
+  await screen.findByText(/Limite classifica 20/);
+  await user.selectOptions(screen.getByLabelText("File da misurare"), "/sdcard/Android/media/");
+  expect(request).toHaveBeenLastCalledWith("storage_report", {
+    serial: captured.serial, root: "/sdcard/Android/media/", top: 20,
+  });
+  expect(screen.queryByText("/sdcard/")).toBeNull();
+  expect(screen.getByRole("status").textContent).toContain("Misurazione");
+  rerender(<Storage serial={captured.serial} language="it" connected={false} onReport={publish} />);
+  await screen.findByText(/Limite classifica 7/);
+  await act(async () => finish({ ...empty, root: "/sdcard/Android/media/" }));
+  expect(screen.getByText("/sdcard/Movies/")).toBeTruthy();
+  expect(screen.getByText(/Scansione parziale/)).toBeTruthy();
+  expect(screen.queryByRole("textbox")).toBeNull();
+  expect(screen.queryByRole("spinbutton")).toBeNull();
+  expect(request).toHaveBeenLastCalledWith("saved_storage_report", { serial: captured.serial });
+  expect(publish.mock.calls).toEqual([[captured], [], [saved]]);
+});
+
+test("selecting a folder updates its totals and separates whole-device charts", async () => {
+  const request = vi.fn().mockResolvedValueOnce(captured).mockResolvedValueOnce({
+    ...empty, root: "/sdcard/Android/media/",
+  }).mockResolvedValueOnce(captured);
+  mockIPC(request);
+  const user = userEvent.setup();
+  render(<Storage serial={captured.serial} language="en" />);
+  await screen.findByText("/sdcard/");
+  const selector = screen.getByLabelText("Files to measure");
+  expect(screen.queryByRole("textbox")).toBeNull();
+  await user.selectOptions(selector, "/sdcard/Android/media/");
+  await screen.findByText("/sdcard/Android/media/");
+  expect(screen.getByText("No files found.")).toBeTruthy();
+  expect(screen.queryByText("Heaviest folders")).toBeNull();
+  const device = screen.getByText("Entire device", { selector: "summary" });
+  expect(screen.getByText("Free").closest("details")?.open).toBe(false);
+  await user.click(device);
+  expect(screen.getByText("Free").closest("details")?.open).toBe(true);
+  await user.selectOptions(selector, "/sdcard/");
+  await screen.findByText("/sdcard/");
+  expect(screen.getByText("Heaviest folders")).toBeTruthy();
+  expect(request).toHaveBeenCalledTimes(3);
 });

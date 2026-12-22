@@ -102,18 +102,22 @@ def outcomes(data):
 
 
 def test_two_previews_copy_only_selected_and_reuse_renamed(cli, phone, archive):
+    cli("duplicate-search", "--set", "on", "--confirm")
     first = plan(cli, phone, archive)
     second = plan(cli, phone, archive)
+    cli("duplicate-search", "--set", "off", "--confirm")
     assert first["plan"] != second["plan"]
     assert first["count"] == 2 and first["bytes"] == 12 and first["estimate"] == 0
     dry = cli("run", "--mode", "copy", "--plan", first["plan"])
     assert dry["status"] == "dry_run"
+    assert first["duplicate_search"] and dry["duplicate_search"]
     assert not list(archive.iterdir()) and not runlog.read_journal()
     (archive / "renamed").write_bytes(b"notes")
     (archive / "equal size").write_bytes(b"differ!")
     phone.files[OTHER] = b"late"
     copied = run(cli, first)
     assert outcomes(copied) == ["copied", "archived"]
+    assert Path(copied["items"][1]["target"]) == (archive / "renamed").resolve()
     assert [row["done"] for row in copied["progress"]] == [1, 2]
     assert (archive / "2022/07/IMG_20220704.jpg").read_bytes() == b"picture"
     assert not (archive / "Notes.txt").exists()
@@ -229,6 +233,7 @@ def test_nas_without_hardlinks_publishes_exclusively(archive, monkeypatch):
 
 
 def test_move_requires_fresh_approval_and_proof(cli, phone, archive):
+    cli("duplicate-search", "--set", "on", "--confirm")
     copy = plan(cli, phone, archive)
     cli("run", "--mode", "move", "--plan", copy["plan"], "--confirm", code=2)
     assert not list(archive.iterdir()) and len(phone.files) == 2
@@ -577,8 +582,10 @@ def test_named_move_checks_the_whole_set_before_writing(cli, phone, archive):
 def test_named_move_requires_confirmation_and_preserves_a_collision(
     cli, phone, archive
 ):
+    cli("duplicate-search", "--set", "on", "--confirm")
     register(cli, archive)
     (archive / "different name").write_bytes(b"picture")
+    (archive / "notes elsewhere").write_bytes(b"notes")
     (archive / "Notes.txt").write_bytes(b"other")
     preview = named_plan(cli, phone)
     assert outcomes(preview) == ["ready", "collision"]
@@ -788,6 +795,7 @@ def test_named_storage_rechecked_before_review_and_execution(
 def test_full_named_volume_only_reuses_verified_identical_files(
     cli, phone, archive, monkeypatch
 ):
+    cli("duplicate-search", "--set", "on", "--confirm")
     register(cli, archive)
     (archive / "different name").write_bytes(b"notes")
     (archive / "photo").write_bytes(b"changed")
@@ -801,6 +809,158 @@ def test_full_named_volume_only_reuses_verified_identical_files(
     preview = named_plan(cli, phone)
     assert preview["free_bytes"] == 0
     assert outcomes(run(cli, preview)) == ["archived", "archived"]
+    assert not phone.files
+
+
+def test_duplicate_preference_needs_no_phone_and_only_changes_on_confirm(
+    cli, capsys, optimizer_home
+):
+    assert main(["--json", "transfer", "duplicate-search"]) == 0
+    data = json.loads(capsys.readouterr().out)["data"]
+    assert data == {"duplicate_search": False, "dry_run": False}
+    assert cli("duplicate-search", "--set", "on")["dry_run"]
+    assert not cli("duplicate-search")["duplicate_search"]
+    cli("duplicate-search", "--set", "on", "--confirm")
+    assert cli("duplicate-search", serial="OTHER")["duplicate_search"]
+    (optimizer_home / "duplicate-search.json").write_text('{"duplicate_search":"off"}')
+    assert "reset" in cli("duplicate-search", code=2)
+    cli("duplicate-search", "--set", "off", "--confirm")
+    assert not cli("duplicate-search")["duplicate_search"]
+
+
+@pytest.mark.parametrize("mode", ["copy", "move"])
+@pytest.mark.parametrize("deep", [False, True])
+def test_default_does_not_walk_even_on_resume_and_keeps_equal_files_separate(
+    cli, phone, archive, monkeypatch, mode, deep
+):
+    import os
+
+    phone.files = {DOCUMENT: b"notes", OTHER: b"notes"}
+    if deep:
+        nested = archive.joinpath(*["folder"] * 30)
+        nested.mkdir(parents=True)
+        (nested / "renamed").write_bytes(b"notes")
+    walks = []
+    walk = os.walk
+
+    def count(root, *args, **kwargs):
+        walks.append(root)
+        return walk(root, *args, **kwargs)
+
+    monkeypatch.setattr(os, "walk", count)
+    preview = plan(cli, phone, archive, mode)
+    assert not preview["duplicate_search"]
+    cli("duplicate-search", "--set", "on", "--confirm")
+    dry = cli("run", "--mode", mode, "--plan", preview["plan"])
+    assert not dry["duplicate_search"]
+    with monkeypatch.context() as full:
+        full.setattr(transfer_plan, "available", lambda _: 0)
+        assert run(cli, preview)["status"] == "paused"
+    assert len(phone.files) == 2
+    assert not resume(cli, preview, confirm=False)["duplicate_search"]
+    result = resume(cli, preview)
+    assert outcomes(result) == ["copied", "copied"]
+    assert (archive / "Notes.txt").read_bytes() == b"notes"
+    assert (archive / "Other.pdf").read_bytes() == b"notes"
+    assert len(phone.files) == (2 if mode == "copy" else 0)
+    assert walks == []
+
+
+def test_full_disk_only_credits_exact_verified_targets_by_default(
+    cli, phone, archive, monkeypatch
+):
+    import os
+
+    monkeypatch.setattr(os, "walk", lambda *_: pytest.fail("walked destination"))
+    register(cli, archive)
+    (archive / "renamed").write_bytes(b"picture")
+    (archive / "Notes.txt").write_bytes(b"notes")
+    usage = transfer_plan.shutil.disk_usage(archive)
+    monkeypatch.setattr(
+        transfer_plan.shutil, "disk_usage", lambda _: usage._replace(free=0)
+    )
+    assert "7 more bytes" in named_plan(cli, phone, code=2)
+    exact = archive / "2022/07/IMG_20220704.jpg"
+    exact.parent.mkdir(parents=True)
+    (archive / "renamed").rename(exact)
+    preview = named_plan(cli, phone)
+    assert cli("run", "--mode", "move", "--plan", preview["plan"])["free_bytes"] == 0
+    assert len(phone.files) == 2
+    assert outcomes(run(cli, preview)) == ["archived", "archived"]
+    assert not phone.files
+
+
+@pytest.mark.parametrize("search", ["on", "off"])
+def test_batch_name_conflicts_never_overwrite(cli, phone, archive, search):
+    cli("duplicate-search", "--set", search, "--confirm")
+    phone.files = {DOCUMENT: b"notes", "/sdcard/Documents/Notes.txt": b"other"}
+    preview = plan(cli, phone, archive, "move")
+    assert outcomes(preview) == ["collision", "collision"]
+    assert outcomes(run(cli, preview)) == ["collision", "collision"]
+    assert len(phone.files) == 2 and not list(archive.iterdir())
+
+
+def test_racing_writer_wins_over_a_renamed_match(cli, phone, archive, monkeypatch):
+    from mobopt.android import transfer
+
+    cli("duplicate-search", "--set", "on", "--confirm")
+    phone.files = {DOCUMENT: b"notes"}
+    renamed = (archive / "renamed").resolve()
+    renamed.write_bytes(b"notes")
+    preview = plan(cli, phone, archive, "move")
+    digest = transfer.local_sha256
+
+    def competing_writer(path):
+        if path == renamed:
+            (archive / "Notes.txt").write_bytes(b"other")
+        return digest(path)
+
+    monkeypatch.setattr(transfer, "local_sha256", competing_writer)
+    result = run(cli, preview)
+    assert outcomes(result) == ["collision"]
+    assert phone.files[DOCUMENT] == renamed.read_bytes() == b"notes"
+    assert (archive / "Notes.txt").read_bytes() == b"other"
+
+
+def test_renamed_match_does_not_authorize_removal_after_a_new_conflict(
+    cli, phone, archive, monkeypatch
+):
+    cli("duplicate-search", "--set", "on", "--confirm")
+    phone.files = {DOCUMENT: b"notes"}
+    (archive / "renamed").write_bytes(b"notes")
+    preview = plan(cli, phone, archive, "move")
+    with monkeypatch.context() as interrupted:
+
+        def disconnected(*args, **kwargs):
+            raise OSError("disconnected")
+
+        interrupted.setattr("mobopt.android.transfer.remove_verified", disconnected)
+        assert run(cli, preview)["status"] == "paused"
+    (archive / "Notes.txt").write_bytes(b"other")
+    result = resume(cli, preview)
+    assert result["items"][0]["removal"] == "retained"
+    assert phone.files[DOCUMENT] == b"notes"
+
+
+def test_legacy_interrupted_move_retains_renamed_search_and_checks_actual_path(
+    cli, phone, archive, monkeypatch
+):
+    phone.files = {DOCUMENT: b"notes"}
+    preview = plan(cli, phone, archive, "move")
+    folder = transfer_plan.directory(phone.serial)
+    saved = json.loads((folder / preview["plan"] / "plan.json").read_bytes())
+    del saved["duplicate_search"]
+    preview["plan"] = transfer_plan.fingerprint(saved)
+    transfer_plan.write_json(folder / preview["plan"] / "plan.json", saved)
+    with monkeypatch.context() as full:
+        full.setattr(transfer_plan, "available", lambda _: 0)
+        assert run(cli, preview)["status"] == "paused"
+    renamed = (archive / "renamed").resolve()
+    renamed.write_bytes(b"notes")
+    assert resume(cli, preview, confirm=False)["duplicate_search"]
+    result = resume(cli, preview)
+    assert outcomes(result) == ["archived"]
+    assert result["items"][0]["target"] == str(renamed)
     assert not phone.files
 
 
@@ -843,7 +1003,7 @@ def test_smb_rechecks_bytes_after_a_metadata_refresh(archive, monkeypatch, settl
 
     path = (archive / "Image.jpg").resolve()
     path.write_bytes(b"sample")
-    digest = transfer.offload.local_sha256
+    digest = transfer.local_sha256
     item = dict(digest=digest(path), size=6)
     count = 0
 
@@ -855,8 +1015,95 @@ def test_smb_rechecks_bytes_after_a_metadata_refresh(archive, monkeypatch, settl
             os.utime(file, (1000 + count, 1000 + count))
         return value
 
-    monkeypatch.setattr(transfer.offload, "local_sha256", refresh)
+    monkeypatch.setattr(transfer, "local_sha256", refresh)
     assert (
         transfer.verified(transfer_plan.identify(str(archive)), path, item) is settles
     )
     assert count == 2
+
+
+def test_layout_alias_scope_override_and_stale_review(cli, phone, archive, tmp_path):
+    register(cli, archive)
+    layout = "layout", "--dest", archive
+    default = plan(cli, phone, archive)
+    assert default["layout"] == "year-month"
+    assert [row["target"] for row in default["items"]] == [
+        "2022/07/IMG_20220704.jpg",
+        "Notes.txt",
+    ]
+    assert cli(*layout, "--set", "original")["dry_run"]
+    assert cli(*layout)["layout"] == "year-month"
+    saved = cli(*layout, "--set", "original", "--confirm")
+    assert cli(*layout, serial="OTHER")["layout"] == "year-month"
+    assert cli("layout", "--dest", tmp_path)["layout"] == "year-month"
+    assert "review again" in run(cli, default, code=2)
+    assert not list(archive.iterdir())
+    inherited = named_plan(cli, phone)
+    assert [row["target"] for row in inherited["items"]] == [
+        "DCIM/IMG_20220704.jpg",
+        "Download/Notes.txt",
+    ]
+    flat = cli(
+        "plan",
+        "--mode",
+        "copy",
+        "--alias",
+        "NAS",
+        "--layout",
+        "flat",
+        request=snapshot(phone),
+    )
+    assert flat["items"][0]["target"] == "IMG_20220704.jpg"
+    assert cli(*layout)["layout"] == "original"
+    archive.rename(archive.with_name("unmounted"))
+    archive.mkdir()
+    assert cli(*layout)["layout"] == "year-month"
+    cli(*layout, "--set", "flat", "--confirm", "--binding", saved["binding"], code=2)
+    run(cli, flat, code=2)
+    assert not list(archive.iterdir())
+
+
+def test_layout_replans_conflicts_and_resumes_original_tree(cli, phone, archive):
+    phone.files = {
+        "/sdcard/DCIM/Camera/a.jpg": b"one",
+        "/sdcard/Pictures/a.jpg": b"two",
+        "/storage/0A1B-2C3D/DCIM/Other/a.jpg": b"one",
+    }
+    cli("layout", "--dest", archive, "--set", "original", "--confirm")
+    preview = plan(cli, phone, archive)
+    flat = cli(
+        "plan",
+        "--mode",
+        "copy",
+        "--dest",
+        archive,
+        "--layout",
+        "flat",
+        request=snapshot(phone),
+    )
+    assert preview["plan"] != flat["plan"]
+    assert outcomes(flat) == ["collision"] * 3
+    assert outcomes(run(cli, flat)) == ["collision"] * 3
+    assert not list(archive.iterdir())
+    cli("stop", "--mode", "copy", "--plan", preview["plan"], "--confirm")
+    assert run(cli, preview)["status"] == "paused"
+    cli("layout", "--dest", archive, "--set", "flat", "--confirm")
+    assert resume(cli, preview, confirm=False)["layout"] == "original"
+    assert outcomes(resume(cli, preview)) == ["copied"] * 3
+    assert (archive / "DCIM/Camera/a.jpg").read_bytes() == b"one"
+    assert (archive / "DCIM/Other/a.jpg").read_bytes() == b"one"
+    assert (archive / "Pictures/a.jpg").read_bytes() == b"two"
+
+
+def test_original_layout_blocks_symlink_and_file_parent(cli, phone, archive, tmp_path):
+    phone.files = {
+        "/sdcard/DCIM/Camera/a.jpg": b"one",
+        "/storage/0A1B-2C3D/DCIM/Camera": b"two",
+        "/sdcard/Pictures/nested/b.jpg": b"one",
+    }
+    (archive / "Pictures").symlink_to(tmp_path, target_is_directory=True)
+    cli("layout", "--dest", archive, "--set", "original", "--confirm")
+    preview = plan(cli, phone, archive)
+    assert outcomes(preview) == ["collision"] * 3
+    assert outcomes(run(cli, preview)) == ["collision"] * 3
+    assert not (tmp_path / "nested").exists()

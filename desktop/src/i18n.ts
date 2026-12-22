@@ -2,23 +2,27 @@ export type Language = "en" | "it";
 
 export const labels = {
   en: {
-    overview: "Overview", storage: "Storage", files: "Files", activity: "Activity", trash: "Computer trash", settings: "Settings",
+    overview: "Overview", diagnostics: "Diagnostics", storage: "Storage", files: "Files", apps: "Apps", activity: "Activity", trash: "Computer trash", settings: "Settings",
     device: "Phone", connected: "Connected", disconnected: "Not ready",
-    available: "available", used: "Used", total: "Total", battery: "Battery",
+    available: "available", used: "Used", total: "Total", battery: "Charge",
     language: "Language", system: "System", theme: "Appearance", light: "Light", dark: "Dark",
     local: "On this Mac", goal: "What would you like to do?",
     viewStorage: "View storage", browse: "Browse files", internal: "Internal storage",
     android: "Android version", status: "Connection", unknown: "Unavailable",
+    deviceDetails: "Device details", manufacturer: "Manufacturer", apiLevel: "Android API level",
+    securityPatch: "Security patch", adbVersion: "ADB version",
     waiting: "Checking automatically", connect: "Connect your phone",
   },
   it: {
-    overview: "Panoramica", storage: "Spazio", files: "File", activity: "Attività", trash: "Cestino locale", settings: "Impostazioni",
+    overview: "Panoramica", diagnostics: "Diagnostica", storage: "Spazio", files: "File", apps: "Applicazioni", activity: "Attività", trash: "Cestino locale", settings: "Impostazioni",
     device: "Telefono", connected: "Connesso", disconnected: "Non pronto",
-    available: "disponibili", used: "In uso", total: "Totale", battery: "Batteria",
+    available: "disponibili", used: "In uso", total: "Totale", battery: "Carica",
     language: "Lingua", system: "Sistema", theme: "Aspetto", light: "Chiaro", dark: "Scuro",
     local: "Su questo Mac", goal: "Cosa vuoi fare?",
     viewStorage: "Visualizza spazio", browse: "Sfoglia i file", internal: "Memoria interna",
     android: "Versione Android", status: "Connessione", unknown: "Non disponibile",
+    deviceDetails: "Dettagli dispositivo", manufacturer: "Produttore", apiLevel: "Livello API Android",
+    securityPatch: "Patch di sicurezza", adbVersion: "Versione ADB",
     waiting: "Verifica automatica", connect: "Collega il telefono",
   },
 };

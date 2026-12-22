@@ -275,11 +275,29 @@ using `data.phone`. Choose a device with `--serial` if several are attached.
 When none appears, try a data cable and check USB debugging. Only accept the
 authorization prompt on a computer you trust.
 
+Choose **Analyze phone** in Overview for a full local check. The CLI
+equivalent is `analyze`. Storage, cleanup, apps, health and performance
+contribute to one report. You can switch sections while checks run.
+After a stop or a failed check, review the completed readings and any
+gaps before deciding what to do. The engine highlights up to three
+priorities first. Open a finding to inspect its evidence or expand the
+list for more. Opening a result makes no change.
+
+Expand the phone details in Overview to see the manufacturer, Android API
+level, patch date and ADB version when available.
+
 Use `profiles` to see saved phones even when disconnected. To assign a local
 name, ask the agent to preview `--serial SERIAL profiles --name "Work phone"`
 and confirm the device. Two profiles can have the same name.
 
 ### `/mobile-storage`
+
+Storage starts with all shared files (`/sdcard/`) and the 20 largest files.
+Choose a folder to update file counts, sizes and rankings automatically.
+For a custom path or a different limit, choose **Refresh**. The capacity
+ring and Android estimates cover the entire device. Expand **Entire device**
+to see them when viewing a single folder. The CLI equivalent for eight files
+from the camera folder is `storage --root /sdcard/DCIM/Camera/ --top 8`.
 
 The read-only report shows totals, Android’s cached categories, scan coverage, files by type, heaviest folders and largest files.
 
@@ -381,6 +399,12 @@ In the desktop app, the connected assistant can help identify filters
 when you use unfamiliar wording. The file list and transfer destination
 stay on your computer.
 
+Try “Which apps haven't I used in six months?” to open the filtered app
+list. Missing usage records stay separate. “What was the battery
+temperature yesterday?” checks saved readings for that phone. You can
+also ask to open a cleanup group or check performance. These requests
+work locally without a provider account.
+
 If you ask “Bring November photos to the computer”, choose **Copy** or
 **Move** and specify the year if needed. If the selected files differ
 from the search results, choose which set to use. Switching from Copy to Move or
@@ -426,9 +450,15 @@ Ask “What percentage of storage is free?” to get a provider explanation.
 
 Try “Why is my phone slow?” to check available storage, memory,
 battery temperature and CPU activity. A single reading cannot establish
-the cause. “Free 20 GB without touching photos” looks for videos, audio
-and app installers in internal shared storage. Check the estimated
-shortfall and review the proposed files. Copying alone frees no space.
+the cause. “What should I do first?” shows priorities from the local
+analysis. “Free 10 GB without touching photos” opens the editable desktop
+plan with the exclusion enabled. For videos, audio and installers only,
+try “Free 20 GB from files only without losing photos”.
+
+“Set animations to 0.5x” opens a review. For app changes, specify a single
+exact app name or package and the operation. Restoring access to a factory
+app requires its recorded package. Review the consequences in the relevant
+section. Typing “yes” cannot apply changes.
 
 The assistant starts with 10,000 tokens per request. Change the budget in
 assistant settings. Details show reported usage or an estimate when exact
@@ -530,8 +560,22 @@ python3 plugins/mobile-optimizer/scripts/mobile_optimizer.py files scan --catego
 To copy, mark files, choose **Copy** and select a Mac folder, external drive
 or mounted NAS. You can remember or forget that destination for this phone.
 Review the list, path and size before confirming. The app verifies content
-with SHA-256 and keeps originals on the phone. An identical copy may already
-exist under another name. A different file is never overwritten.
+with SHA-256 and keeps originals on the phone. It reuses an identical file
+at the planned path and never overwrites a different file.
+
+Photos and videos go into year and month folders by default. Other files
+go directly into the destination. In **Settings → Folder organization**,
+choose a destination for this phone to keep the original folders or put all
+files together. **Edit** changes just the current transfer. From the CLI,
+inspect the choice with `--serial SERIAL transfer layout --dest FOLDER`.
+
+**Settings → Transfers** lets you search the whole destination for renamed
+copies. This can take time on a NAS. The switch starts off and applies to
+new Copy, Move and Offload plans across phones. An interrupted plan retains
+its reviewed setting. Operator sessions stay isolated. To inspect the same
+setting from the plugin or CLI, run `transfer duplicate-search`. Preview a
+change with `transfer duplicate-search --set on` or `--set off` and append
+`--confirm` to save it.
 
 **Move** needs its own review and confirmation. Even an original archived
 under a different name may be removed after verification. Changed or
@@ -539,6 +583,13 @@ unverified originals stay on the phone. Use **Activity** for this profile’s
 past operations. For a local summary, run `--serial SERIAL journal --summary`
 with optional `--date-from` and `--date-to` bounds. Other activity on the
 phone can also affect measured free space.
+
+During the transfer, follow the current step and completed file count.
+In **Activity**, expand **Total active time** to compare the preview and
+confirmed work. Time waiting for approval or a restart is excluded.
+Copying includes writing to the destination, so a slow NAS can affect
+that interval. Earlier entries may lack timings. With `--json`, add
+`--phases` to watch progress on stderr separately from the result.
 
 Stopping a transfer lets the current file reach a safe stopping point.
 Check the result before unplugging the phone. A later deletion stays
@@ -588,7 +639,9 @@ different folder if the file already exists. The trash copy stays intact.
 phone and review one trash entry and its original shared-storage location.
 The parent folder must exist and the filename must be free. After approval,
 the app writes and verifies the file. Allow temporary space on the computer
-for one copy. The recovery copy stays available.
+for one copy. The recovery copy stays available. Android may assign a
+new modification time even when the file contents match. This can affect
+date filters and archive folders based on modification time.
 An interruption can leave an incomplete file. Inspect it before retrying,
 or recover to a computer folder instead.
 
@@ -601,6 +654,27 @@ and review each operation separately. Declining one never approves the
 other. A changed file or missing destination requires another review.
 
 ### `/mobile-cleanup`
+
+In **Overview → Plan to free space**, set a target and choose files,
+cleanup actions and apps. Use a completed analysis or measure options on
+demand. A 10 GB target with 8.2 GB selected leaves 1.8 GB. Copying saves
+no phone space. The estimate counts a file or cache only once. **Keep
+photos** also excludes unclassified files and app removals that could
+discard originals. Review each change separately. The CLI uses
+`space scan` and `space edit` to prepare this plan. Choose **Review next
+step** or preview `space step` to check the targets and how to recover
+them. Each approval covers one operation. An incomplete transfer blocks
+dependent changes. Compare the observed free space with the original
+target after each step.
+
+In **Storage → Cleanup**, open a group and review the files you want to
+keep. For personal files, leave the original in place, archive it or use
+verified computer trash. If the trash volume is disconnected or full,
+reconnect it or free space before retrying. Permanent deletion has no undo.
+Removing empty folders frees no file bytes. Paths excluded from public file access,
+including protected cache folders, are for inspection only. For generated
+thumbnails or empty folders, review one group with `cleanup technical`. These actions
+have no recovery copy. Confirm only the group you reviewed.
 
 Finds what can be deleted and groups it. You choose the groups; you can ask what is inside a group before deciding.
 
@@ -628,9 +702,43 @@ Groups:
 - `whatsapp-sent`: the copies WhatsApp keeps of what you sent.
 - `empty-folders`: folders with nothing inside.
 
-A group that holds photos, videos or audio is deleted only when you ask for that group explicitly, after the agent warned you that those files may exist nowhere else. The private folders of apps (`Android/data`, `Android/obb`) are never touched.
+A group that holds photos, videos or audio is deleted only when you ask for that group explicitly, after the agent warned you that those files may exist nowhere else. The private folders of apps (`Android/data`, `Android/obb`) are never touched. Explicit `cleanup apply` permanently removes whole selected groups.
 
 ### `/mobile-performance`
+
+**Diagnostics → History** shows dated measurements and comparisons for
+the selected phone, even offline. Choose 7, 30 or 90 days or enter dates.
+From a terminal, use `--serial SERIAL diagnostics --days 30`. The app
+keeps 90 days by default. Reducing retention permanently removes older
+diagnostics for this phone. Trash, Activity, conversations and storage
+reports have separate policies. Automatic checks stay out of History.
+
+Open **Diagnostics → Performance** to inspect processes on demand.
+Start with five processes per list and change the limit if needed. The
+plugin uses `performance report --top 5 --redact-processes` for chat.
+Inspect process names locally. A process using 100% occupies one core.
+Open **Technical details** for process rankings. After compilation,
+**Compare readings** shows the two samples. Only Android can confirm the
+request. It may skip apps, and an unconfirmed result is no reason to repeat
+the operation. A single change in CPU
+load cannot establish the cause of a slowdown. Clearing caches affects all
+apps and they may take longer to open while they rebuild their caches.
+
+**Cleanup** and **Performance** share one cache action. Clearing it has no
+undo. Closing cached background apps may only free RAM briefly. Compiling
+apps can take several minutes and warm the phone. For one of these actions,
+preview `performance apply trim-caches`, `performance apply kill-background`
+or `performance apply compile`. Repeat the chosen command with its
+`--review TOKEN --confirm` only after review. If the phone disconnects,
+check the result before attempting another change.
+
+In **Performance**, choose **Animation duration** to turn animations off,
+halve their duration or use the standard duration. The preview shows three
+settings. This changes how transitions look. Processor speed stays the same.
+Use **Activity** to review restoring the original values while the phone
+still has the recorded settings. The CLI previews are
+`performance apply animations --scale 0.5` and
+`performance apply restore-animations --record ID`.
 
 Measures first: memory, swap, the five processes using the most memory, the five using the most CPU, animation settings, battery temperature. Then proposes only the actions the numbers justify, applies the ones you approve, and measures again.
 
@@ -661,6 +769,14 @@ Actions:
 
 ### `/mobile-apps`
 
+In **Apps**, search by name or package and adjust the 60-day inactivity
+filter. Android may lack usage records, so unknown usage is listed separately.
+The chat workflow uses `apps list --unused-days 60 --summary` for aggregate
+results. To see the full local inventory, use `apps list --unused-days 0`.
+Size estimates can lag behind a change. Check the package and profile before
+confirming. Resetting an app removes local accounts, settings and offline
+content but keeps the app installed.
+
 Lists the apps you installed by size and by how long ago you last opened them, the preinstalled apps that are known to be removable, and the preinstalled apps holding the most data.
 
 ```text
@@ -673,19 +789,27 @@ Lists the apps you installed by size and by how long ago you last opened them, t
 | Package | Total | Data | Last opened | Days idle |
 | --- | ---: | ---: | --- | ---: |
 | com.example.news | 652.0 MB | 498.1 MB | 2026-03-02 14:10:09 | 271 |
-| com.example.game | 118.3 MB | 22.0 MB | never | - |
+| com.example.game | 118.3 MB | 22.0 MB | unknown | - |
 
-Three operations, each for one app at a time and only after you approve:
+Review one app at a time. From the CLI, preview `apps uninstall PACKAGE`
+or `apps clear-data PACKAGE`. After checking the phone, package, version and
+effect, repeat that command with `--review TOKEN --confirm` using the token
+from the preview. If the app or its protections change, review it again.
 
 - **Uninstall an app you installed.** The app and its data are deleted.
-- **Remove a preinstalled app from your profile.** The factory copy stays on the system partition, so the report prints the single command that restores it.
+- **Remove a preinstalled app from your profile.** The factory copy remains. Restoring access cannot recover deleted data.
 - **Clear the data of an app.** The app returns to its just-installed state.
+
+For an eligible factory app, open **Activity** on the original phone and
+review restoring access. On the CLI, preview `apps restore-access RECORD`
+using the removal record, then confirm that review separately. The app
+must still be available as a factory copy. This restores access only.
 
 The plugin refuses to touch what the phone needs to work: the system interface, the phone and messaging apps, Google services, and the keyboard and home screen currently in use.
 
 ### `/mobile-offload`
 
-Moves photos and videos off the phone into a folder you choose: a local disk, an external drive, or a mounted NAS share. Files land in `year/month` folders, dated from the file name or, failing that, from the modification time.
+Moves photos and videos off the phone into a folder you choose: a local disk, an external drive, or a mounted NAS share. By default, files land in `year/month` folders, dated from the file name or, failing that, from the modification time.
 
 ```text
 /mobile-offload /Volumes/nas/photos
@@ -694,10 +818,20 @@ Moves photos and videos off the phone into a folder you choose: a local disk, an
 
 > "Move every video older than 2026 to /Volumes/nas/photos, then delete them from the phone."
 
+In **Files → Archive by year**, review DCIM, Pictures and Movies or edit
+the folder list. Choose photos, videos or both. The cutoff excludes the
+year you enter and later years. Set a minimum size if needed and check
+the totals by year before choosing Copy or Move. Incomplete results cover
+only accessible files. Include chat folders explicitly if needed.
+
+The preview calculates a digest for each selected source, which can take
+time for large videos. Create a fresh preview for older Offload plans that
+lack source evidence, volume identity or the search preference.
+
 For each file the tool:
 
 1. computes its SHA-256 on the phone;
-2. looks in the destination for a file of the same size and the same SHA-256, under any name: if one exists, the file counts as archived and is not copied again;
+2. checks the planned path and, only with recursive search enabled, other locations. Reuse requires a matching SHA-256 digest.
 3. otherwise copies it under a temporary name, computes the SHA-256 of the copy, and keeps it only if the two match;
 4. deletes the file from the phone only after step 2 or 3 succeeded.
 
@@ -709,6 +843,12 @@ For each file the tool:
 A file whose name is taken in the destination by a *different* file is kept on the phone and reported; nothing is ever overwritten. Media received in chat apps is left alone unless you name its folder. Say "copy only" to keep the originals on the phone.
 
 ### `/mobile-health`
+
+In **Overview**, open a reading for details in **Diagnostics → Health**.
+Use `health --summary` for the lightweight readings from the CLI.
+Battery charge and battery condition are separate. A missing temperature
+means the phone did not provide a reading. The desktop summary leaves
+the additional security checks in the existing command-line report.
 
 A quick, read-only look at the state of the phone.
 

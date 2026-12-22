@@ -62,10 +62,13 @@ class FakePhone:
         }
         self.commands = []
         self.undeletable = set()
+        self.removed_folders = set()
         self.corrupt_on_pull = set()
 
     def shell(self, command, timeout=0, tolerate_failure=False):
         self.commands.append(command)
+        if command.startswith("technical_item()"):
+            return self._technical(command)
         if command.startswith("if [ ! -L ") and "then echo removed" in command:
             path = shlex.split(command.split("&& rm -f ")[1].split(" && [ ! -e")[0])[0]
             if path not in self.files:
@@ -121,8 +124,80 @@ class FakePhone:
             return ""
         return f"{hashlib.sha256(self.files[path]).hexdigest()}  {path}\n"
 
+    def _technical(self, command):
+        rows = []
+        folders = 'find "$name"' in command
+        for line in command.splitlines():
+            if not line.startswith("technical_item "):
+                continue
+            fields = shlex.split(line)
+            path = fields[1]
+            current = "unavailable"
+            if folders:
+                occupied = any(name.startswith(path + "/") for name in self.files)
+                if not occupied and path not in self.removed_folders:
+                    current = f"4096:{MODIFIED}:2:44:{MODIFIED}:"
+            elif path in self.files:
+                data = self.files[path]
+                digest = hashlib.sha256(data).hexdigest()
+                current = f"{len(data)}:{MODIFIED}:2:44:{MODIFIED}:{digest}"
+            if fields[2] == "||":
+                rows.append(current)
+            elif path in self.undeletable or current != fields[2]:
+                rows.append("refused")
+            else:
+                if folders:
+                    self.removed_folders.add(path)
+                else:
+                    del self.files[path]
+                rows.append("removed")
+        return "\n".join(rows)
+
     def _remove(self, paths):
         for path in paths:
             if path not in self.undeletable:
                 self.files.pop(path, None)
         return "".join(f"{path}\n" for path in paths if path in self.files)
+
+
+def app_outputs(package, name="Messenger"):
+    return {
+        f"dumpsys package {package}": fixture("security-package.txt")
+        .replace("net.example.clock", package)
+        .replace("Clock", name),
+        f"pm path --user 0 {package}": f"package:/data/app/{package}/base.apk",
+        "pm list packages --user 0": "package:android",
+        "pm list packages -s -u --user 0": f"package:android\npackage:{package}",
+    }
+
+
+def inventory_phone():
+    return FakePhone(
+        outputs={
+            **app_outputs("com.example.chat"),
+            "pm clear --user 0 com.example.chat": "Success",
+            "pm uninstall --user 0 --versionCode 41 com.example.chat": "Success",
+            "am get-current-user": "0",
+            "pm list packages -3 -i --user 0": (
+                "package:com.example.chat installer=null\n"
+                "package:com.example.news installer=null\n"
+                "package:com.example.old installer=null\n"
+            ),
+            "pm list packages -s -i --user 0": (
+                "package:de.axelspringer.yana.zeropage installer=null\n"
+                "package:com.samsung.android.app.tips installer=null\n"
+                "package:com.sec.android.easyMover installer=null\n"
+                "package:com.android.systemui installer=null\n"
+            ),
+            "dumpsys package packages": fixture("app-packages.txt"),
+            "dumpsys usagestats": (
+                'user=0\npackage=com.example.chat time=1 lastTimeUsed="2026-09-30 10:00:00"\n'
+                'package=com.example.old time=1 lastTimeUsed="2026-09-30 10:00:01"\n'
+                'user=10\npackage=com.example.chat time=1 lastTimeUsed="2026-11-29 09:00:00"\n'
+            ),
+            "date": "2026-11-29 10:00:00",
+            "getprop": "samsung",
+            "settings get secure": "com.custom.keyboard/.Keyboard",
+            "cmd package resolve-activity": "com.custom.home/.Launcher",
+        }
+    )

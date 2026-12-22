@@ -23,6 +23,33 @@ impl Mode {
     }
 }
 
+#[derive(Deserialize, Serialize, PartialEq, Copy, Clone)]
+#[serde(rename_all = "kebab-case")]
+pub enum Layout {
+    YearMonth,
+    Original,
+    Flat,
+}
+
+impl Layout {
+    fn arg(self) -> &'static str {
+        match self {
+            Self::YearMonth => "year-month",
+            Self::Original => "original",
+            Self::Flat => "flat",
+        }
+    }
+}
+
+#[derive(Deserialize, Serialize)]
+pub struct FolderLayout {
+    serial: String,
+    destination: String,
+    binding: String,
+    layout: Layout,
+    dry_run: bool,
+}
+
 #[derive(Deserialize, Serialize)]
 pub struct Destination {
     serial: String,
@@ -81,6 +108,8 @@ enum Status {
 pub struct Transfer {
     serial: String,
     mode: Mode,
+    duplicate_search: bool,
+    layout: Option<Layout>,
     plan: String,
     destination: String,
     alias: Option<String>,
@@ -101,13 +130,123 @@ pub struct Transfer {
     items: Vec<Item>,
 }
 
+#[derive(Deserialize, Serialize, PartialEq)]
+#[serde(rename_all = "lowercase")]
+enum Phase {
+    Destination,
+    Source,
+    Search,
+    Copy,
+    Verify,
+    Remove,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(untagged)]
+enum Update {
+    Phase { phase: Phase },
+    File { item: Item },
+}
+
 #[derive(Deserialize, Serialize)]
 pub struct Progress {
     serial: String,
-    plan: String,
+    plan: Option<String>,
     count: usize,
     done: usize,
-    item: Item,
+    #[serde(flatten)]
+    update: Update,
+}
+
+// One process and one channel per invocation, including a fresh channel for
+// each attempt on the same plan. Never forward diagnostics to the webview.
+async fn stream(
+    mut cmd: Command,
+    args: &[&str],
+    input: Option<&Value>,
+    serial: &str,
+    plan: Option<&str>,
+    mut notify: impl FnMut(Progress),
+) -> Result<Value, String> {
+    cmd.args(args).arg("--phases").stderr(Stdio::piped());
+    let mut child = if let Some(input) = input {
+        Engine::spawn_with_input(cmd, &[], input).await?
+    } else {
+        cmd.stdout(Stdio::piped())
+            .spawn()
+            .map_err(|_| "engine_unavailable")?
+    };
+    let stderr = child.stderr.take().ok_or("engine_failed")?;
+    let output = tauri::async_runtime::spawn(child.wait_with_output());
+    let mut lines = BufReader::new(stderr).lines();
+    while let Some(line) = lines.next_line().await.map_err(|_| "engine_failed")? {
+        if let Ok(progress) = serde_json::from_str::<Progress>(&line) {
+            if progress.serial == serial
+                && progress.plan.as_deref() == plan
+                && progress.count > 0
+                && progress.done <= progress.count
+                && (plan.is_some()
+                    || matches!(progress.update, Update::Phase { .. }) && progress.done == 0)
+            {
+                notify(progress);
+            }
+        }
+    }
+    let output = output
+        .await
+        .map_err(|_| "engine_failed")?
+        .map_err(|_| "engine_failed")?;
+    crate::engine::decode(args, output)
+}
+
+fn search_args(enabled: Option<bool>) -> Vec<&'static str> {
+    let mut args = vec!["transfer", "duplicate-search"];
+    if let Some(value) = enabled {
+        args.extend(["--set", if value { "on" } else { "off" }, "--confirm"]);
+    }
+    args
+}
+
+#[tauri::command]
+pub async fn transfer_duplicate_search(
+    engine: State<'_, Engine>,
+    enabled: Option<bool>,
+) -> Result<bool, String> {
+    let data = engine.run(&search_args(enabled)).await?;
+    let result = data["duplicate_search"].as_bool().ok_or("invalid_report")?;
+    if data["dry_run"] != false || enabled.is_some_and(|value| value != result) {
+        return Err("invalid_report".into());
+    }
+    Ok(result)
+}
+
+#[tauri::command]
+pub async fn transfer_layout(
+    engine: State<'_, Engine>,
+    serial: String,
+    destination: String,
+    binding: Option<String>,
+    layout: Option<Layout>,
+) -> Result<FolderLayout, String> {
+    let identity = format!("--serial={serial}");
+    let target = format!("--dest={destination}");
+    let mut args = vec![identity.as_str(), "transfer", "layout", &target];
+    let expected;
+    if let Some(value) = layout {
+        expected = format!("--binding={}", binding.as_deref().ok_or("invalid_request")?);
+        args.extend(["--set", value.arg(), &expected, "--confirm"]);
+    }
+    let data = engine.run(&args).await?;
+    let result: FolderLayout = serde_json::from_value(data).map_err(|_| "invalid_report")?;
+    if result.serial != serial
+        || result.dry_run
+        || result.binding.len() != 64
+        || binding.is_some_and(|id| id != result.binding)
+        || layout.is_some_and(|value| value != result.layout)
+    {
+        return Err("invalid_report".into());
+    }
+    Ok(result)
 }
 
 #[tauri::command]
@@ -134,7 +273,7 @@ pub async fn transfer_destination(
     Ok(result)
 }
 
-fn decode(data: Value, serial: &str, mode: Mode) -> Result<Transfer, String> {
+pub(crate) fn decode(data: Value, serial: &str, mode: Mode) -> Result<Transfer, String> {
     let result: Transfer = serde_json::from_value(data).map_err(|_| "invalid_report")?;
     let bytes = result
         .items
@@ -164,6 +303,8 @@ pub async fn transfer_plan(
     alias: Option<String>,
     kind: Option<Kind>,
     label: Option<String>,
+    layout: Option<Layout>,
+    events: Channel<Progress>,
 ) -> Result<Transfer, String> {
     let identity = format!("--serial={serial}");
     let mut args = vec![identity.as_str(), "transfer", "plan", "--mode", mode.arg()];
@@ -182,15 +323,29 @@ pub async fn transfer_plan(
         }
         args.extend(["--kind", value.arg()]);
     }
+    if let Some(value) = layout {
+        args.extend(["--layout", value.arg()]);
+    }
     let label_arg = label.map(|value| format!("--label={value}"));
     if let Some(value) = &label_arg {
         args.push(value);
     }
     let input = serde_json::to_value(selection).map_err(|_| "invalid_request")?;
-    let data = engine.run_input(&args, &input).await?;
+    let data = stream(
+        engine.command(),
+        &args,
+        Some(&input),
+        &serial,
+        None,
+        |event| {
+            let _ = events.send(event);
+        },
+    )
+    .await?;
     let result = decode(data, &serial, mode)?;
     if !matches!(result.status, Status::Preview)
         || result.alias != alias
+        || layout.is_some_and(|value| Some(value) != result.layout)
         || result.destination_kind != kind
         || (kind.is_some() && result.destination_name.is_none())
         || (label_arg.is_some() && result.archive_label.is_none())
@@ -270,17 +425,26 @@ pub async fn review_resume(
     serial: String,
     plan: String,
     mode: Mode,
+    events: Channel<Progress>,
 ) -> Result<Transfer, String> {
-    let data = engine
-        .run(&[
-            format!("--serial={serial}").as_str(),
+    let data = stream(
+        engine.command(),
+        &[
+            &format!("--serial={serial}"),
             "transfer",
             "resume",
             "--mode",
             mode.arg(),
             &format!("--plan={plan}"),
-        ])
-        .await?;
+        ],
+        None,
+        &serial,
+        Some(&plan),
+        |event| {
+            let _ = events.send(event);
+        },
+    )
+    .await?;
     let result = decode(data, &serial, mode)?;
     if result.plan != plan || !matches!(result.status, Status::DryRun) {
         return Err("invalid_report".into());
@@ -289,48 +453,31 @@ pub async fn review_resume(
 }
 
 async fn apply(
-    mut cmd: Command,
+    cmd: Command,
     serial: String,
     mode: Mode,
     plan: String,
     resume: bool,
-    mut notify: impl FnMut(Progress),
+    notify: impl FnMut(Progress),
 ) -> Result<Transfer, String> {
-    let mut child = cmd
-        .args([
-            format!("--serial={serial}").as_str(),
+    let data = stream(
+        cmd,
+        &[
+            &format!("--serial={serial}"),
             "transfer",
             if resume { "resume" } else { "run" },
             "--mode",
             mode.arg(),
             &format!("--plan={plan}"),
             "--confirm",
-        ])
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .map_err(|_| "engine_unavailable")?;
-    let stderr = child.stderr.take().ok_or("engine_failed")?;
-    let output = tauri::async_runtime::spawn(child.wait_with_output());
-    let mut lines = BufReader::new(stderr).lines();
-    while let Some(line) = lines.next_line().await.map_err(|_| "engine_failed")? {
-        // Never forward diagnostics or raw Android messages to the webview.
-        if let Ok(progress) = serde_json::from_str::<Progress>(&line) {
-            if progress.serial == serial && progress.plan == plan && progress.done <= progress.count
-            {
-                notify(progress);
-            }
-        }
-    }
-    let output = output
-        .await
-        .map_err(|_| "engine_failed")?
-        .map_err(|_| "engine_failed")?;
-    if !output.status.success() {
-        return Err("engine_failed".into());
-    }
-    let mut report: Value = serde_json::from_slice(&output.stdout).map_err(|_| "invalid_report")?;
-    let result = decode(report["data"].take(), &serial, mode)?;
+        ],
+        None,
+        &serial,
+        Some(&plan),
+        notify,
+    )
+    .await?;
+    let result = decode(data, &serial, mode)?;
     if result.plan != plan || matches!(result.status, Status::Preview | Status::DryRun) {
         return Err("invalid_report".into());
     }
@@ -403,6 +550,13 @@ mod tests {
             cmd
         };
         tauri::async_runtime::block_on(async {
+            for (change, expected) in [(None, false), (Some(true), true), (None, true)] {
+                let args = search_args(change);
+                let output = command().args(&args).output().await.unwrap();
+                let data = crate::engine::decode(&args, output).unwrap();
+                assert_eq!(data["duplicate_search"], expected);
+                assert_eq!(data["dry_run"], false);
+            }
             let scan = command()
                 .args(["--serial=FAKE123", "files", "scan"])
                 .output()
@@ -467,6 +621,24 @@ mod tests {
             let mut registry: Value = serde_json::from_slice(&aliases.stdout).unwrap();
             let _: crate::destinations::Registry =
                 serde_json::from_value(registry["data"].take()).unwrap();
+            let saved = command()
+                .args([
+                    "--serial=FAKE123",
+                    "transfer",
+                    "layout",
+                    "--set",
+                    Layout::Original.arg(),
+                    "--confirm",
+                    "--dest",
+                ])
+                .arg(&archive)
+                .output()
+                .await
+                .unwrap();
+            let data = crate::engine::decode(&["transfer", "layout"], saved).unwrap();
+            let preference: FolderLayout = serde_json::from_value(data).unwrap();
+            assert!(preference.layout == Layout::Original && !preference.dry_run);
+            assert!(serde_json::from_str::<Layout>(r#""../escape""#).is_err());
             for mode in [Mode::Copy, Mode::Move] {
                 let mut preview_command = command();
                 preview_command.args([
@@ -478,14 +650,40 @@ mod tests {
                 ]);
                 if mode == Mode::Copy {
                     preview_command.arg("--dest").arg(&archive);
+                    preview_command.args(["--layout", Layout::YearMonth.arg()]);
                 } else {
                     preview_command.arg(format!("--alias={alias}"));
                     preview_command.arg("--kind=network");
                 }
-                let report = input(&mut preview_command, json!(selection)).await;
+                let mut preview_events = Vec::new();
+                let report = stream(
+                    preview_command,
+                    &[],
+                    Some(&json!(selection)),
+                    serial,
+                    None,
+                    |e| preview_events.push(e),
+                )
+                .await
+                .unwrap();
+                assert!(matches!(
+                    preview_events[0].update,
+                    Update::Phase {
+                        phase: Phase::Destination
+                    }
+                ));
+                assert!(preview_events
+                    .iter()
+                    .all(|e| e.done == 0 && matches!(e.update, Update::Phase { .. })));
                 let preview = decode(report, serial, mode).unwrap();
+                assert!(preview.duplicate_search);
                 assert!(matches!(preview.status, Status::Preview));
                 if mode == Mode::Move {
+                    assert!(preview.layout == Some(Layout::Original));
+                    assert!(preview
+                        .items
+                        .iter()
+                        .all(|i| i.path.strip_prefix("/sdcard/") == Some(i.target.as_str())));
                     assert_eq!(preview.alias.as_deref(), Some("nas"));
                     assert_eq!(preview.destination_name.as_deref(), Some("Workshop"));
                     assert!(matches!(preview.destination_kind, Some(Kind::Network)));
@@ -493,6 +691,7 @@ mod tests {
                 }
                 assert_eq!(preview.estimate, if mode == Mode::Copy { 0 } else { 12 });
                 if mode == Mode::Copy {
+                    assert!(preview.layout == Some(Layout::YearMonth));
                     assert_eq!(fs::read_dir(&archive).unwrap().count(), 0);
                     let mut unplugged = command();
                     unplugged.env("FAKE_TRANSFER_INTERRUPT", "yes");
@@ -529,9 +728,26 @@ mod tests {
                 )
                 .await
                 .unwrap();
-                assert_eq!(progress.len(), 2);
+                assert_eq!(progress[0].done, 0);
+                let saw = |expected| {
+                    progress
+                        .iter()
+                        .any(|e| matches!(&e.update, Update::Phase { phase } if *phase == expected))
+                };
+                assert!(saw(Phase::Search) && saw(Phase::Verify));
+                assert_eq!(saw(Phase::Copy), mode == Mode::Copy);
+                assert_eq!(saw(Phase::Remove), mode == Mode::Move);
+                let finished: Vec<_> = progress
+                    .iter()
+                    .filter_map(|e| match &e.update {
+                        Update::File { item } => Some((e.done, item)),
+                        _ => None,
+                    })
+                    .collect();
+                assert_eq!(finished.len(), 2);
+                assert_eq!((finished[0].0, finished[1].0), (1, 2));
                 if mode == Mode::Copy {
-                    assert!(matches!(progress[0].item.outcome, Outcome::Copied));
+                    assert!(matches!(finished[0].1.outcome, Outcome::Copied));
                     assert_eq!(result.copied_bytes, 12);
                 } else {
                     assert_eq!(result.copied_bytes, 0);

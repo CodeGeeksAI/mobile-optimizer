@@ -52,8 +52,8 @@ test.each([
 });
 
 test.each([
-  ["en","Recover to computer…","Recover this copy","Cancel","Verified copy saved","A file already has this name"],
-  ["it","Recupera sul computer…","Recupera questa copia","Annulla","Copia verificata e salvata","Esiste già un file"],
+  ["en","Recover to computer…","Recover 1 file","Cancel","Verified copy saved","A file already has this name"],
+  ["it","Recupera sul computer…","Recupera 1 file","Annulla","Copia verificata e salvata","Esiste già un file"],
 ] as const)("recover to chosen folder, cancellation and collision in %s", async (language, choose, confirm, cancel, saved, conflict) => {
   const calls: boolean[] = [];
   let collision = false;
@@ -73,7 +73,10 @@ test.each([
   const user = userEvent.setup();
   render(<Trash serial={serial} language={language} />);
   await user.click(await screen.findByText(choose));
-  expect(await screen.findByText("/Output/Photo.jpg")).toBeTruthy();
+  const review = (await screen.findByText(confirm)).closest(".change-review")!;
+  expect(review.querySelector(".review-route")!.textContent).toContain("/Output/Photo.jpg");
+  expect(review.querySelector(".review-route")!.textContent).toContain("External · Photo.jpg");
+  expect(review.querySelectorAll(".primary")).toHaveLength(1);
   await user.click(screen.getByText(cancel));
   expect(calls).toEqual([false]);
   await user.click(screen.getByText(choose));
@@ -87,8 +90,8 @@ test.each([
 });
 
 test.each([
-  ["en", "Restore to phone…", "Restore to this phone", "Cancel", "Restored and verified on the phone", "original path is occupied", "computer instead"],
-  ["it", "Ripristina sul telefono…", "Ripristina su questo telefono", "Annulla", "File ripristinato e verificato sul telefono", "percorso originale è occupato", "sul computer"],
+  ["en", "Restore to phone…", "Restore 1 file to phone", "Cancel", "Restored and verified on the phone", "original path is occupied", "computer instead"],
+  ["it", "Ripristina sul telefono…", "Ripristina 1 file sul telefono", "Annulla", "File ripristinato e verificato sul telefono", "percorso originale è occupato", "sul computer"],
 ] as const)("restore only to the reviewed phone location in %s", async (language, open, apply, cancel, done, conflict, alternative) => {
   const calls: boolean[] = [];
   let occupied = false;
@@ -105,9 +108,11 @@ test.each([
   const user = userEvent.setup();
   const view = render(<Trash serial={serial} language={language} />);
   expect((await screen.findByText(open) as HTMLButtonElement).disabled).toBe(true);
-  view.rerender(<Trash serial={serial} language={language} connected />);
+  view.rerender(<Trash serial={serial} language={language} phoneName="Example phone" connected />);
   await user.click(screen.getByText(open));
-  expect(await screen.findByText(new RegExp(serial))).toBeTruthy();
+  const review = (await screen.findByText(apply)).closest(".change-review")!;
+  expect(review.querySelector(".review-route")!.textContent).toContain("Example phone · Photo.jpg");
+  expect(review.querySelector(".review-route")!.textContent).not.toContain(serial);
   await user.click(screen.getByText(cancel));
   expect(calls).toEqual([false]);
   await user.click(screen.getByText(open));
@@ -128,5 +133,48 @@ test("a redirected restore preview cannot be approved", async () => {
   render(<Trash serial={serial} language="en" connected />);
   await userEvent.click(await screen.findByText("Restore to phone…"));
   expect(await screen.findByRole("alert")).toBeTruthy();
-  expect(screen.queryByText("Restore to this phone")).toBeNull();
+  expect(screen.queryByText("Restore 1 file to phone")).toBeNull();
+});
+
+test("editing the output folder replaces the old review and only approves the new destination", async () => {
+  const calls: string[] = [];
+  let folder = "/First";
+  mockIPC((command, data) => {
+    if (command === "list_trash") return { serial, volumes: [volume] };
+    if (command === "choose_folder") return folder;
+    const request = data as { folder: string; confirm: boolean; review: string };
+    calls.push(request.folder + " " + (request.review ?? "preview"));
+    return { ...item, serial, record: item.id, destination: request.folder + "/Photo.jpg",
+      status: request.confirm ? "complete" : "preview", review: "review-" + request.folder,
+      outcome: request.confirm ? "recovered" : "ready" };
+  });
+  const user = userEvent.setup();
+  render(<Trash serial={serial} language="en" />);
+  await user.click(await screen.findByText("Recover to computer…"));
+  folder = "/Second";
+  await user.click(await screen.findByText("Edit"));
+  const confirm = await screen.findByText("Recover 1 file");
+  expect(confirm.closest(".change-review")!.textContent).toContain("/Second/Photo.jpg");
+  await user.click(confirm);
+  expect(await screen.findByText("Verified copy saved")).toBeTruthy();
+  expect(calls).toEqual(["/First preview", "/Second preview", "/Second review-/Second"]);
+});
+
+test("reconnecting the phone cannot revive a previous restore approval", async () => {
+  const calls: boolean[] = [];
+  mockIPC((command, data) => {
+    if (command === "list_trash") return { serial, volumes: [volume] };
+    calls.push((data as { confirm: boolean }).confirm);
+    return { ...item, serial, record: item.id, destination: item.path,
+      status: "preview", review: "one-time", outcome: "ready" };
+  });
+  const user = userEvent.setup();
+  const view = render(<Trash serial={serial} language="en" connected />);
+  await user.click(await screen.findByText("Restore to phone…"));
+  await screen.findByText("Restore 1 file to phone");
+  view.rerender(<Trash serial={serial} language="en" />);
+  view.rerender(<Trash serial={serial} language="en" connected />);
+  expect(screen.queryByText("Restore 1 file to phone")).toBeNull();
+  await user.click(await screen.findByText("Restore to phone…"));
+  expect(calls).toEqual([false, false]);
 });

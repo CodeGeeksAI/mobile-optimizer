@@ -11,6 +11,8 @@ const text = {
     count: "Files",
     size: "Size",
     empty: "No files found.",
+    complete: "Complete scan", partial: "Partial scan", limit: "Ranking limit",
+    unknown: "Ranking limit unavailable",
     info: "Which files are included?",
     coverage: "Android may restrict access to some folders. These totals include only the files Android could list.",
     unavailable: "Android could not list files in this folder.",
@@ -20,6 +22,8 @@ const text = {
     count: "File",
     size: "Dimensione",
     empty: "Nessun file trovato.",
+    complete: "Scansione completa", partial: "Scansione parziale", limit: "Limite classifica",
+    unknown: "Limite classifica non disponibile",
     info: "Quali file sono inclusi?",
     coverage: "Android può limitare l’accesso ad alcune cartelle. I totali includono solo i file accessibili.",
     unavailable: "Android non ha potuto elencare i file in questa cartella.",
@@ -68,6 +72,10 @@ export function StorageMeasured({ report, language }: { report: StorageReport; l
       </div>
       <div className="storage-measured-root"><Folder size={16} aria-hidden="true" /><code>{report.root}</code></div>
     </header>
+    <small className="storage-measured-scope">
+      {status !== "unavailable" && <span>{t[status]} · </span>}
+      {report.top == null ? t.unknown : `${t.limit} ${storageCount(report.top, language)}`}
+    </small>
     <dl className="storage-measured-values">
       <div>
         <dt>{t.count}</dt>

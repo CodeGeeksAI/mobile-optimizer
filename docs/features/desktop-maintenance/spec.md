@@ -2,7 +2,10 @@
 
 **Status** — Design approved, including the [copy and move review](transfer-review.md)
 and [transfer performance requirements](transfer-performance.md).
-Implementation has not started.
+The implementation and [automated parity checks](issues/30-parity.md)
+cover tickets 01–30. [Physical acceptance](issues/31-live-acceptance.md)
+is partial. It records the measured NAS timings, recovery checks and
+the remaining host and desktop verification.
 
 The [capability matrix](matrix.md) describes the starting point at `31ae672`.
 This work extends the [initial desktop scope](../mobile-optimizer-desktop/spec.md#out-of-scope).
@@ -290,12 +293,10 @@ minimum window size. Keep physical-device acceptance separate.
 
 ## Implementation tickets
 
-Start with [01](issues/01-duplicate-search.md) to address slow transfers to
-large destinations. Tickets **01, 03, 05, 09, 10, 11 and 14** have no
-prerequisites. Follow the direct blockers below for subsequent work.
-A ticket marked `ready-for-agent` has a defined scope. Start it only
-after its blockers are complete. Tickets 30 and 31 separate automated
-coverage from evidence on actual hardware.
+[Ticket 01](issues/01-duplicate-search.md) covers the default search
+policy for large destinations. The index lists direct prerequisites.
+Tickets 30 and 31 separate automated coverage from evidence on actual
+hardware.
 
 The model and thinking level are recommendations for the coding agent
 working on each ticket. They do not configure the in-app assistant.

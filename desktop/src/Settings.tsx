@@ -1,9 +1,11 @@
 import { useEffect, useState } from "react";
 import { clearThumbnails, keepThumbnails, setKeepThumbnails } from "./photoCache";
+import { FolderSettings } from "./FolderLayout";
 import { NamedDestinations } from "./NamedDestinations";
 import { AssistantPhrases } from "./AssistantPhrases";
 import { SessionButton, useOperator } from "./OperatorSession";
 import { previewLabels } from "./PhotoPreview";
+import { duplicateSearch } from "./transferBridge";
 import { labels, type Language } from "./i18n";
 
 export function usePreferences() {
@@ -33,6 +35,50 @@ export function usePreferences() {
   }, [language, locale, theme]);
 
   return { language, locale, setLocale, theme, setTheme };
+}
+
+const transfers = {
+  en: {
+    title: "Transfers", label: "Search the entire destination for duplicates",
+    help: "Finds renamed files too. Searching can slow down transfers, especially on a NAS.",
+    error: "Could not verify this preference. Check local storage.", retry: "Reload",
+  },
+  it: {
+    title: "Trasferimenti", label: "Cerca duplicati in tutta la destinazione",
+    help: "Trova anche i file rinominati. La ricerca può rallentare i trasferimenti, soprattutto su NAS.",
+    error: "Impossibile verificare la preferenza. Controlla lo spazio locale.", retry: "Ricarica",
+  },
+};
+
+function TransferSettings({ language }: { language: Language }) {
+  const t = transfers[language];
+  const [enabled, setEnabled] = useState<boolean>();
+  const [busy, setBusy] = useState(true);
+  const [failed, setFailed] = useState(false);
+
+  async function update(change?: boolean) {
+    setBusy(true);
+    setFailed(false);
+    try {
+      setEnabled(await duplicateSearch(change));
+    } catch {
+      setFailed(true);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  useEffect(() => { void update(); }, []);
+  return <section className="transfer-settings surface-card" aria-label={t.title} aria-busy={busy}>
+    <h3>{t.title}</h3>
+    <label>
+      <input type="checkbox" checked={enabled ?? false} disabled={busy || failed}
+        aria-describedby="duplicate-search-help" onChange={event => void update(event.target.checked)} />
+      {t.label}
+    </label>
+    <small id="duplicate-search-help">{t.help}</small>
+    {failed && <div role="alert">{t.error} <button onClick={() => void update()}>{t.retry}</button></div>}
+  </section>;
 }
 
 function ThumbnailSettings({ serial, language }: { serial: string; language: Language }) {
@@ -72,6 +118,8 @@ export function Settings({ language, locale, setLocale, theme, setTheme, serial 
         </select>
       </label>
     </div>
+    {!operator && <TransferSettings language={language} />}
+    {!operator && serial && <FolderSettings key={`layout-${serial}`} serial={serial} language={language} />}
     {serial && <NamedDestinations key={`destinations-${serial}`} serial={serial} language={language} />}
     {serial && <div className="surface-card">
       <AssistantPhrases key={`phrases-${serial}`} serial={serial} language={language} professional={operator} />

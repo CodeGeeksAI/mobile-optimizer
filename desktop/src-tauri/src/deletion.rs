@@ -50,7 +50,12 @@ pub struct Deletion {
     items: Vec<Item>,
 }
 
-fn decode(data: Value, serial: &str, mode: Mode, plan: Option<&str>) -> Result<Deletion, String> {
+pub(crate) fn decode(
+    data: Value,
+    serial: &str,
+    mode: Mode,
+    plan: Option<&str>,
+) -> Result<Deletion, String> {
     let result: Deletion = serde_json::from_value(data).map_err(|_| "invalid_report")?;
     let bytes = result
         .items

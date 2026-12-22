@@ -1,5 +1,7 @@
 # Mobile Optimizer desktop capability matrix
 
+See [current coverage](#current-coverage) for the implemented workflows and remaining limits.
+
 Baseline at `31ae672` on `docs/desktop-experience`. See the [approved specification](spec.md) for
 the agreed design beyond this baseline. The [first desktop specification](../mobile-optimizer-desktop/spec.md#out-of-scope)
 deferred general cleanup, app management, performance and health.
@@ -99,3 +101,25 @@ The [goals tests](../../../desktop/tests/goals.test.tsx) exercise the local
 CLI with simulated Android input and mock IPC. The native routes were
 inspected in source. No physical phone, live AI account or packaged app
 was used for this comparison.
+
+## Current coverage
+
+The sections above describe the original gaps. [Ticket 30](issues/30-parity.md)
+records the integrated checks. The links below lead to the corresponding
+reviews and failure cases with synthetic phones.
+
+| Workflow | Desktop entry point | What to compare |
+| --- | --- | --- |
+| Doctor and Storage | [Overview](../../../desktop/src/Overview.tsx) and [Storage](../../../desktop/src/Storage.tsx) | [Device details](issues/09-device-details.md), [folder, limit and coverage](issues/10-storage-scope.md) on the active phone and its saved report. |
+| Files and Offload | [Guided archive](../../../desktop/src/GuidedArchive.tsx) and [transfer review](issues/05-compact-review.md) | [Yearly eligibility](issues/07-guided-archive.md), planned and verified paths, [optional duplicate search](issues/01-duplicate-search.md), [progress](issues/03-transfer-progress.md) and [Activity timings](issues/04-transfer-timings.md). |
+| Cleanup | [Storage groups](../../../desktop/src/Cleanup.tsx) | [Technical cleanup](issues/12-technical-cleanup.md) and [individual exclusions and recovery](issues/13-recoverable-cleanup.md). The explicit permanent group command remains available in the CLI. |
+| Apps | [Apps](../../../desktop/src/Apps.tsx) and [Activity](../../../desktop/src/Activity.tsx) | [Usage gaps](issues/14-app-inventory.md), protection at [removal](issues/15-app-removal.md) and [reset](issues/16-app-reset.md), then eligible [factory access restoration](issues/17-restore-app.md). Lost data stays lost. |
+| Performance and Health | [Diagnostics](../../../desktop/src/Diagnostics.tsx) | [Health summary](issues/18-health.md), [process rankings](issues/19-performance.md), [optimization reviews](issues/21-background-and-compile.md) and [dated comparisons](issues/23-diagnostic-history.md). Security checks stay outside the desktop summary. |
+| Typed and manual goals | [Analysis](../../../desktop/src/Analysis.tsx) and [space plan](../../../desktop/src/SpacePlan.tsx) | [Host candidates](issues/28-assistant-views.md), [multi-part requests](issues/29-assistant-plans.md), [overlapping estimates](issues/26-space-plan.md) and [interrupted steps](issues/27-plan-execution.md). A proposal grants no approval. |
+
+Run `make check` and `make desktop-check` from the repository root.
+After rebuilding the [macOS app](../../../desktop/package_macos.py), run
+`python3 desktop/compare_engines.py`. The [comparison](../../../desktop/compare_engines.py)
+checks the packaged Python and JSON files, then runs the standalone and
+bundled CLIs with separate temporary homes and the same [simulated ADB](../../../plugins/mobile-optimizer/tests/fixtures/bridge/adb).
+Keep [physical acceptance](issues/31-live-acceptance.md) separate.

@@ -1,0 +1,16 @@
+.space-plan { margin: var(--page-inset); display: grid; gap: 12px; min-width: 0; }
+.space-plan header, .space-controls, .space-plan li {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 12px;
+}
+.space-plan header { justify-content: space-between; }
+.space-plan input[inputmode], .space-plan select {
+  border: 1px solid var(--border); padding: 6px 10px; border-radius: 8px;
+}
+.space-plan input[inputmode] { width: 7em; }
+.space-plan progress { display: block; width: 100%; margin: 8px 0; accent-color: var(--accent); }
+.space-plan ul { list-style: none; padding: 0; margin: 0; }
+.space-plan li { padding: 10px 0; border-top: 1px solid var(--border); }
+.space-plan li span { flex: 1 1 175px; min-width: 0; overflow-wrap: anywhere; }
+.space-plan li small { display: block; }
+.space-plan li strong { font-variant-numeric: tabular-nums; }
+.space-plan li select { width: 15em; max-width: 100%; }

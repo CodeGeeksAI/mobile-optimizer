@@ -8,7 +8,13 @@ from datetime import datetime, timezone
 from pathlib import PurePosixPath
 
 from mobopt.android.disk import data_partition, read_android_categories
-from mobopt.android.files import PhoneFile, as_folder, category_of, scan_files
+from mobopt.android.files import (
+    PhoneFile,
+    as_folder,
+    category_of,
+    require_shared_path,
+    scan_files,
+)
 from mobopt.errors import OptimizerError
 from mobopt.render import BYTES, NUMBER, Column, Report, Table
 
@@ -47,14 +53,23 @@ def largest(files: list[PhoneFile], count: int) -> list[list]:
     ]
 
 
-def storage_report(device, root: str, top: int) -> Report:
+def storage_report(
+    device,
+    root: str,
+    top: int,
+    *,
+    scan: tuple[list[PhoneFile], str] | None = None,
+    categories: dict[str, int] | None = None,
+) -> Report:
     if top < 0:
         raise OptimizerError("choose a nonnegative number of largest files with --top")
-    root = as_folder(root)
-    files, coverage = scan_files(device, root)
-    android = sorted(
-        read_android_categories(device).items(), key=lambda item: (-item[1], item[0])
-    )
+    if any(ord(char) < 32 or 127 <= ord(char) <= 159 for char in root):
+        raise OptimizerError("choose a shared folder without control characters")
+    root = require_shared_path(as_folder(root))
+    files, coverage = scan if scan is not None else scan_files(device, root)
+    if categories is None:
+        categories = read_android_categories(device)
+    android = sorted(categories.items(), key=lambda item: (-item[1], item[0]))
     total, free = data_partition(device)
     measured_at = datetime.now(timezone.utc).isoformat(timespec="microseconds")
     file_types = totals_by(files, category_of)
@@ -68,6 +83,7 @@ def storage_report(device, root: str, top: int) -> Report:
             "serial": device.serial,
             "measured_at": measured_at,
             "root": root,
+            "top": top,
             "total_bytes": total,
             "used_bytes": total - free,
             "free_bytes": free,

@@ -77,6 +77,17 @@ def catalog(*, connected: bool, profile: bool):
     tools["total"]["candidate"] = {**host, "scope": "library"}
     for action in ("history", "reclaim", "slowness"):
         tools[action]["candidate"] = host.copy()
+    from mobopt.assistant.maintenance import INPUTS
+
+    for action, fields in INPUTS.items():
+        tools[action] = tool(
+            fields,
+            ["editable_view"],
+            [action],
+            ["open_view"],
+            history=action == "diagnostics",
+        )
+        tools[action]["candidate"] = host.copy()
     return tools
 
 
@@ -120,6 +131,8 @@ ITALIAN = re.compile(
     r"dimmi|fammi|chi|spiega\w*|scrivi\w*|racconta\w*|meteo|batteria|telefono|mostra\w*|"
     r"prendi\w*|sposta\w*|copia\w*|elimina\w*|cancella\w*|seleziona\w*|porta\w*|trasferi\w*|"
     r"visibili|risultati|selezionat[ie]|selezione|foto|immagini|trova\w*|cerca\w*|tra|fra|dal|oltre|sotto|almeno|pi[ùu]|mostrano|si vede|"
+    r"apri|controlla|salute|prestazioni|pulizia|applicazioni|inutilizzate|miniature|storico|diagnostica|ieri|temperatura|batteria|disponibile|qual|"
+    r"analizza|disinstalla|azzera|ripristina|ricompila|animazioni|priorità|svuota|chiudi|sì|conferma|"
     r"spazio|memoria|diagnosi|traduci|il|la|una|un|mi|è|lento|libera\w*|recupera\w*)\b"
 )
 
@@ -174,11 +187,23 @@ def guide(question, *, connected, profile):
                 if it
                 else " I can also check a slow phone or estimate how much space to recover while excluding photos."
             )
+        if tools["apps"]["available"]:
+            answer += (
+                " Posso aprire Applicazioni, Pulizia, Salute e Prestazioni. Prova «Quali app non uso da sei mesi?»."
+                if it
+                else " I can open Apps, Cleanup, Health and Performance. Try “Which apps haven’t I used in six months?”"
+            )
+        if tools["diagnostics"]["available"]:
+            answer += (
+                " Puoi consultare lo storico della diagnostica."
+                if it
+                else " You can open diagnostic history."
+            )
         if tools["history"]["available"]:
             answer += (
                 " Puoi chiedermi delle attività locali e delle misure salvate."
                 if it
-                else "You can ask about local activity and saved measurements."
+                else " You can ask about local activity and saved measurements."
             )
         return {"status": "help", "answer": answer, "capabilities": tools}
 

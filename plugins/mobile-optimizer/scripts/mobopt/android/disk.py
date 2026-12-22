@@ -7,6 +7,7 @@ import re
 from dataclasses import dataclass
 
 from mobopt.android.adb import AdbError
+from mobopt.errors import OptimizerError
 
 KILOBYTE = 1024
 CATEGORY_LINE = re.compile(r"^([A-Za-z ]+) Size: (\d+)$", re.MULTILINE)
@@ -53,6 +54,18 @@ def parse_diskstats(text: str) -> DiskStats:
     return DiskStats(categories, packages)
 
 
+def shared_disk(device):
+    try:
+        text = device.shell("dumpsys diskstats", tolerate_failure=True)
+    except (OptimizerError, OSError, ValueError, OverflowError):
+        return DiskStats({}, {})
+    try:
+        return parse_diskstats(text)
+    except (ValueError, TypeError):
+        # A bad package array does not invalidate the category totals.
+        return DiskStats({k: int(v) for k, v in CATEGORY_LINE.findall(text)}, {})
+
+
 def read_diskstats(device) -> DiskStats:
     return parse_diskstats(device.shell("dumpsys diskstats"))
 
@@ -76,8 +89,19 @@ def data_partition(device) -> tuple[int, int]:
     return total * KILOBYTE, free * KILOBYTE
 
 
-def trim_app_caches(device) -> int:
-    """Drop the cache of every app; return the bytes freed."""
-    free_before = data_partition(device)[1]
-    device.shell(f"pm trim-caches {TRIM_EVERYTHING}", timeout=TRIM_TIMEOUT_SECONDS)
-    return max(0, data_partition(device)[1] - free_before)
+def trim_app_caches(device) -> str:
+    """Only acknowledge a completed command. A lost connection proves nothing."""
+    try:
+        response = device.shell(
+            f"pm trim-caches {TRIM_EVERYTHING}", timeout=TRIM_TIMEOUT_SECONDS
+        ).strip()
+    except (AdbError, OSError) as exc:
+        response = str(exc)
+    else:
+        if response in ("", "Success"):
+            return "complete"
+    if re.search(
+        r"permission deni|securityexception|refused|failure|^error:", response, re.I
+    ):
+        return "refused"
+    return "uncertain"

@@ -5,6 +5,7 @@ import userEvent from "@testing-library/user-event";
 import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
 import type { Channel } from "@tauri-apps/api/core";
 import { PendingTransfers, TransferActions } from "../src/Transfer";
+import { reviewPhoneName } from "../src/ReviewRoute";
 import type { Progress, Transfer } from "../src/transferBridge";
 import type { FileSelection } from "../src/useSelection";
 
@@ -68,13 +69,21 @@ test("review the exact copy, remember the chosen folder only on request, and con
   expect(await screen.findByText("Saved on this computer")).toBeTruthy();
   await user.click(screen.getByText("Review copy"));
   expect(await screen.findByText(file.path)).toBeTruthy();
-  expect(screen.getByText(/Copy frees 0 B/)).toBeTruthy();
-  expect(screen.getByText("Phone · FAKE123 → " + folder)).toBeTruthy();
+  expect(screen.getByText(/original stays on the phone/)).toBeTruthy();
+  expect(screen.getByText("Phone · " + file.path)).toBeTruthy();
+  expect(screen.getByText(folder + "/2022/07/")).toBeTruthy();
+  const details = screen.getByText("Details").closest("details")!;
+  expect(details.open).toBe(false);
+  expect(details.textContent).toContain(serial);
+  expect(details.textContent).toContain("4.0 KB available");
+  expect(details.textContent).toContain("7 B");
+  expect(details.textContent).toContain(folder + "/" + preview.items[0].target);
+  expect(screen.queryByText("Review copy")).toBeNull();
   expect(applied).toEqual([]);
-  await user.click(screen.getByText("Confirm copy"));
+  await user.click(screen.getByText("Copy 1 file"));
   expect(await screen.findByText("Copied and verified")).toBeTruthy();
   expect(applied).toEqual([preview.plan]);
-  expect(screen.queryByText("Confirm copy")).toBeNull();
+  expect(screen.queryByText("Copy 1 file")).toBeNull();
 });
 
 test("Italian copy approval disappears after a selection edit", async () => {
@@ -84,10 +93,10 @@ test("Italian copy approval disappears after a selection edit", async () => {
   await user.click(screen.getByText("Copia"));
   await user.click(await screen.findByText("Scegli cartella"));
   await user.click(await screen.findByText("Rivedi copia"));
-  expect(await screen.findByText("Conferma copia")).toBeTruthy();
+  expect(await screen.findByText("Copia 1 file")).toBeTruthy();
   rerender(<TransferActions selection={{ ...selected, files: [{ ...file, path: "/sdcard/Other.jpg" }] }}
     language="it" editing={false} />);
-  expect(screen.queryByText("Conferma copia")).toBeNull();
+  expect(screen.queryByText("Copia 1 file")).toBeNull();
   expect(applied).toEqual([]);
 });
 
@@ -98,14 +107,15 @@ test("switching to move requires a new plan and explicitly warns about identical
   await user.click(screen.getByText("Copia"));
   await user.click(await screen.findByText("Scegli cartella"));
   await user.click(await screen.findByText("Rivedi copia"));
-  await screen.findByText("Conferma copia");
+  await screen.findByText("Copia 1 file");
+  await user.click(screen.getByText("Modifica"));
   await user.click(screen.getByText("Sposta"));
-  expect(screen.queryByText("Conferma copia")).toBeNull();
-  expect(screen.queryByText("Conferma spostamento")).toBeNull();
-  expect(screen.getByText(/una copia identica era già presente/)).toBeTruthy();
+  expect(screen.queryByText("Copia 1 file")).toBeNull();
+  expect(screen.queryByText("Sposta 1 file")).toBeNull();
+  expect(screen.getByText(/anche se già presente/)).toBeTruthy();
   await user.click(screen.getByText("Rivedi spostamento"));
   expect(applied).toEqual([]);
-  await user.click(await screen.findByText("Conferma spostamento"));
+  await user.click(await screen.findByText("Sposta 1 file"));
   expect(await screen.findByText("Rimosso dal telefono")).toBeTruthy();
   expect(screen.getByText("Variazione misurata · 0 B")).toBeTruthy();
   expect(applied).toEqual(["move-plan"]);
@@ -124,7 +134,7 @@ test("stop targets only the active plan and waits for the engine to pause", asyn
     expect(data).toEqual({ serial, mode: "copy", plan: preview.plan });
   });
   render(<TransferActions selection={selected} language="it" editing={false} initialReview={preview} onPause={paused} />);
-  await user.click(screen.getByText("Conferma copia"));
+  await user.click(screen.getByText("Copia 1 file"));
   await user.click(await screen.findByText("Ferma trasferimento"));
   expect(screen.getByRole<HTMLButtonElement>("button", { name: "Arresto in corso…" }).disabled).toBe(true);
   expect(paused).not.toHaveBeenCalled();
@@ -153,13 +163,11 @@ test("reopen a verified move and report a missing original without claiming succ
   expect(await screen.findByText("Verified new copies · 7 B")).toBeTruthy();
   expect(screen.getByText("Removal unconfirmed")).toBeTruthy();
   await user.click(screen.getByText("Resume"));
-  expect(await screen.findByText("Missing")).toBeTruthy();
+  expect(await screen.findByText("No eligible files.")).toBeTruthy();
+  expect(screen.getAllByText(/Missing/).length).toBeGreaterThan(0);
+  expect(screen.queryByRole("button", { name: /Move/ })).toBeNull();
+  await user.click(screen.getByText("Cancel"));
   expect(applied).not.toHaveBeenCalled();
-  await user.click(screen.getByText("Confirm resume"));
-  expect(await screen.findByText("Transfer incomplete")).toBeTruthy();
-  expect(screen.getByText("Measured change · 4.0 KB")).toBeTruthy();
-  expect(screen.getByText("Missing")).toBeTruthy();
-  expect(applied).toHaveBeenCalledOnce();
 });
 
 test("reopen a paused transfer, reconnect the disk, review before resuming the same job", async () => {
@@ -192,9 +200,9 @@ test("reopen a paused transfer, reconnect the disk, review before resuming the s
   expect(completed).toBe(false);
   second.rerender(<PendingTransfers serial={serial} language="en"
     reviewScope={{ partial: false, excluded: 0, uncertain: 0 }} />);
-  expect(screen.queryByText("Confirm resume")).toBeNull();
+  expect(screen.queryByText("Resume · Copy 1 file")).toBeNull();
   await user.click(await screen.findByText("Resume"));
-  await user.click(screen.getByText("Confirm resume"));
+  await user.click(screen.getByText("Resume · Copy 1 file"));
   expect(await screen.findByText("Copied and verified")).toBeTruthy();
   expect(completed).toBe(true);
 });
@@ -285,7 +293,7 @@ test("an unresolved suggestion waits for a choice, and a named transfer never fa
   await user.click(screen.getByText("Use NAS"));
   await user.click(button);
   await screen.findByText(/Check this name in Settings/);
-  expect(screen.queryByText("Confirm move")).toBeNull();
+  expect(screen.queryByText("Move 1 file")).toBeNull();
   expect(calls).toEqual(["named_destinations", "transfer_plan"]);
 });
 
@@ -323,14 +331,90 @@ test("resuming the same move replaces the paused summary and refreshes removed f
   await user.click(await screen.findByLabelText(/Select IMG_/));
   await user.click(await screen.findByText("Move"));
   await user.click(await screen.findByText("Review move"));
-  await user.click(await screen.findByText("Confirm move"));
+  await user.click(await screen.findByText("Move 1 file"));
   await screen.findByText("Transfer paused");
   await user.click(await screen.findByText("Resume"));
-  await user.click(await screen.findByText("Confirm resume"));
+  await user.click(await screen.findByText("Resume · Move 1 file"));
   await screen.findByText("Transfer results");
   expect(screen.queryByText("Transfer paused")).toBeNull();
   await user.click(screen.getByText("Done"));
   await screen.findByText("0 files selected");
   expect(screen.queryByLabelText(/Select IMG_/)).toBeNull();
   expect(screen.queryByText("Resume")).toBeNull();
+});
+
+test.each(["it", "en"] as const)("a partial review separates omissions and rescan from approval in %s", async language => {
+  const user = userEvent.setup();
+  const it = language === "it";
+  const rescan = vi.fn();
+  const run = vi.fn();
+  mockIPC(run);
+  const scope = { partial: true, uncertain: 1, uncertainPaths: ["/sdcard/DCIM/unknown.png"], excluded: 2 };
+  render(<TransferActions language={language} editing={false} phoneName="Shared phone" selection={selected}
+    initialReview={{ ...preview, alias: "Pictures" }} reviewScope={scope} onRescan={rescan} />);
+  expect(screen.getByText("Shared phone · " + file.path)).toBeTruthy();
+  expect(screen.getByText("Pictures · " + folder + "/2022/07/")).toBeTruthy();
+  expect(screen.getByText(it ? /data o tipo incerti · 1 file/ : /uncertain date or type · 1 file/)).toBeTruthy();
+  expect(screen.getByText(it ? /manualmente · 2 file/ : /Manually excluded · 2 files/)).toBeTruthy();
+  expect(screen.getByText(it ? /Scansione incompleta/ : /Partial scan/)).toBeTruthy();
+  const inspect = screen.getByText(it ? "Esamina" : "Inspect");
+  inspect.focus();
+  await user.keyboard("{Enter}");
+  expect(await screen.findByText(scope.uncertainPaths[0])).toBeTruthy();
+  expect(screen.getByRole("button", { name: it ? "Copia 1 file" : "Copy 1 file" })).toBeTruthy();
+  await user.click(screen.getByText(it ? "Ripeti scansione" : "Scan again"));
+  expect(rescan).toHaveBeenCalledOnce();
+  expect(run).not.toHaveBeenCalled();
+});
+
+test("disambiguate the phone only for matching names and summarize mixed folders with every full path pair", async () => {
+  const profiles = [{ serial: "OTHER", name: "Studio", last_seen: "" }];
+  const phone = reviewPhoneName("Studio", serial, profiles);
+  expect(reviewPhoneName("Travel", serial, profiles)).toBe("Travel");
+  const document = { ...file, id: "doc", path: "/sdcard/Download/" + "book".repeat(45) + ".pdf" };
+  const second = { ...file, id: "second", path: "/sdcard/DCIM/another.jpg" };
+  const items = [preview.items[0], { ...document, target: document.path.split("/").at(-1)!, outcome: "ready" as const },
+    { ...second, target: "2023/10/another.jpg", outcome: "ready" as const }];
+  const selection = { ...selected, files: [file, document, second], count: 3, bytes: 21 };
+  render(<TransferActions language="en" editing={false} phoneName={phone} selection={selection}
+    initialReview={{ ...preview, count: 3, bytes: 21, items }} />);
+  expect(screen.getByText("Studio · FAKE123 · 2 folders")).toBeTruthy();
+  expect(screen.getByText(folder + " · 3 folders")).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Copy 3 files" })).toBeTruthy();
+  await userEvent.click(screen.getByText("Details"));
+  expect(screen.getAllByRole("listitem").map(row => row.textContent))
+    .toEqual(items.map(item => item.path + "→ " + folder + "/" + item.target + "Ready"));
+});
+
+test.each(["collision", "changed", "unverified"] as const)("no eligible files after %s", outcome => {
+  render(<TransferActions selection={selected} language="en" editing={false}
+    initialReview={{ ...preview, items: [{ ...preview.items[0], outcome }] }} />);
+  expect(screen.getByText("No eligible files.")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: /Copy/ })).toBeNull();
+  expect(screen.getByRole("button", { name: "Edit" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Cancel" })).toBeTruthy();
+});
+
+test("surface a collision, count only the ready file and warn if the space may not suffice", () => {
+  const conflict = { ...preview.items[0], id: "other", path: "/sdcard/Other/conflict.jpg", outcome: "collision" as const };
+  render(<TransferActions selection={{ ...selected, files: [file, conflict], count: 2, bytes: 14 }}
+    language="en" editing={false} initialReview={{ ...preview, count: 2, bytes: 14, free_bytes: 3, items: [...preview.items, conflict] }} />);
+  expect(screen.getByText("Phone · " + file.path)).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Copy 1 file" })).toBeTruthy();
+  expect(screen.getAllByRole("alert").map(row => row.textContent)).toEqual(["Name taken · skipped", "The copies may not fit in this folder."]);
+});
+
+test("show the actual verified path on reuse after move confirmation", async () => {
+  const target = folder + "/already-here.jpg";
+  const move = { ...preview, mode: "move" as const };
+  const run = vi.fn(() => ({ ...move, status: "complete", items: [{ ...file, target, outcome: "archived", removal: "removed" }] }));
+  mockIPC(run);
+  render(<TransferActions selection={selected} language="en" editing={false} initialReview={move} />);
+  expect(screen.getByText(/only after verifying its copy, even if it already exists/)).toBeTruthy();
+  expect(screen.queryByText("→ " + target)).toBeNull();
+  await userEvent.click(screen.getByRole("button", { name: "Move 1 file" }));
+  expect(await screen.findByText("Identical copy verified")).toBeTruthy();
+  expect(screen.getByText("→ " + target)).toBeTruthy();
+  expect(screen.getByText("Removed from phone")).toBeTruthy();
+  expect(run).toHaveBeenCalledOnce();
 });

@@ -154,8 +154,8 @@ pub struct Measurement {
     serial: String, // Local check against accidental inclusion in the question.
     phone_name: Option<String>,
     phone_model: Option<String>,
-    total_bytes: u64,
-    free_bytes: u64,
+    total_bytes: Option<u64>,
+    free_bytes: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     measured_at: Option<String>,
     #[serde(default)]
@@ -561,6 +561,9 @@ pub async fn assistant_request(
                 input["interpretation"] = json!(reading);
             }
             if online {
+                if report.total_bytes.is_none() || report.free_bytes.is_none() {
+                    return Err("invalid".into());
+                }
                 input["api_key"] = json!(key);
                 input["model"] = json!(model);
                 input["consent"] = json!(consent);
@@ -597,6 +600,9 @@ pub async fn assistant_request(
             question,
             report,
         } => {
+            if report.total_bytes.is_none() || report.free_bytes.is_none() {
+                return Err("invalid".into());
+            }
             let mut input = json!({
                 "question":question,"api_key":key,"report":report,"model":model,"consent":consent,
                 "token_limit": token_limit, "budget":budget
@@ -626,6 +632,11 @@ fn providers_cannot_prepare_or_approve_operations() {
             "proposal":{"action":"prepare","operation":"delete","scope":"marked"}
         });
         assert!(checked(draft.clone()).is_err());
+        assert!(checked(json!({
+            "status":"proposed", "shared":{"question":"Show videos"},
+            "proposal":{"action":"uninstall","package":"org.example"}
+        }))
+        .is_err());
         let mut local = draft;
         local.as_object_mut().unwrap().remove("shared");
         assert!(checked(local).is_ok());

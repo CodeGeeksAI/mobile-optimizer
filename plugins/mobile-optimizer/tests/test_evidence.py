@@ -4,7 +4,7 @@ from datetime import datetime
 
 import pytest
 from mobopt import storage_history
-from mobopt.android import adb
+from mobopt.android import adb, performance
 from mobopt.assistant import capabilities
 from mobopt.render import Report
 from test_assistant import DATA, invoke
@@ -82,14 +82,22 @@ def test_reclaim_uses_one_read_only_scan_with_the_same_local_target(
     assert not list(optimizer_home.rglob("*.jsonl"))
 
 
-def test_diagnostics_return_only_installed_checks(submit):
+@pytest.mark.parametrize("missing", [False, True])
+def test_diagnostics_return_only_installed_checks(submit, monkeypatch, missing):
+    if missing:
+        monkeypatch.setattr(performance, "cpu_sample", lambda _: (0, 0))
     result = submit(turn("Why is my phone slow?", "slowness"))
     assert result["status"] == "investigated"
     checks = result["investigation"]["checks"]
     assert set(checks) == {"storage", "memory", "cpu", "temperature"}
     assert checks["storage"]["status"] == "measured"
     assert checks["storage"]["measured_at"] in result["answer"]
-    assert checks["cpu"] == {"status": "unavailable"}
+    if missing:
+        assert checks["cpu"] == {"status": "unavailable"}
+    else:
+        assert checks["cpu"]["status"] == "measured"
+        assert checks["cpu"]["busy_percent"] == 10
+        assert checks["cpu"]["method"] == "top · 2 s"
     assert result["budget"]["consultations"] == 5
 
 

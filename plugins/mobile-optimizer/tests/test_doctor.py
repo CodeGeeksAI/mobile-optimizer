@@ -33,11 +33,17 @@ def test_connection_sequence(monkeypatch, capsys):
         assert data["phone"] == {
             "serial": "FAKE123",
             "model": "Test Phone",
+            "manufacturer": "Example",
             "android": "15",
+            "api_level": "35",
+            "security_patch": "2026-01-01",
+            "adb_version": "1.0.41",
             "battery": 75,
             "total": 235730924 * 1024,
             "free": 129391136 * 1024,
         }
+        assert report["notes"][0] == "adb found: Android Debug Bridge version 1.0.41"
+        assert ["Security patch", "2026-01-01"] in report["tables"][1]["rows"]
 
 
 def test_missing_adb(monkeypatch, capsys, tmp_path):
@@ -84,3 +90,18 @@ def test_profiles_use_serial_even_with_duplicate_names(monkeypatch, capsys, tmp_
     assert after_clear[1] == saved[1]
     assert main(["profiles", "--name", "No target", "--confirm"]) == 2
     assert "--serial" in capsys.readouterr().err
+
+
+@pytest.mark.skipif(os.name == "nt", reason="fake adb uses a Unix shebang")
+def test_doctor_preserves_phone_on_missing_capacity(monkeypatch, capsys):
+    monkeypatch.setenv(
+        "PATH", str(FIXTURES / "bridge") + os.pathsep + os.environ["PATH"]
+    )
+    monkeypatch.setenv("FAKE_ADB_STATE", "device")
+    monkeypatch.setenv("FAKE_STORAGE", "failed")
+    assert main(["--json", "doctor"]) == 0
+    data = json.loads(capsys.readouterr().out)["data"]
+    assert data["status"] == "ready"
+    assert data["phone"]["free"] is None
+    assert data["phone"]["total"] is None
+    assert data["phone"]["battery"] == 75

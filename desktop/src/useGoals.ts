@@ -4,7 +4,7 @@ import type { Criteria, useFileFilters } from "./fileFilters";
 import type { Scan, useFileScan } from "./useFileScan";
 import type { FileMeasurement } from "./fileTotals";
 import type { FileSelection, useSelection } from "./useSelection";
-import { review, type Transfer } from "./transferBridge";
+import { review, type Transfer, type ProgressState } from "./transferBridge";
 import type { View } from "./App";
 
 interface Context {
@@ -12,12 +12,13 @@ interface Context {
   count: number;
   visibleCount?: number;
   sameSet?: boolean;
+  fileGoal?: boolean;
   visible?: FileMeasurement;
   marked?: FileMeasurement;
   busy: boolean;
   canUndo: boolean;
 }
-type FileProgress = "scanning" | "filtering" | "largest" | "largestVideos" | "latest" | "selecting" | "preparing";
+type FileProgress = ProgressState | "scanning" | "filtering" | "largest" | "largestVideos" | "latest" | "selecting" | "preparing";
 export class ScanFailure {
   constructor(readonly cause: Scan["error"]) {}
 }
@@ -36,6 +37,9 @@ interface Request {
 export function useGoals(show: (view: View) => void, filesOpened: boolean) {
   const snapshot = useRef<Context>({ count: 0, busy: false, canUndo: false });
   const [request, dispatch] = useState<Request>();
+  // An archive draft reserves the file editor, but only a running operation
+  // should prevent an independent analysis from Overview.
+  const [changingFiles, setChangingFiles] = useState(false);
   const [conversationRevision, setConversationRevision] = useState(0);
   const [fileRevision, setFileRevision] = useState(0);
   const [previousResults, setPreviousResults] = useState(false);
@@ -126,7 +130,7 @@ export function useGoals(show: (view: View) => void, filesOpened: boolean) {
     setConversationRevision(value => value + 1);
   }
 
-  return { snapshot, request, accept, browse, editFilters, partial, setPartial, retryScan, requestUndo, progress, setProgress, finish, revise, replacement, setReplacement,
+  return { changingFiles, setChangingFiles, snapshot, request, accept, browse, editFilters, partial, setPartial, retryScan, requestUndo, progress, setProgress, finish, revise, replacement, setReplacement,
     previousResults, setPreviousResults, conversationRevision, changeConversation, fileRevision, editedFiles, preview: !!request && !filesOpened, stop: () => finish("stopped") };
 }
 
@@ -176,6 +180,7 @@ export function useFileGoals(goals: Goals | undefined, filters: Filters, selecti
   const [revision, resetReview] = useState(0);
   const canUndo = Boolean(undoPoint && undoPoint.after === current && undoPoint.draft === draft);
   const ref = goals?.preview ? undefined : goals?.snapshot;
+  const fileGoal = active && !!suggestion?.target_bytes;
   useLayoutEffect(() => {
     if (!ref) return;
     const ready = !filters.pending && !filters.failed && (status === "complete" || status === "partial");
@@ -186,14 +191,14 @@ export function useFileGoals(goals: Goals | undefined, filters: Filters, selecti
       const match = marks.get(file.id);
       return match?.path === file.path && match.size === file.size && match.modified === file.modified;
     });
-    ref.current = { criteria: applied, count: marks.size, busy, visibleCount: visible.length, sameSet,
+    ref.current = { criteria: applied, count: marks.size, busy, fileGoal, visibleCount: visible.length, sameSet,
       visible: ready ? { scope: "visible", count: filters.matching.length, status, gaps, gap_reasons,
         bytes: filters.result?.bytes ?? scan.bytes, extensions: applied?.extensions, uncertain: filters.uncertain.length } : undefined,
       marked: current ? { scope: "marked", count: current.count, bytes: current.bytes, gaps, gap_reasons,
         status: current.scope?.status ?? status } : undefined,
       canUndo: canUndo || !!current?.previous };
     return () => { ref.current = { count: 0, busy: false, canUndo: false }; };
-  }, [ref, applied, draft, current, busy, canUndo, plan, status, filters.matching, filters.pending, filters.failed]);
+  }, [ref, applied, draft, current, busy, fileGoal, canUndo, plan, status, filters.matching, filters.pending, filters.failed]);
 
   function undo() {
     if (busy) return;
@@ -357,7 +362,8 @@ export function useFileGoals(goals: Goals | undefined, filters: Filters, selecti
         goals.setProgress("preparing");
         // A missing or ambiguous name leaves an editable draft. Never
         // substitute the last saved folder or submit a confirmation here.
-        const preview = await review(after, proposal.operation, undefined, named, undefined, proposal.destination_kind).catch(() => null);
+        const preview = await review(after, proposal.operation, undefined, named, undefined, proposal.destination_kind,
+          event => { if (!stale) goals.setProgress(event); }).catch(() => null);
         if (stale) return;
         setInitialReview(preview);
       }

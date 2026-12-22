@@ -318,13 +318,14 @@ def execute(device, job, free):
     return result(plan, status, rows, free, before, after)
 
 
-def report(args):
+def report(args, *, device=None):
     selection.require(
         args.serial and args.serial not in {".", ".."},
         "select the original phone with --serial",
     )
     try:
-        device = select_device(args.serial)
+        if device is None:
+            device = select_device(args.serial)
         if args.step == "plan":
             plan = preview(
                 device,

@@ -282,12 +282,32 @@ scegline uno con `--serial`. Se non compare nessun telefono, prova un cavo dati
 e controlla il debug USB. Accetta la richiesta di autorizzazione solo su un
 computer di cui ti fidi.
 
+Scegli **Analizza il telefono** in Panoramica per un controllo completo
+in locale. Da terminale usa `analyze`. Spazio, pulizia, app, salute e
+prestazioni confluiscono in un rapporto unico. Puoi cambiare sezione
+durante i controlli. Se interrompi l’analisi o un controllo fallisce,
+verifica i risultati parziali e i dati mancanti prima di decidere.
+Il motore mostra prima fino a tre priorità. Apri un risultato per vedere
+i dati su cui si basa oppure espandi l’elenco per vedere gli altri.
+Aprire un risultato non modifica il telefono.
+
+Apri i dettagli del telefono in Panoramica per vedere produttore, livello
+API di Android, data della patch e versione di ADB, quando disponibili.
+
 Con `profiles` puoi vedere i telefoni salvati sul computer anche a cavo
 scollegato. Per assegnare un nome locale, chiedi all’agente di mostrarti
 l’anteprima con `--serial SERIAL profiles --name "Telefono di lavoro"` e
 conferma il dispositivo. Due profili possono avere lo stesso nome.
 
 ### `/mobile-storage`
+
+Spazio parte da tutti i file condivisi (`/sdcard/`) e mostra i 20 più
+grandi. Scegli una cartella per aggiornare automaticamente conteggi,
+dimensioni e classifiche. Per un percorso personalizzato o un limite
+diverso premi **Aggiorna**. L’anello e le stime di Android riguardano
+l’intero dispositivo. Per consultarli mentre esamini una singola cartella,
+apri **Intero dispositivo**. Per vedere gli otto file più grandi della
+fotocamera da terminale usa `storage --root /sdcard/DCIM/Camera/ --top 8`.
 
 Il report di sola lettura mostra totali, stime di Android per categoria, copertura della scansione, file per tipo, cartelle più pesanti e file più grandi.
 
@@ -398,6 +418,12 @@ comunque consumare token. Nell’app desktop l’assistente collegato può
 aiutarti a interpretare i filtri di una frase nuova. L’elenco dei file e
 la destinazione del trasferimento restano sul computer.
 
+Prova «Quali app non uso da sei mesi?» per aprire l’elenco filtrato.
+Le app senza dati di utilizzo restano separate. «Qual era la temperatura
+della batteria ieri?» cerca le letture salvate per quel telefono. Puoi
+anche chiedere di aprire un gruppo di pulizia o controllare le prestazioni.
+Queste richieste funzionano in locale anche senza account AI.
+
 Se chiedi «Mi porti sul computer le foto di novembre?», scegli **Copia**
 o **Sposta** e indica l’anno se manca. Se i file selezionati non
 coincidono con i risultati, scegli quale dei due gruppi usare. Quando
@@ -448,10 +474,17 @@ Per una risposta di Codex prova «Che percentuale di spazio è libera?».
 
 Prova «Perché il telefono è lento?» per controllare spazio, memoria,
 temperatura della batteria e attività della CPU. Una sola lettura non
-permette di stabilire la causa. «Libera 20 GB senza toccare le foto»
-cerca video, audio e pacchetti di installazione nella memoria condivisa
-interna. Controlla quanto manca all’obiettivo e rivedi i file proposti.
-La sola copia non libera spazio.
+permette di stabilire la causa. «Quali sono le priorità?» mostra i risultati
+dell’analisi locale. «Liberami 10 GB senza toccare le foto» apre il piano
+modificabile sul desktop con l’esclusione già attiva. Per limitare la ricerca
+a video, audio e pacchetti di installazione, prova «Libera 20 GB solo dai
+file senza perdere fotografie».
+
+«Imposta le animazioni a 0,5x» apre la revisione. Per intervenire su un’app
+indica il nome esatto o il pacchetto di una sola app e l’operazione richiesta.
+Per ripristinare l’accesso a un’app preinstallata serve il pacchetto registrato.
+Verifica le conseguenze nella sezione corrispondente. Scrivere «sì» non
+applica modifiche.
 
 Il budget iniziale è di 10.000 token per richiesta. Puoi cambiarlo nelle
 impostazioni dell’assistente. I dettagli indicano il consumo comunicato
@@ -561,8 +594,24 @@ Per copiare, spunta i file, scegli **Copia** e indica una cartella del Mac,
 un disco esterno o una NAS montata. Puoi salvare o dimenticare la destinazione
 per quel telefono. Controlla elenco, percorso e dimensione prima di confermare.
 L’app verifica il contenuto con SHA-256 e lascia gli originali sul telefono.
-Una copia identica può già esistere con un altro nome. Un file diverso non
-viene mai sovrascritto.
+Se nel percorso previsto esiste già una copia identica, la riutilizza.
+Non sovrascrive mai un file diverso.
+
+Foto e video vanno in cartelle per anno e mese. Gli altri file restano nella
+cartella scelta. In **Impostazioni → Organizzazione delle cartelle** scegli
+una destinazione per questo telefono per mantenere le cartelle originali
+o riunire i file in una cartella. **Modifica** vale per il trasferimento
+in corso. Da terminale consulta la scelta con
+`--serial SERIAL transfer layout --dest CARTELLA`.
+
+In **Impostazioni → Trasferimenti** puoi cercare copie rinominate in tutta
+la destinazione. Su un NAS la ricerca può richiedere tempo. È disattivata
+di default e vale per i nuovi piani di copia, spostamento e archiviazione
+di tutti i telefoni. Un piano interrotto mantiene la scelta iniziale. Le
+sessioni operatore restano isolate. Per vedere la stessa impostazione dal
+plugin o da terminale usa `transfer duplicate-search`. Prova la modifica
+con `transfer duplicate-search --set on` oppure `--set off` e aggiungi
+`--confirm` per salvarla.
 
 **Sposta** richiede una nuova anteprima e una conferma specifica. Anche un
 originale già archiviato con un altro nome può essere rimosso dopo la verifica.
@@ -571,6 +620,14 @@ In **Attività** puoi rivedere le operazioni del profilo scelto. Per un riepilog
 locale usa `--serial SERIAL journal --summary` ed eventualmente indica
 `--date-from` e `--date-to`. Lo spazio libero misurato può variare anche per
 altre attività del telefono.
+
+Durante il trasferimento puoi seguire la fase in corso e il numero di file
+completati. In **Attività**, apri **Tempo attivo totale** per confrontare
+l’anteprima e l’esecuzione. Sono escluse le attese per conferma e ripresa.
+Il tempo di copia include la scrittura a destinazione, quindi può risentire
+della lentezza del NAS. Per le vecchie operazioni i tempi possono mancare.
+Con `--json` aggiungi `--phases` per seguire le fasi su stderr separatamente
+dal risultato.
 
 Se interrompi un trasferimento, attendi il risultato prima di scollegare
 il telefono. L’app può dover terminare la verifica del file in corso.
@@ -625,7 +682,10 @@ Ricollega il telefono originale e verifica la singola voce del cestino e il
 percorso di provenienza nella memoria condivisa. La cartella deve esistere
 e il nome deve essere libero. Dopo la conferma l’app scrive e verifica il file.
 Serve spazio temporaneo sul computer per una copia. La copia nel cestino
-resta disponibile. Un’interruzione può lasciare un file
+resta disponibile. Android può assegnare una nuova data di modifica
+anche se il contenuto è identico. Questo può cambiare i risultati dei
+filtri per data e la cartella di archivio se dipende da quella data.
+Un’interruzione può lasciare un file
 incompleto. Controllalo prima di riprovare, oppure recuperalo sul computer.
 
 #### Più richieste insieme
@@ -638,6 +698,30 @@ separatamente. Rifiutarne una non autorizza l’altra. Se un file cambia o la
 destinazione diventa indisponibile, rivedi il piano prima di proseguire.
 
 ### `/mobile-cleanup`
+
+In **Panoramica → Piano per liberare spazio** imposta un obiettivo e
+scegli file, interventi di pulizia e app. Puoi riutilizzare l’analisi o
+misurare le opzioni sul momento. Se scegli 8,2 GB su 10 GB, mancano
+1,8 GB. La copia non libera spazio. La stima conta ogni file o cache una
+volta sola. **Conserva le foto** esclude anche i file non classificati
+e la rimozione di app che potrebbero contenere originali. Rivedi ogni
+operazione separatamente. Da terminale usa `space scan` e `space edit`
+per preparare il piano. Scegli **Esamina il prossimo passaggio** o usa
+`space step` per verificare gli elementi e le possibilità di recupero.
+Ogni conferma vale per una sola operazione. Un trasferimento incompleto
+blocca le modifiche che ne dipendono. Dopo ogni passaggio confronta lo
+spazio libero misurato con l’obiettivo iniziale.
+
+In **Spazio → Pulizia** apri un gruppo ed escludi i file da conservare.
+Per i file personali puoi lasciare l’originale sul telefono, archiviarlo
+o usare il cestino locale con verifica. Se il disco del cestino è scollegato
+o pieno, ricollegalo o libera spazio prima di riprovare. L’eliminazione
+permanente è irreversibile. Rimuovere cartelle vuote non libera spazio
+occupato da file. I percorsi esclusi dall’accesso pubblico ai file, tra cui
+le cartelle cache protette, sono solo consultabili. Per le miniature
+rigenerabili o le cartelle vuote usa
+`cleanup technical`. Controlla e conferma un gruppo alla volta. Queste
+operazioni non creano copie di recupero.
 
 Trova ciò che si può eliminare e lo raggruppa. I gruppi li scegli tu, e prima di decidere puoi chiedere cosa c'è dentro un gruppo.
 
@@ -672,9 +756,46 @@ Come procede la conversazione:
 3. Se vuoi il dettaglio: *"cosa c'è in app-installers?"*, e l'agente elenca i file con le dimensioni.
 4. Dopo il tuo sì, l'agente cancella solo quei gruppi e mostra il risultato: elementi rimossi, spazio liberato, eventuali file che il telefono non ha lasciato cancellare.
 
-Un gruppo che contiene foto, video o audio viene cancellato solo se lo chiedi esplicitamente per quel gruppo, dopo che l'agente ti ha avvisato che quei file potrebbero non esistere altrove. Le cartelle private delle app (`Android/data`, `Android/obb`) non vengono mai toccate. Un gruppo si elimina intero oppure si lascia stare: non si cancellano singoli file di un gruppo.
+Un gruppo che contiene foto, video o audio viene cancellato solo se lo chiedi esplicitamente per quel gruppo, dopo che l'agente ti ha avvisato che quei file potrebbero non esistere altrove. Le cartelle private delle app (`Android/data`, `Android/obb`) non vengono mai toccate. Il comando esplicito `cleanup apply` elimina definitivamente i gruppi scelti per intero.
 
 ### `/mobile-performance`
+
+In **Diagnostica → Storico** trovi le misure e i confronti del telefono
+selezionato, anche quando è scollegato. Scegli 7, 30 o 90 giorni oppure
+indica le date. Da terminale usa `--serial SERIALE diagnostics --days 30`.
+La durata iniziale è di 90 giorni. Ridurla elimina definitivamente i dati
+diagnostici più vecchi del telefono. Cestino, Attività, conversazioni e
+report dello spazio hanno durate separate. Le letture automatiche restano
+fuori dallo Storico.
+
+Apri **Diagnostica → Prestazioni** per esaminare i processi su richiesta.
+Ogni elenco parte da cinque processi e puoi variare il limite. Per la chat
+il plugin usa `performance report --top 5 --redact-processes`. Consulta i
+nomi solo in locale. Per un processo il 100% equivale a un core intero.
+Apri **Dettagli tecnici** per le classifiche dei processi. Dopo la
+ricompilazione, **Confronta misurazioni** mostra i due campioni. Solo
+Android può confermare la richiesta e potrebbe saltare alcune app.
+Se l’esito è incerto non serve ripetere l’operazione per controllare.
+Una singola variazione
+della CPU non basta a spiegare un rallentamento. La pulizia delle cache
+riguarda tutte le app, che potrebbero avviarsi più lentamente mentre le
+ricostruiscono.
+
+**Pulizia** e **Prestazioni** condividono la stessa operazione sulle cache.
+Non si può annullare. Chiudere le app in background memorizzate nella cache
+può liberare RAM solo per poco tempo. Compilare le app può richiedere diversi
+minuti e scaldare il telefono. Per l’anteprima scegli `performance apply trim-caches`,
+`performance apply kill-background` o `performance apply compile`. Dopo
+la verifica, ripeti il comando scelto con `--review TOKEN --confirm`.
+Se il telefono si scollega, verifica l’esito prima di un altro intervento.
+
+In **Prestazioni** scegli **Durata animazioni** per disattivarle, dimezzarne
+la durata o usare la durata standard. L’anteprima mostra tre impostazioni.
+Cambia l’aspetto delle transizioni. La velocità del processore resta invariata.
+Da **Attività** puoi rivedere il ripristino dei valori originali finché
+il telefono conserva quelli registrati. Da terminale usa
+`performance apply animations --scale 0.5` e
+`performance apply restore-animations --record ID` per le anteprime.
 
 Prima misura: memoria, swap, i cinque processi che usano più memoria, i cinque che usano più CPU, le impostazioni delle animazioni, la temperatura della batteria. Poi propone solo le azioni che i numeri giustificano, applica quelle che approvi e misura di nuovo.
 
@@ -709,6 +830,16 @@ L'agente non promette percentuali: mostra i numeri prima e dopo, anche quando no
 
 ### `/mobile-apps`
 
+In **Applicazioni** cerca per nome o pacchetto e modifica la soglia di
+inattività, inizialmente di 60 giorni. Android può non avere dati sull’uso.
+Queste app sono indicate a parte. Per la chat il plugin usa
+`apps list --unused-days 60 --summary` e riporta dati aggregati.
+Per vedere l’elenco locale completo usa `apps list --unused-days 0`.
+Le stime delle dimensioni possono aggiornarsi
+in ritardo. Controlla pacchetto e profilo prima della conferma. Azzerare
+i dati elimina account locali, impostazioni e contenuti offline, lasciando
+l’app installata.
+
 Elenca le app che hai installato per dimensione e per tempo trascorso dall'ultima apertura, le app preinstallate di cui è nota la possibilità di rimozione, e le app preinstallate che conservano più dati.
 
 ```text
@@ -723,21 +854,32 @@ Il numero indica i giorni minimi dall'ultimo utilizzo (60 se non lo scrivi).
 | Pacchetto | Totale | Dati | Ultima apertura | Giorni di inattività |
 | --- | ---: | ---: | --- | ---: |
 | com.example.news | 652,0 MB | 498,1 MB | 2026-03-02 14:10:09 | 271 |
-| com.example.game | 118,3 MB | 22,0 MB | mai | - |
+| com.example.game | 118,3 MB | 22,0 MB | dato assente | - |
 
 Tre operazioni, ciascuna su un'app alla volta e solo dopo il tuo sì:
 
 - **Disinstallare un'app che hai installato tu.** L'app e i suoi dati vengono cancellati. Non si annulla; l'app si reinstalla dallo store.
-- **Rimuovere un'app preinstallata dal tuo profilo.** La copia di fabbrica resta nella partizione di sistema, quindi il report stampa il comando che da solo la ripristina.
+- **Rimuovere un’app preinstallata dal tuo profilo.** La copia di fabbrica rimane. Ripristinare l’accesso non recupera i dati eliminati.
 - **Azzerare i dati di un'app.** L'app torna come appena installata: account, impostazioni e contenuti offline al suo interno vengono cancellati.
 
 Il plugin rifiuta di toccare ciò che serve al telefono per funzionare: l'interfaccia di sistema, le app telefono e messaggi, i servizi Google, la tastiera e la schermata Home in uso.
 
 "Mai" nella colonna dell'ultima apertura significa "mai aperta nel periodo di cui Android conserva la cronologia", non necessariamente mai in assoluto.
 
+Da terminale apri l’anteprima con `apps uninstall PACCHETTO` oppure
+`apps clear-data PACCHETTO`. Controlla telefono, pacchetto, versione ed
+effetto. Per confermare ripeti il comando con `--review TOKEN --confirm`
+usando il codice dell’anteprima. Se l’app o le protezioni cambiano,
+richiedi una nuova anteprima.
+
+Se la copia di fabbrica è disponibile, apri **Attività** con il telefono
+originale e rivedi il ripristino dell’accesso. Da terminale usa
+`apps restore-access RECORD` con l’identificativo della rimozione e conferma
+separatamente la nuova anteprima. I dati eliminati restano persi.
+
 ### `/mobile-offload`
 
-Sposta foto e video fuori dal telefono, in una cartella a tua scelta: un disco locale, un disco esterno, una condivisione di rete montata (una NAS). I file finiscono in cartelle `anno/mese`; la data viene dal nome del file oppure, se nel nome non c'è, dalla data di modifica.
+Sposta foto e video fuori dal telefono, in una cartella a tua scelta: un disco locale, un disco esterno, una condivisione di rete montata (una NAS). Di default i file finiscono in cartelle `anno/mese`. La data viene dal nome del file oppure, se nel nome non c'è, dalla data di modifica.
 
 ```text
 /mobile-offload /Volumes/nas/photos
@@ -746,10 +888,22 @@ Sposta foto e video fuori dal telefono, in una cartella a tua scelta: un disco l
 
 > "Sposta sulla NAS in /Volumes/nas/photos tutti i video precedenti al 2026, poi cancellali dal telefono." · "Copia le foto del 2023 sul disco esterno, ma lasciale anche sul telefono."
 
+In **File → Archivia per anno** puoi modificare le cartelle iniziali
+DCIM, Pictures e Movies. Scegli foto, video o entrambi. L’anno indicato e
+quelli successivi sono esclusi. Puoi impostare una dimensione minima e
+controllare i totali per anno prima di scegliere Copia o Sposta. Se la
+scansione è parziale, i totali includono solo i file accessibili.
+Aggiungi esplicitamente le cartelle delle chat che vuoi includere.
+
+L’anteprima calcola l’hash di ogni sorgente selezionata. Per i video
+grandi può richiedere tempo. Ripeti l’anteprima se il vecchio piano di
+archiviazione manca dei dati di verifica della sorgente, dell’identità del
+volume o della preferenza di ricerca.
+
 Per ogni file lo strumento:
 
 1. calcola lo SHA-256 sul telefono;
-2. cerca nella destinazione un file con la stessa dimensione e lo stesso SHA-256, con qualsiasi nome: se esiste, il file è considerato già archiviato e non viene copiato di nuovo;
+2. cerca una copia nel percorso previsto e, solo se hai attivato la ricerca ricorsiva, anche nelle altre cartelle della destinazione. La riutilizza solo se lo SHA-256 coincide.
 3. altrimenti lo copia con un nome provvisorio, calcola lo SHA-256 della copia e la tiene solo se i due coincidono;
 4. cancella il file dal telefono solo dopo che il passo 2 o il passo 3 è riuscito.
 
@@ -772,6 +926,12 @@ Gli esiti possibili:
 Non viene mai sovrascritto nulla. I media ricevuti nelle app di chat vengono lasciati dove sono, a meno che tu non indichi la loro cartella. Con librerie grandi il lavoro dura a lungo, soprattutto per la velocità di copia; se si interrompe puoi rilanciarlo senza rischi, perché i file già spostati vengono saltati.
 
 ### `/mobile-health`
+
+In **Panoramica** apri una misura per i dettagli in **Diagnostica → Salute**.
+Usa `health --summary` per leggere gli stessi indicatori da terminale.
+La carica e lo stato della batteria sono due dati distinti. Se manca la
+temperatura, il telefono non ha fornito la misura. I controlli di sicurezza
+aggiuntivi restano nel rapporto da riga di comando.
 
 Uno sguardo rapido, di sola lettura, allo stato del telefono.
 

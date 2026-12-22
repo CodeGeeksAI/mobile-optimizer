@@ -11,12 +11,12 @@ import "./storageCached.css";
 const text = {
   en: {
     title: "Cached Android categories",
-    cached: "Android updates these estimates about once a day. The exact age and any omitted categories are unavailable.",
+    cached: "Android updates these estimates for the entire device about once a day. Some categories may be missing.",
     unavailable: "Android did not provide readable cached category estimates.",
   },
   it: {
     title: "Categorie memorizzate da Android",
-    cached: "Android aggiorna queste stime circa una volta al giorno. L’ora esatta del calcolo e le eventuali categorie omesse non sono disponibili.",
+    cached: "Android aggiorna queste stime per l’intero dispositivo circa una volta al giorno. Alcune categorie potrebbero mancare.",
     unavailable: "Android non ha fornito stime leggibili per le categorie.",
   },
 };

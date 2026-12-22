@@ -16,7 +16,7 @@
 .assistant .goal[data-working] .request-progress { order: -1; max-width: 80%; }
 .assistant .goal .request-progress:empty { display: none; }
 @media (prefers-reduced-motion: no-preference) {
-  .request-progress svg { animation: request-spin .9s linear infinite; }
+  .request-progress > svg { animation: request-spin .9s linear infinite; }
 }
 @keyframes request-spin { to { transform: rotate(360deg); } }
 .assistant .goal input:focus-visible { outline: none; }

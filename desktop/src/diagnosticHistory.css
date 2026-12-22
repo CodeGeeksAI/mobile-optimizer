@@ -1,0 +1,20 @@
+.diagnostic-history { min-width: 0; font-variant-numeric: tabular-nums; }
+.diagnostic-history form { display: flex; flex-wrap: wrap; gap: 10px; align-items: end; }
+.diagnostic-history label { display: grid; gap: 3px; font-size: 13px; }
+.diagnostic-history input { padding: 8px; border: 1px solid var(--border); border-radius: 8px; }
+.diagnostic-history summary, .diagnostic-history form button { color: var(--accent); cursor: pointer; }
+.diagnostic-history [role=alert] { color: var(--warning); }
+.diagnostic-history details form { margin-top: 10px; }
+.history-plots { display: grid; grid-template-columns: repeat(auto-fit, minmax(155px, 1fr)); gap: 14px; margin: 18px 0; }
+.history-plots small, .history-scroll small { display: block; }
+.history-track { position: relative; height: 48px; margin: 10px 5px; background: var(--panel); border-bottom: 1px solid var(--border); }
+.history-track i { position: absolute; width: 7px; height: 7px; border-radius: 50%; transform: translate(-50%,50%); background: var(--accent); }
+.history-track [data-phase=before] { border-radius: 0; background: var(--category-violet); }
+.history-track [data-phase=after] { background: var(--category-teal); }
+.history-scroll { overflow: auto; margin-top: 12px; }
+.history-scroll table { border-collapse: collapse; width: 100%; text-align: left; font-size: 14px; }
+.history-scroll :is(td, th) { padding: 10px 8px; border-bottom: 1px solid var(--border); }
+.history-scroll tbody th { font-weight: normal; }
+.history-legend { display: flex; gap: 12px; }
+.history-legend [data-phase=before], .history-scroll [data-phase=before] strong { color: var(--category-violet); }
+.history-legend [data-phase=after], .history-scroll [data-phase=after] strong { color: var(--category-teal); }

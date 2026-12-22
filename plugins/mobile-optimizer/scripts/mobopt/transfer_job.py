@@ -7,7 +7,14 @@ import os
 from contextlib import contextmanager
 from pathlib import Path
 
-from mobopt import operator_archive, runlog, selection, sessions, transfer_plan
+from mobopt import (
+    operator_archive,
+    runlog,
+    selection,
+    sessions,
+    transfer_plan,
+    transfer_timings,
+)
 from mobopt.android import transfer as android
 from mobopt.errors import OptimizerError
 
@@ -18,7 +25,13 @@ RECHECK = "a completed copy changed or is unavailable; check the original storag
 def plan_lock(plan: dict):
     """Hold an OS lock only during execution. Process exit releases it."""
     path = transfer_plan.directory(plan["serial"]) / plan["plan"]
-    with (path / "plan.json").open("rb") as source:
+    with file_lock(path / "plan.json"):
+        yield
+
+
+@contextmanager
+def file_lock(path: Path):
+    with path.open("rb") as source:
         try:
             if os.name == "nt":
                 import msvcrt
@@ -163,6 +176,7 @@ class Job:
             try:
                 detail = json.loads(entry["detail"])
                 if detail["plan"] == self.plan["plan"]:
+                    transfer_timings.restore(entry.get("timings"))
                     seen[detail["path"]] = {
                         field: detail[field]
                         for field in ("target", "outcome", "removal")

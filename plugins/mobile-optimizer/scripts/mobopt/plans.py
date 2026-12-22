@@ -8,6 +8,8 @@ was shown.
 from __future__ import annotations
 
 import json
+import secrets
+import uuid
 from pathlib import Path
 
 from mobopt import sessions
@@ -15,8 +17,9 @@ from mobopt.errors import OptimizerError
 from mobopt.runlog import home, run_directory
 
 
-def save_plan(serial: str, kind: str, content: dict) -> Path:
-    path = run_directory(serial) / f"{kind}-plan.json"
+def save_plan(serial: str, kind: str, content: dict, *, unique: bool = False) -> Path:
+    suffix = f"-{uuid.uuid4().hex}" if unique else ""
+    path = run_directory(serial) / f"{kind}-plan{suffix}.json"
     plan = {"kind": kind, "serial": serial, **content}
     path.write_text(json.dumps(plan, ensure_ascii=False, indent=1), encoding="utf-8")
     return path
@@ -39,3 +42,22 @@ def load_plan(path: str, serial: str, kind: str) -> dict:
             f"but the attached device is {serial}; make a new plan"
         )
     return plan
+
+
+def review_once(directory: Path, data: dict, *, confirm, review, message):
+    """Bind the complete impact to one approval, even across concurrent clients."""
+    from mobopt import selection, transfer_plan
+
+    if not confirm:
+        token = secrets.token_hex(32)
+        transfer_plan.write_json(directory / token, transfer_plan.fingerprint(data))
+        return token
+    selection.require(selection.valid_id(review), message)
+    path = directory / review
+    try:
+        fingerprint = json.loads(path.read_bytes())
+        path.unlink()
+    except (OSError, ValueError) as exc:
+        raise OptimizerError(message) from exc
+    selection.require(fingerprint == transfer_plan.fingerprint(data), message)
+    return review

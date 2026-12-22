@@ -2,81 +2,89 @@
 
 from __future__ import annotations
 
+import math
 import re
+from datetime import datetime, timezone
 
-from mobopt import runlog
-from mobopt.android.disk import KILOBYTE, trim_app_caches
-from mobopt.android.system import read_battery, read_settings
+from mobopt import diagnostic_history
+from mobopt.android import animations, health, optimization
+from mobopt.android.disk import KILOBYTE, data_partition
+from mobopt.android.optimization import CACHE_EFFECT, TRIM_CACHES, trim_caches
+from mobopt.android.system import read_battery, read_memory
 from mobopt.errors import OptimizerError
-from mobopt.render import BYTES, NUMBER, Column, Report, Table, human_size
+from mobopt.render import BYTES, NUMBER, Column, Report, Table
 
-MEMINFO_LINE = re.compile(r"^(\w+):\s+(\d+) kB$", re.MULTILINE)
 PSS_SECTION = "Total PSS by process:"
 PSS_LINE = re.compile(r"^\s+([\d,]+)K: (\S+) \(pid ")
 # Two samples: the first one of `top` covers the time since boot, not now.
 TOP_COMMAND = "top -b -n 2 -d 2 -m 15 -s 3 -o PID,USER,%CPU,RES,ARGS"
 TOP_FIELD_COUNT = 5
-TOTAL_CPU = re.compile(r"^(\d+)%cpu .*?(\d+)%idle", re.MULTILINE)
+TOTAL_CPU = re.compile(
+    r"^ *([0-9]{1,6})%cpu(?: [^\n]*)? ([0-9]{1,6})%idle\b", re.MULTILINE
+)
 RES_UNITS = {"K": KILOBYTE, "M": KILOBYTE**2, "G": KILOBYTE**3}
-ANIMATION_SETTINGS = [
-    "window_animation_scale",
-    "transition_animation_scale",
-    "animator_duration_scale",
-]
+ANIMATION_SETTINGS = animations.SETTINGS
 DEFAULT_ANIMATION_SCALE = "1.0"
-ALLOWED_ANIMATION_SCALES = ("0", "0.5", "1.0")
+ALLOWED_ANIMATION_SCALES = animations.SCALES
 COMPILE_TIMEOUT_SECONDS = 3600
 DUMPSYS_TIMEOUT_SECONDS = 180
 KILL_BACKGROUND = "kill-background"
-TRIM_CACHES = "trim-caches"
-ANIMATIONS = "animations"
+ANIMATIONS = animations.CHANGE
 COMPILE = "compile"
 ACTIONS = {
     KILL_BACKGROUND: (
-        "Close cached background apps. Frees memory now; Android refills it over "
-        "time. Apps with an active service or a notification keep running."
+        "Ask Android to close cached background apps without force-stopping active "
+        "services. Any extra memory is temporary. Apps may start cold next time. "
+        "No undo."
     ),
-    TRIM_CACHES: (
-        "Drop the cache of every app. Frees storage; apps rebuild what they need."
-    ),
-    ANIMATIONS: (
-        "Set the three system animation scales. 0.5 halves animation time, "
-        "0 turns animations off, 1.0 is the default."
-    ),
+    TRIM_CACHES: CACHE_EFFECT,
+    ANIMATIONS: animations.EFFECT,
+    animations.RESTORE: "Restore the three prior animation scales from Activity.",
     COMPILE: (
-        "Recompile every app from its usage profile. Can take many minutes; "
-        "helps only when Android has not already done it while charging."
+        "Ask Android to recompile apps using their usage profiles. This can take "
+        "many minutes and warm the phone. Keep it connected. No undo."
     ),
 }
 
 
-def read_memory(device) -> dict[str, int]:
-    """/proc/meminfo in bytes."""
-    values = MEMINFO_LINE.findall(device.shell("cat /proc/meminfo"))
-    return {name: int(kilobytes) * KILOBYTE for name, kilobytes in values}
-
-
-def cpu_sample(device) -> tuple[int, int]:
-    """Busy and total capacity from the second sample, without process names."""
-    samples = TOTAL_CPU.findall(device.shell(TOP_COMMAND))
-    if len(samples) != 2:
+def cpu_totals(output: str) -> tuple[int, int]:
+    """Compare only complete samples from the same CPU configuration."""
+    samples = TOTAL_CPU.findall(output)
+    if len(samples) != 2 or samples[0][0] != samples[1][0]:
         raise OptimizerError("missing CPU sample; repeat the performance check")
     capacity, idle = map(int, samples[-1])
-    if not capacity or idle > capacity:
+    if (
+        not capacity
+        or capacity % 100
+        or idle > capacity
+        or int(samples[0][1]) > capacity
+    ):
         raise OptimizerError("invalid CPU totals; repeat the performance check")
     return capacity - idle, capacity
 
 
+def busy_percent(busy: int, capacity: int) -> float:
+    return round(100 * busy / capacity, 1)
+
+
+def cpu_sample(device) -> tuple[int, int]:
+    """Busy and total capacity from the second sample, without process names."""
+    return cpu_totals(device.shell(TOP_COMMAND))
+
+
 def parse_top_memory(meminfo_dump: str, count: int) -> list[list]:
     """Processes with the most memory, from `dumpsys meminfo`."""
-    section = meminfo_dump.split(PSS_SECTION, 1)[-1]
+    section = meminfo_dump.partition(PSS_SECTION)[2]
     rows = []
     for line in section.splitlines()[1:]:
         match = PSS_LINE.match(line)
         if not match:
             break
-        rows.append([match[2], int(match[1].replace(",", "")) * KILOBYTE])
-    return rows[:count]
+        pss = int(match[1].replace(",", "")) * KILOBYTE
+        if pss >= 2**53:
+            raise ValueError
+        rows.append([match[2], pss])
+    return sorted(rows, key=lambda row: row[1], reverse=True)[:count]
 
 
 def parse_res(text: str) -> int:
@@ -85,40 +93,117 @@ def parse_res(text: str) -> int:
 
 
 def parse_top_cpu(top_output: str, count: int) -> tuple[list[list], str]:
-    """Processes using the most CPU in the last sample, and the total load."""
-    lines = top_output.splitlines()
-    header = max(
-        index for index, line in enumerate(lines) if line.split()[:1] == ["PID"]
-    )
+    """Never use a process list from the first (since boot) sample."""
+    busy, capacity = cpu_totals(top_output)
+    summary = f"{busy}% busy of {capacity}% ({capacity // 100} cores)"
+    return cpu_processes(top_output, count, capacity), summary
+
+
+def cpu_processes(top_output: str, count: int, capacity: int) -> list[list]:
+    second = list(TOTAL_CPU.finditer(top_output))[-1]
+    lines = iter(top_output[second.end() :].splitlines())
+    for line in lines:
+        if line.split()[:1] == ["PID"]:
+            break
     rows = []
-    for line in lines[header + 1 :]:
+    for line in lines:
         fields = line.split(None, TOP_FIELD_COUNT - 1)
-        if len(fields) < TOP_FIELD_COUNT or fields[4].startswith("top "):
+        if not fields or not fields[0].isdigit():
             continue
-        rows.append(
-            [fields[4].split()[0], fields[1], float(fields[2]), parse_res(fields[3])]
-        )
-    totals = TOTAL_CPU.findall(top_output)
-    if not totals:
-        raise OptimizerError("unexpected `top` output: no CPU summary line")
-    capacity, idle = (int(value) for value in totals[-1])
-    summary = f"{capacity - idle}% busy of {capacity}% ({capacity // 100} cores)"
-    return rows[:count], summary
+        if len(fields) != TOP_FIELD_COUNT:
+            raise ValueError
+        name = fields[4].split()[0]
+        if name == "top":
+            continue
+        fraction = float(fields[2])
+        memory = parse_res(fields[3])
+        if not 0 <= fraction <= capacity or not 0 <= memory < 2**53:
+            raise ValueError
+        rows.append([name, fields[1], fraction, memory])
+    return sorted(rows, key=lambda row: row[2], reverse=True)[:count]
 
 
-def animation_scales(device) -> dict[str, str]:
-    settings = read_settings(device, "global", ANIMATION_SETTINGS)
-    return {name: value or DEFAULT_ANIMATION_SCALE for name, value in settings.items()}
+def optional(read, default=None):
+    """A denied or malformed source must not hide independent measurements."""
+    try:
+        return read()
+    except (OptimizerError, OSError, ValueError, OverflowError):
+        return default
 
 
-def report(device, top: int) -> Report:
-    memory = read_memory(device)
-    cpu_rows, cpu_summary = parse_top_cpu(device.shell(TOP_COMMAND), top)
-    memory_rows = parse_top_memory(
-        device.shell("dumpsys meminfo", timeout=DUMPSYS_TIMEOUT_SECONDS), top
+def load_average(device) -> list[float] | None:
+    values = [float(raw) for raw in device.shell("cat /proc/loadavg").split()[:3]]
+    if len(values) == 3 and all(math.isfinite(v) and v >= 0 for v in values):
+        return values
+    return None
+
+
+def report(device, top: int = 5, *, redact_processes: bool = False) -> Report:
+    if type(top) is not int or top < 1:
+        raise OptimizerError("choose a positive number of processes")
+    measured_at = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    memory = optional(lambda: read_memory(device), {})
+    total, free = optional(lambda: data_partition(device), (None, None))
+    if not total or total >= 2**53:
+        total, free = None, None
+    temperature = health.temperature_check(optional(lambda: read_battery(device), {}))
+    load = optional(lambda: load_average(device))
+    scales = {
+        key: DEFAULT_ANIMATION_SCALE if value == "null" else value
+        for key, value in animations.read(device).items()
+    }
+
+    # Include room for top itself. Keep both CPU measures on the same interval.
+    command = TOP_COMMAND.replace("-m 15", f"-m {max(15, top + 1)}")
+    output = optional(lambda: device.shell(command), "")
+    totals = optional(lambda: cpu_totals(output))
+    percent = busy_percent(*totals) if totals else None
+    cores = totals[1] // 100 if totals else None
+    cpu_rows = (
+        optional(lambda: cpu_processes(output, top, totals[1]), []) if totals else []
     )
-    temperature = int(read_battery(device).get("temperature", "0")) / 10
-    result = Report("Performance report")
+    memory_rows = optional(
+        lambda: parse_top_memory(
+            device.shell("dumpsys meminfo", timeout=DUMPSYS_TIMEOUT_SECONDS), top
+        ),
+        [],
+    )
+    if redact_processes:
+        memory_rows = [[f"#{i}", size] for i, (_, size) in enumerate(memory_rows, 1)]
+        cpu_rows = [
+            [f"#{i}", "-", cpu, size] for i, (_, _, cpu, size) in enumerate(cpu_rows, 1)
+        ]
+
+    data = dict(
+        measured_at=measured_at,
+        top=top,
+        total_ram_bytes=memory.get("MemTotal"),
+        available_ram_bytes=memory.get("MemAvailable"),
+        swap_total_bytes=memory.get("SwapTotal"),
+        swap_free_bytes=memory.get("SwapFree"),
+        total_bytes=total,
+        free_bytes=free,
+        temperature_c=temperature.value,
+        cpu_percent=percent,
+        cores=cores,
+        sample_seconds=2,
+        load=load,
+        animations=scales,
+        by_memory=[dict(name=name, pss_bytes=size) for name, size in memory_rows]
+        or None,
+        by_cpu=[
+            dict(name=name, user=user, core_percent=cpu, resident_bytes=size)
+            for name, user, cpu, size in cpu_rows
+        ]
+        or None,
+        hot=temperature.status == health.WARNING,
+        low_storage=bool(
+            total and health.storage_check(total, free).status == health.WARNING
+        ),
+    )
+    if not redact_processes:
+        data["serial"] = device.serial
+    result = Report("Performance report", data=data)
     result.tables = [
         Table(
             "Memory",
@@ -130,17 +215,17 @@ def report(device, top: int) -> Report:
             ],
             [
                 [
-                    memory["MemTotal"],
-                    memory["MemAvailable"],
-                    memory["SwapTotal"],
-                    memory["SwapFree"],
+                    data["total_ram_bytes"],
+                    data["available_ram_bytes"],
+                    data["swap_total_bytes"],
+                    data["swap_free_bytes"],
                 ]
             ],
         ),
         Table(
             f"Top {top} by memory",
             [Column("Process"), Column("Memory", BYTES)],
-            memory_rows,
+            memory_rows or [["Unavailable", None]],
         ),
         Table(
             f"Top {top} by CPU (100% = one core)",
@@ -150,83 +235,182 @@ def report(device, top: int) -> Report:
                 Column("CPU %", NUMBER),
                 Column("Memory", BYTES),
             ],
-            cpu_rows,
+            cpu_rows or [["Unavailable", None, None, None]],
         ),
         Table(
             "Animation scales",
             [Column("Setting"), Column("Value", NUMBER)],
-            list(animation_scales(device).items()),
+            list(scales.items()),
         ),
     ]
     result.notes += [
-        f"CPU now: {cpu_summary}.",
-        f"Load average: {device.shell('cat /proc/loadavg').strip()}.",
-        f"Battery temperature: {temperature:.1f} C.",
-        "CPU is a two-second sample; run again before drawing conclusions.",
+        f"Measured at {measured_at}.",
+        f"CPU now: {percent}% of total capacity ({cores} cores)."
+        if totals
+        else "CPU now: unavailable.",
+        "Load average (1, 5, 15 minutes): "
+        + (", ".join(map(str, load)) if load else "unavailable")
+        + ".",
+        f"Battery temperature: {temperature.display}.",
+        "CPU is a two-second sample. Repeat during the slowdown and at idle before interpreting a spike. One sample cannot establish a cause.",
     ]
+    if data["hot"]:
+        result.notes.append(
+            "The battery is warm. Let the phone cool and compare readings."
+        )
+    if data["low_storage"]:
+        result.notes.append("Storage is low. Review the largest files.")
+    if not diagnostic_history.save(device.serial, "performance", data):
+        result.notes.append("Diagnostic history could not be saved.")
     return result
 
 
-def set_animations(device, scale: str) -> str:
-    if scale not in ALLOWED_ANIMATION_SCALES:
-        allowed = ", ".join(ALLOWED_ANIMATION_SCALES)
-        raise OptimizerError(f"animation scale must be one of: {allowed}")
-    previous = animation_scales(device)
-    device.shell(
-        "; ".join(f"settings put global {name} {scale}" for name in ANIMATION_SETTINGS)
+def aggregate_sample(device):
+    """Repeat the measured checks without retrieving detailed memory rankings."""
+    measured_at = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    memory = optional(lambda: read_memory(device), {})
+    temperature = health.temperature_check(optional(lambda: read_battery(device), {}))
+    totals = optional(lambda: cpu_sample(device))
+    return dict(
+        measured_at=measured_at,
+        available_ram_bytes=memory.get("MemAvailable"),
+        temperature_c=temperature.value,
+        cpu_percent=busy_percent(*totals) if totals else None,
+        cores=totals[1] // 100 if totals else None,
+        sample_seconds=2,
+        free_bytes=optimization.free_space(device),
     )
-    undo = "; ".join(
-        f"settings put global {name} {value}" for name, value in previous.items()
+
+
+def run_action(device, action):
+    """An acknowledgement is not a count of apps changed."""
+    acknowledged = False
+    try:
+        if action == KILL_BACKGROUND:
+            output = device.shell("am kill-all").strip()
+            acknowledged = output in ("", "Success")
+        elif action == COMPILE:
+            output = device.shell(
+                "cmd package compile -m speed-profile -a",
+                timeout=COMPILE_TIMEOUT_SECONDS,
+            ).strip()
+            # ART reports one line per package on newer Android versions.
+            # Accept only an intact response from a successful shell call.
+            lines = output.splitlines()
+            if any(line.startswith("[") for line in lines):
+                statuses = set()
+                for line in lines:
+                    match = re.fullmatch(r"\[[^\]\s]+\]\s+(Success|Failure)", line)
+                    if not match:
+                        return "uncertain"
+                    statuses.add(match[1])
+                if len(statuses) > 1:
+                    return "partial"
+                return "complete" if "Success" in statuses else "refused"
+            acknowledged = lines[-1:] == ["Success"] and all(
+                re.fullmatch(r"\d+/\d+: \S+", line) for line in lines[:-1]
+            )
+        else:
+            raise ValueError("unsupported performance action")
+    except (OptimizerError, OSError) as exc:
+        # A non-zero exit can carry Android's refusal or partial result.
+        output = str(exc)
+    if re.search(r"timed out|disconnected|device offline", output, re.I):
+        return "uncertain"
+    if re.search(r"permission deni|securityexception|refused", output, re.I):
+        return "refused"
+    if re.search(r"\bFailure|\bFailed to compile|^Error:", output, re.I | re.M):
+        if action == COMPILE and re.search(
+            r"^Success$|Failed to compile packages", output, re.M
+        ):
+            return "partial"
+        return "refused"
+    return "complete" if acknowledged else "uncertain"
+
+
+def reviewed_action(device, action, confirm, review):
+    data = optimization.review_action(
+        device, action, confirm, review, allow_latest=True
     )
-    runlog.record(
-        device.serial,
-        ANIMATIONS,
-        f"animation scales set to {scale}, were {previous}",
-        f'adb shell "{undo}"',
-    )
-    return f"Animation scales set to {scale}."
-
-
-def kill_background(device) -> str:
-    before = read_memory(device)["MemAvailable"]
-    device.shell("am kill-all")
-    gained = read_memory(device)["MemAvailable"] - before
-    runlog.record(device.serial, KILL_BACKGROUND, "closed cached background apps", None)
-    return f"Background apps closed; available memory changed by {human_size(gained)}."
-
-
-def trim_caches(device) -> str:
-    freed = trim_app_caches(device)
-    runlog.record(
-        device.serial, TRIM_CACHES, f"app caches dropped, {freed} bytes", None
-    )
-    return f"App caches dropped; {human_size(freed)} of storage freed."
-
-
-def compile_apps(device) -> str:
-    output = device.shell(
-        "cmd package compile -m speed-profile -a", timeout=COMPILE_TIMEOUT_SECONDS
-    )
-    succeeded = output.count("Success")
-    runlog.record(device.serial, COMPILE, f"{succeeded} apps recompiled", None)
-    return f"{succeeded} apps recompiled from their usage profile."
-
-
-def apply(device, action: str, scale: str, confirm: bool) -> Report:
-    result = Report(f"Performance action: {action}")
+    result = Report(f"Performance action: {action}", data=data)
     result.notes.append(ACTIONS[action])
     if not confirm:
         result.notes.append(
-            "Nothing was changed. Run the same command with --confirm to apply."
+            f"Nothing was changed. After approval, repeat with --review {data['review']} --confirm."
         )
         return result
-    if action == ANIMATIONS:
-        outcome = set_animations(device, scale)
-    elif action == KILL_BACKGROUND:
-        outcome = kill_background(device)
-    elif action == TRIM_CACHES:
-        outcome = trim_caches(device)
-    else:
-        outcome = compile_apps(device)
-    result.notes.append(outcome)
+
+    before = aggregate_sample(device)
+    status = run_action(device, action)
+    after = aggregate_sample(device)
+    optimization.record(device, data, status, before, after)
+    add_comparison(result, before, after)
+    if action == COMPILE and status != "partial":
+        result.notes.append(
+            {
+                "complete": "Android finished the request. It may have skipped some apps.",
+                "refused": "Android could not complete compilation.",
+                "uncertain": "Compilation unconfirmed. Some apps may already be optimized. Do not repeat just to check.",
+            }[status]
+        )
+        return result
+    result.notes.append(
+        {
+            "complete": "Android completed the request.",
+            "refused": "Android refused the request.",
+            "partial": "Android reported compilation failures. Some apps may have changed.",
+            "uncertain": "Completion unconfirmed. Check the phone before retrying.",
+        }[status]
+    )
     return result
+
+
+def add_comparison(result, before, after):
+    result.tables.append(
+        Table(
+            "Observed readings",
+            [
+                Column("Sample"),
+                Column("Time"),
+                Column("Available RAM", BYTES),
+                Column("Overall CPU %", NUMBER),
+                Column("Cores", NUMBER),
+                Column("Battery °C", NUMBER),
+                Column("Free space", BYTES),
+            ],
+            [
+                [
+                    label,
+                    row["measured_at"],
+                    row["available_ram_bytes"],
+                    row["cpu_percent"],
+                    row["cores"],
+                    row["temperature_c"],
+                    row["free_bytes"],
+                ]
+                for label, row in (("Before", before), ("After", after))
+            ],
+        )
+    )
+    result.notes.append(
+        "CPU samples cover two seconds. A dash means unavailable. Differences alone cannot establish a cause."
+    )
+
+
+def apply(
+    device, action: str, scale: str | None, confirm: bool, review=None, record=None
+) -> Report:
+    if action in (ANIMATIONS, animations.RESTORE):
+        result = animations.apply(
+            device, action, scale, record, confirm, review, aggregate_sample
+        )
+        if confirm:
+            add_comparison(result, result.data["before"], result.data["after"])
+        return result
+    if record is not None:
+        raise OptimizerError("use --record only with restore-animations")
+    if action == TRIM_CACHES:
+        return trim_caches(device, confirm, review)
+    if action in (KILL_BACKGROUND, COMPILE):
+        return reviewed_action(device, action, confirm, review)
+    raise OptimizerError("choose a supported performance action")

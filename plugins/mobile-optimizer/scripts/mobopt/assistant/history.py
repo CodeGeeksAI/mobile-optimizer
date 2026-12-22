@@ -5,7 +5,7 @@ from datetime import date, datetime, timedelta
 
 from mobopt import activity, storage_history
 from mobopt.android.file_dates import check_dates
-from mobopt.assistant import capabilities, investigation, proposals
+from mobopt.assistant import capabilities, investigation, maintenance, proposals
 from mobopt.errors import OptimizerError
 from mobopt.render import Report, human_size
 
@@ -29,6 +29,17 @@ def period(text):
 def ask(serial, question, connected):
     if connected and proposals.literal(question.strip().rstrip("?!. "))[1]:
         return Report("Local question", data={"status": "unhandled"})
+    if result := maintenance.resolve(question, serial, connected):
+        if result["status"] == "proposed":
+            result["status"] = "maintenance"
+            notes = [
+                result.get("answer", "Open this local view using the active profile.")
+            ]
+        else:
+            if result["status"] == "clarify":
+                result["status"] = "redirect"
+            notes = [result["answer"]]
+        return Report("Phone assistant", notes=notes, data=result)
     guidance = capabilities.guide(question, connected=connected, profile=bool(serial))
     if guidance:
         return Report("Phone assistant", notes=[guidance["answer"]], data=guidance)

@@ -53,7 +53,12 @@
   padding-top: 12px;
 }
 .combined-step h3 { font-size: 16px; }
-.combined select, .named-destinations select {
+.folder-settings { display: grid; gap: 8px; overflow-wrap: anywhere; }
+.settings .folder-settings .folder-layout { display: grid; padding: 0; justify-content: stretch; }
+.folder-settings button { justify-self: start; }
+.transfer-actions .folder-layout { min-width: 0; }
+.transfer-actions .folder-layout select { min-width: 0; max-width: 100%; }
+.folder-layout select, .combined select, .named-destinations select {
   display: block;
   width: 100%;
   margin-top: 5px;
@@ -74,5 +79,35 @@
 .named-destinations input, .archive-label input { width: 100%; padding: 7px; border-radius: 7px; border: 1px solid var(--border); background: var(--canvas); color: inherit; }
 .transfer-actions summary { color: var(--accent); font-weight: 600; cursor: pointer; }
 .transfer-actions.reviewing { gap: 5px; }
-/* Keep the chosen operation visible when the review scrolls to the warning. */
-.transfer-actions.reviewing > .transfer-explanation { scroll-margin-block-start: 68px; }
+.transfer-review { display: grid; grid-template-columns: minmax(0, 1fr); gap: 7px; overflow-wrap: anywhere; }
+.review-route {
+  display: grid;
+  gap: 7px;
+  overflow-wrap: anywhere;
+  scroll-margin-block-start: 10px;
+}
+.review-route p { display: flex; gap: 7px; align-items: flex-start; }
+.review-route svg { color: var(--accent); margin-top: 2px; }
+.review-route span { min-width: 0; }
+.transfer-actions details small { margin-block: 4px; }
+.file-selection-summary:has(~ .transfer-actions .review-route) { display: none; }
+.file-details .surface-card > .file-selection-summary + .transfer-actions:has(.review-route) {
+  margin-top: 0;
+  padding-top: 0;
+  border-top: 0;
+}
+
+.transfer-progress {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 6px;
+  font-variant-numeric: tabular-nums;
+}
+.transfer-progress progress {
+  grid-column: 1 / -1;
+  width: 100%;
+  height: 6px;
+  accent-color: var(--accent);
+}
+.transfer-progress svg { color: var(--accent); }

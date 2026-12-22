@@ -12,6 +12,7 @@ const ready: Connection = {
   devices: [{ serial: "FAKE123", state: "device" }],
   phone: {
     model: "Test Phone", serial: "FAKE123", android: "15", battery: 75,
+    manufacturer: "Example", api_level: "35", security_patch: "2026-01-01", adb_version: "1.0.41",
     free: 129391136 * 1024, total: 235730924 * 1024,
   },
 };
@@ -33,7 +34,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-test("late attachment, authorization, ready and unplug only invoke the local check", async () => {
+test("late attachment, authorization, ready and unplug only invoke local connection and ready-phone health checks", async () => {
   vi.useFakeTimers();
   const calls: string[] = [];
   let report: Connection = { status: "no_device", devices: [] };
@@ -52,12 +53,44 @@ test("late attachment, authorization, ready and unplug only invoke the local che
   expect(screen.getByText("Not ready")).toBeTruthy();
   expect(screen.getByText(/Unlock your phone/)).toBeTruthy();
   expect(screen.queryByText("75%")).toBeNull();
+  expect(screen.queryByText("Device details")).toBeNull();
   await poll(ready);
-  const values = ["Test Phone", "Android 15", "75%", "123.4 GB", "224.8 GB"];
+  const values = ["Test Phone", "Android 15", "75%", "123.4 GB", "224.8 GB", "Example", "35", "2026-01-01", "1.0.41"];
   for (const value of values) expect(screen.getAllByText(value).length).toBeGreaterThan(0);
   await poll({ status: "no_device", devices: [] });
   for (const value of values) expect(screen.queryByText(value)).toBeNull();
-  expect(calls).toEqual(["connection", "connection", "connection", "connection"]);
+  await poll({ ...ready, phone: { ...ready.phone!, security_patch: "2026-02-01" } });
+  expect(screen.getByText("2026-02-01")).toBeTruthy();
+  expect(screen.queryByText("2026-01-01")).toBeNull();
+  expect(calls).toEqual([
+    "connection", "connection", "connection", "health_summary",
+    "connection", "connection", "health_summary",
+  ]);
+});
+
+test.each([
+  ["en", "light", "Device details", "Security patch", "Unavailable"],
+  ["it", "dark", "Dettagli dispositivo", "Patch di sicurezza", "Non disponibile"],
+])("technical details keep missing readings separate from identity in %s", async (locale, theme, title, patch, missing) => {
+  vi.spyOn(localStorage, "getItem").mockImplementation(key => key === "theme" ? theme : null);
+  vi.spyOn(navigator, "language", "get").mockReturnValue(locale);
+  mockIPC(command => command === "connection" ? {
+    ...ready, profiles: [{ serial: "FAKE123", name: "Camera" }],
+    phone: { ...ready.phone, security_patch: "", adb_version: undefined },
+  } : { status: "disconnected" });
+  const user = userEvent.setup();
+  render(<App />);
+  const summary = await screen.findByText(title);
+  const details = summary.closest("details")!;
+  expect(document.documentElement.dataset.theme).toBe(theme);
+  expect(details.open).toBe(false);
+  expect(screen.getByRole("heading", { name: "Camera" })).toBeTruthy();
+  expect(screen.getByText("Test Phone")).toBeTruthy();
+  await user.click(summary);
+  expect(details.open).toBe(true);
+  expect(within(details).getByText(patch)).toBeTruthy();
+  expect(within(details).getByText("Example")).toBeTruthy();
+  expect(within(details).getAllByText(missing)).toHaveLength(2);
 });
 
 test("attached on launch, system language, settings overrides and keyboard navigation", async () => {
@@ -114,6 +147,7 @@ test.each([
       profiles[0].name = request.name!;
       return { profiles: [{ ...profiles[0] }] };
     }
+    if (command === "health_summary") return null;
     expect(command).toBe("connection");
     return {
       status: "ready", devices, profiles: profiles.map(profile => ({ ...profile })),
@@ -171,11 +205,12 @@ test.each([
       profiles[2].name = name!;
       return { profiles: [profiles[2]] };
     }
+    if (command === "health_summary") return null;
     expect(command).toBe("connection");
     if (serial === "FAKE123") return first;
     if (serial === "FAKE456") return {
       status: "ready", devices, profiles,
-      phone: { ...ready.phone, serial, battery: 56 },
+      phone: { ...ready.phone, serial, battery: 56, manufacturer: "Second brand" },
     };
     return { status: serial ? "no_device" : "multiple_devices", devices, profiles };
   });
@@ -188,9 +223,12 @@ test.each([
   expect(await screen.findByText("56%")).toBeTruthy();
   await act(async () => { reply(ready); });
   expect(screen.getByText("56%")).toBeTruthy();
+  expect(screen.getByText("Second brand")).toBeTruthy();
+  expect(screen.queryByText("Example")).toBeNull();
   expect(screen.queryByText("75%")).toBeNull();
   await user.selectOptions(chooser(), "FAKE789");
   expect(screen.queryByText("56%")).toBeNull();
+  expect(screen.queryByText("Second brand")).toBeNull();
   expect(await screen.findByText(new RegExp(last))).toBeTruthy();
   await user.click(screen.getByLabelText(rename));
   await user.clear(screen.getByLabelText(name));
@@ -218,6 +256,7 @@ test.each([
   let confirmed = 0;
   mockIPC((command, args) => {
     if (command === "connection") return report;
+    if (command === "health_summary") return null;
     expect(command).toBe("adb_setup");
     if (!(args as { confirm: boolean }).confirm) {
       return { status: "confirmation_required", version: "37.0.3", destination: "/fake/tools" };
@@ -228,6 +267,7 @@ test.each([
   const button = (name: string) => screen.getByRole("button", { name });
   render(<App />);
   await user.click(await screen.findByRole("button", { name: copy.install }));
+  expect(screen.queryByText(/Device details|Dettagli dispositivo/)).toBeNull();
   expect(screen.getByText(/37\.0\.3.*\/fake\/tools/)).toBeTruthy();
   await user.click(button(copy.cancel));
   expect(confirmed).toBe(0);

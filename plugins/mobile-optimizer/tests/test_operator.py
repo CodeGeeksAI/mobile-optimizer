@@ -149,6 +149,31 @@ def test_disclosure_and_selection_are_not_replayable(call, monkeypatch, tmp_path
     )
 
 
+@pytest.mark.parametrize("search", ["on", "off"])
+def test_customer_copy_ignores_personal_search_and_other_archives(
+    call, monkeypatch, tmp_path, search
+):
+    call("transfer", "duplicate-search", "--set", search, "--confirm")
+    begin(call, monkeypatch)
+    phone = FakePhone({DOCUMENT: b"one"})
+    monkeypatch.setattr("mobopt.transfer.select_device", lambda _: phone)
+    monkeypatch.setattr(os, "walk", lambda *_: pytest.fail("walked customer archive"))
+    assert not call("transfer", "duplicate-search")["duplicate_search"]
+    call("transfer", "duplicate-search", "--set", "on", "--confirm", fail=True)
+    archive = tmp_path / "Delivery"
+    archive.mkdir()
+    (archive / "earlier").write_bytes(b"one")
+    preview = call(
+        "transfer", "plan", "--mode", "copy", "--dest", archive, data=snapshot(phone)
+    )
+    assert not preview["duplicate_search"]
+    result = call(
+        "transfer", "run", "--mode", "copy", "--plan", preview["plan"], "--confirm"
+    )
+    assert result["items"][0]["outcome"] == "copied"
+    assert (archive / "Notes.txt").read_bytes() == phone.files[DOCUMENT]
+
+
 def test_crash_cleanup_retains_trash_journal_and_delivered_files(
     call, monkeypatch, tmp_path
 ):
@@ -305,6 +330,17 @@ def test_professional_template_and_one_time_label(call, shop):
     ):
         call(*edit, template, "--confirm", fail=True)
     archive_plan(call, phone, "--label", "../other", fail=True)
+    archive_plan(call, phone, "--layout", "flat", fail=True)
+    call(
+        "transfer",
+        "layout",
+        "--dest",
+        root,
+        "--set",
+        "original",
+        "--confirm",
+        fail=True,
+    )
     stale = archive_plan(call, phone)
     call(*edit, "Lab-{device}-{date}-{session}", "--confirm")
     call(

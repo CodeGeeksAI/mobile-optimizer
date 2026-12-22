@@ -161,3 +161,72 @@ as the criteria. Read the local `answer` and `evidence` or
 gaps. Distinguish estimates from measured sizes. Copying alone frees zero
 bytes. Show any pending checks on `limit` and ask before continuing.
 A subsequent move or removal requires its own review and confirmation.
+
+## Maintenance views
+
+Use the version 1 envelope above. Keep the original question intact.
+For example, “Quali app non uso da sei mesi?” uses this candidate.
+
+```json
+{"version":1,"kind":"request","action":"apps","filter":"unused","months":6}
+```
+
+A ready proposal opens the same editable view as the corresponding manual
+control. Use the existing read-only command on the active phone to obtain
+results. Keep file selections, exclusions and independent reviews intact.
+No view authorizes a change. If any condition is ambiguous or unsupported,
+clarify the full request before trying again.
+
+| Action | Accepted fields | Local workflow |
+| --- | --- | --- |
+| `apps` | `filter` is `all`, `preinstalled` or `unused`. Only `unused` takes exactly one of `days` or `months` (integer 1–9999). Use 60 days when unspecified. | Run `apps list --summary --unused-days` with the returned inclusive day count, or zero for all apps. Count unknown usage separately. |
+| `cleanup` | Optional `group` from the list below. | Inspect the requested group using /mobile-cleanup. Keep individual file rows local. |
+| `health` | Optional `indicator` of `battery_condition`, `temperature_c`, `charge_percent`, `available_ram_bytes`, `uptime_days` or `patch_age_days`. | Read current values with `health --summary`. |
+| `performance` | None. | Use `performance report --top 5 --redact-processes`. Use `slowness` for the combined spot checks. |
+| `diagnostics` | Either `days` (7, 30 or 90, default 30) or both inclusive dates `date_from` and `date_to`. | Use `diagnostics --days` or `diagnostics --from … --to …`. Saved readings remain available offline. |
+
+Calendar months count back from today's local date, clamping the day to
+the last day of the target month. The engine converts that interval to
+editable days. Missing usage records cannot establish inactivity.
+
+Cleanup groups are `thumbnail-cache`, `app-caches`, `temp-files`,
+`gallery-bin`, `whatsapp-sent`, `app-installers` and `empty-folders`.
+Keep APK file searches in Files. A cleanup group opens for inspection.
+
+For a dated question about a single reading, set both dates to that local
+day in YYYY-MM-DD format and add `metric` of `temperature_c`, `cpu_percent`
+or `available_ram_bytes`. The local `answer` identifies the last available
+measurement on that day or reports a gap. Never present it as a live sample.
+
+Keep app names, packages, usage records, processes, paths and identifiers
+local. An optional storage explanation uses the existing disclosure preview
+and only relevant aggregates. Declining it leaves the local views available.
+
+## Editable plans and individual reviews
+
+Use the same version 1 envelope. The engine checks the entire question,
+including exclusions. For “Liberami 10 GB senza toccare le foto” use this
+candidate for a combined plan.
+
+```json
+{"version":1,"kind":"request","action":"space","target_bytes":10737418240,"exclude_photos":true}
+```
+
+| Action | Required additional fields | Local workflow |
+| --- | --- | --- |
+| `space` | Positive integer `target_bytes` and boolean `exclude_photos`. | Use /mobile-cleanup to measure the combined plan. Preserve all exclusions, coverage gaps and existing choices. Review one step at a time. |
+| `analysis`, `priorities` | None. | Use the phone analysis in /mobile-doctor. For priorities reuse current findings for this phone and session. Present up to three first. |
+| `uninstall`, `clear-data` | `target` as written by the owner. | Use /mobile-apps with the locally resolved package. Require one exact package or unique observed name and explicit intent. Ask what “reset” means. |
+| `restore-access` | `target` with the exact removed package. | Use /mobile-apps with the eligible local record. Explain that deleted data stays lost. |
+| `trim-caches`, `kill-background`, `compile` | None. | Open the corresponding /mobile-performance review. Cache trimming applies across apps. |
+| `animations` | String `scale` of `0`, `0.5` or `1.0`. | Review the previous and proposed durations in /mobile-performance. |
+| `restore-animations` | None. | Use the latest eligible local record in /mobile-performance. |
+
+Use `slowness` for “Why is my phone slow?”. Report unavailable checks and
+explain the limits of a single sample. For a file-only estimate, such as
+“Free 20 GB from files only without losing photos”, use `reclaim`.
+
+Keep every app and recovery lookup local. Never infer a package from a
+similar name, pass a record or plan ID in a candidate, or run journal text.
+If a condition cannot be represented, explain the limitation and clarify
+before opening any review. A typed “yes” cannot apply a change.
