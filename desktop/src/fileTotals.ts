@@ -10,6 +10,7 @@ export interface FileMeasurement extends Coverage {
   extensions?: string[];
   uncertain?: number;
   excluded?: number;
+  rankedCopy?: boolean;
   criteria?: Criteria;
   view?: { criteria: Criteria; files: Pick<PhoneFile, "id" | "size" | "modified">[] };
 }
@@ -45,8 +46,9 @@ export function fileAnswer(result: FileMeasurement, language: Language, preview 
     (it || one ? "file" : "files") + (suffix ? " ." + suffix.toLowerCase() : "");
   const files = number + " " + unit;
   let text: string;
-  if (preview) {
+  if (preview || result.rankedCopy) {
     text = it ? `Puoi rivedere ${files} (${total}).` : `You can review ${files} (${total}).`;
+    if (result.rankedCopy) return text;
   } else if (marked) {
     text = it ? `La selezione contiene ${files} (${total}).` : `The selection contains ${files} (${total}).`;
   } else if (result.view) {

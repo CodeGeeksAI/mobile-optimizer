@@ -14,7 +14,7 @@ const labels = {
     edit: "Edit", save: "Save",
     add: "Register destination", refresh: "Check again", rename: "Rename",
     forget: "Forget name", cancel: "Cancel", use: "Use", free: "free of",
-    guide: "Name a local, external or mounted network folder for this phone, for example NAS.",
+    guide: "Name a local, external or mounted network folder for this phone.",
     empty: "Register a folder in Settings first.", unavailable: "Reconnect the folder and check capacity and access.",
     ambiguous: "Duplicate name. Rename or forget one entry.",
     failed: "Check the folder and use a unique name of up to 48 letters, digits, spaces, hyphens or underscores.",
@@ -27,7 +27,7 @@ const labels = {
     edit: "Modifica", save: "Salva",
     add: "Registra destinazione", refresh: "Ricontrolla", rename: "Rinomina",
     forget: "Dimentica nome", cancel: "Annulla", use: "Usa", free: "liberi su",
-    guide: "Dai un nome, per esempio NAS, a una cartella locale, esterna o di rete già montata per questo telefono.",
+    guide: "Dai un nome a una cartella locale, esterna o di rete già montata per questo telefono.",
     empty: "Registra prima una cartella nelle Impostazioni.", unavailable: "Ricollega la cartella e controlla spazio e permessi.",
     ambiguous: "Nome duplicato. Rinomina o dimentica una voce.",
     failed: "Controlla la cartella e usa un nome univoco di massimo 48 lettere, cifre, spazi, trattini o trattini bassi.",
@@ -41,6 +41,12 @@ type Entry = {
 };
 type Change = { action: "register"; name: string; folder: string; template?: string } |
   { action: "rename"; name: string; id: string; template?: string } | { action: "forget"; id: string };
+
+export async function namedDestinations(serial: string, change?: Change) {
+  const result = await invoke<{ serial: string; aliases: Entry[] }>("named_destinations", { serial, change });
+  if (result.serial !== serial) throw new Error("invalid_profile");
+  return result.aliases;
+}
 
 export function NamedDestinations({ serial, language, disabled, onChoose }: {
   serial: string; language: Language; disabled?: boolean; onChoose?: (name: string) => void;
@@ -66,9 +72,7 @@ export function NamedDestinations({ serial, language, disabled, onChoose }: {
     setBusy(true);
     setFailure(false);
     try {
-      const result = await invoke<{ serial: string; aliases: Entry[] }>("named_destinations", { serial, change });
-      if (result.serial !== serial) throw new Error("invalid_profile");
-      setEntries(result.aliases);
+      setEntries(await namedDestinations(serial, change));
       if (change) reset();
     } catch {
       setFailure(true);
@@ -106,7 +110,7 @@ export function NamedDestinations({ serial, language, disabled, onChoose }: {
         </div>;
       })}
       {!onChoose && <>
-        <label>{t.name}<input maxLength={48} placeholder="NAS" value={name} disabled={locked}
+        <label>{t.name}<input maxLength={48} value={name} disabled={locked}
           onChange={event => setName(event.target.value)} /></label>
         {operator && <>
           <label>{t.template}<input maxLength={80} value={template} disabled={locked}

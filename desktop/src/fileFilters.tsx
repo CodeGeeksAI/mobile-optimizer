@@ -141,7 +141,7 @@ function bytes(value: string, unit: keyof typeof units, round: (bytes: number) =
   return round(number * units[unit]);
 }
 
-export function useFileFilters(serial: string, files: PhoneFile[], scanning: boolean) {
+export function useFileFilters(serial: string, files: PhoneFile[], scanning: boolean, onEdit?: () => void) {
   const [draft, setDraft] = useState(empty);
   const [applied, setApplied] = useState<Criteria>();
   const [within, setWithin] = useState<PhoneFile[]>();
@@ -167,6 +167,7 @@ export function useFileFilters(serial: string, files: PhoneFile[], scanning: boo
     const invalid = wrongSize(min) || wrongSize(max) || (min !== null && max !== null && min > max);
     setInvalid(invalid);
     if (!extensions || invalid || (draft.from && draft.to && draft.from > draft.to)) return;
+    onEdit?.();
     if (!within && !draft.order && !draft.from && !draft.to && !draft.exclude && !draft.excludeYear && draft.basis === "auto" && !draft.source && !draft.category && !extensions.length && !draft.name && min === null && max === null) {
       setApplied(undefined);
       return;
@@ -190,6 +191,7 @@ export function useFileFilters(serial: string, files: PhoneFile[], scanning: boo
   }
 
   function clear() {
+    onEdit?.();
     setDraft(empty);
     setApplied(undefined);
     setWithin(undefined);
@@ -227,6 +229,7 @@ export function useFileFilters(serial: string, files: PhoneFile[], scanning: boo
 
   function show(criteria?: Criteria, prepared?: typeof result, scope?: PhoneFile[]) {
     if (!criteria) return clear();
+    if (!prepared) onEdit?.();
     const updated = {
       order: criteria.latest ? "latest" : criteria.largest ? "largest" : "",
       count: (criteria.latest ?? criteria.largest)?.toString() ?? "",

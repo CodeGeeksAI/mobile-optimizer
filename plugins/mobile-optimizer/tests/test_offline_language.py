@@ -244,6 +244,7 @@ def test_no_implicit_destination_or_approval(
         "Find videos from 2023 and 2024",
         "Select the 0 latest photos",
         "Spostta le foto sul NAS",
+        "Copiia le immagini sul disco di rete",
         "Copia i file sul NAS e poi cancella tutto",
         "Show the 3 biggest and 2 newest videos",
         "Sposta le foto sul NAS tranne quelle di famiglia",
@@ -329,3 +330,115 @@ def test_explicit_chat_capture_date_and_no_widening(offline):
         criteria={"category": "video", "min_bytes": 2 << 30},
     )
     assert result["status"] == "clarify"
+
+
+def test_copy_recorded_videos_to_nas_replaces_image_criteria(offline):
+    first = offline("Copia le 5 immagini più grandi")["proposal"]["criteria"]
+    assert first["category"] == "image" and first["largest"] == 5
+    for question in (
+        "copia gli ultimi 2 video registrati sulla NAS",
+        "Copia gli ultimi due filmati registrati sul NAS",
+        "Copy the last 2 recorded videos to the NAS",
+    ):
+        result = offline(question, criteria=first, selection_count=5)
+        assert result["status"] == "proposed"
+        draft = result["proposal"]
+        assert draft["action"] == "prepare" and draft["operation"] == "copy"
+        assert draft["destination_alias"] == "NAS"
+        criteria = draft["criteria"]
+        assert criteria["category"] == "video" and criteria["latest"] == 2
+        assert criteria["source"] == "camera" and criteria["date_basis"] == "capture"
+        assert "largest" not in criteria
+    for question in (
+        "Copia gli ultimi 2 video registrati ieri sulla NAS",
+        "Copia gli ultimi 2 video registrati su WhatsApp sulla NAS",
+        "Copia gli ultimi 2 video non registrati sulla NAS",
+    ):
+        assert "proposal" not in offline(question)
+
+
+@pytest.mark.parametrize(
+    "destination", ["PC", "disco di rete", "Archivio Blu", "Portatile-2"]
+)
+def test_copy_destination_is_an_unverified_label(offline, destination):
+    request = f"Copia le 2 immagini più grandi sul {destination}"
+    draft = offline(request)["proposal"]
+    assert draft["action"] == "prepare" and draft["operation"] == "copy"
+    assert draft["destination_alias"] == destination
+    assert draft["criteria"]["largest"] == 2
+    assert draft["criteria"]["category"] == "image"
+
+
+def test_copy_to_folder_needs_files_and_never_uses_the_entire_view(offline):
+    for text, name in (
+        ("Copia sul disco di rete", "disco di rete"),
+        ("Copy to the network drive", "network drive"),
+        ("Copia sul PC", "PC"),
+    ):
+        result = offline(text, visible_count=100)
+        assert result["status"] == "clarify" and "proposal" not in result
+        assert offline(result["choices"][0]["reply"], previous_question=text)[
+            "proposal"
+        ] == {"action": "navigate", "view": "files"}
+        draft = offline(text, selection_count=2, visible_count=100)["proposal"]
+        assert draft == dict(
+            action="prepare", operation="copy", scope="marked", destination_alias=name
+        )
+
+
+@pytest.mark.parametrize(
+    "tail",
+    [
+        "Archivio o Studio",
+        "Archivio tranne ieri",
+        "2024",
+        "ieri",
+        "Archivio ed elimina tutto",
+        "Archivio/video",
+        "PC senza screenshot",
+        "PC e sposta i PDF",
+        "PC solo video",
+        "PC di ottobre",
+        "WhatsApp",
+        "PC da ieri",
+        "PC non ora",
+        "PC oltre 12 MB",
+    ],
+)
+def test_destination_never_swallows_conditions(offline, tail):
+    assert "proposal" not in offline(f"Copia le 2 immagini più grandi sul {tail}")
+
+
+@pytest.mark.parametrize(
+    "question, category, first, last",
+    [
+        (
+            "copia le immagini di novembre 2026 sul pc",
+            "image",
+            "2026-11-01",
+            "2026-11-30",
+        ),
+        ("Mostrami le foto di febbraio 2024", "photo", "2024-02-01", "2024-02-29"),
+        ("Seleziona i video di dicembre 2025", "video", "2025-12-01", "2025-12-31"),
+        ("Show photos of April 2025", "photo", "2025-04-01", "2025-04-30"),
+    ],
+)
+def test_media_month_is_a_date_not_a_subject(offline, question, category, first, last):
+    proposal = offline(question, criteria={"category": "video", "largest": 5})[
+        "proposal"
+    ]
+    fields = proposal["criteria"]
+    assert fields["category"] == category and "largest" not in fields
+    assert (fields["date_from"], fields["date_to"]) == (first, last)
+    if question.startswith("copia"):
+        assert proposal["operation"] == "copy" and proposal["destination_alias"] == "pc"
+
+
+def test_media_month_without_year_never_widens_a_copy(offline):
+    for text in (
+        "Copia le immagini di novembre sul pc",
+        "Copy videos of March",
+        "Mostra le foto di maggio e giugno 2024",
+    ):
+        result = offline(text)
+        assert result["status"] == "clarify" and "proposal" not in result

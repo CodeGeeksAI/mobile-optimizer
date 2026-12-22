@@ -9,7 +9,7 @@ import {
   type Destination, type Mode, type Progress, type Transfer,
 } from "./transferBridge";
 import { goalAmount, StorageGoal, targetBytes } from "./StorageGoal";
-import { NamedDestinations } from "./NamedDestinations";
+import { NamedDestinations, namedDestinations } from "./NamedDestinations";
 import { useOperator } from "./OperatorSession";
 import { DeleteActions } from "./DeleteActions";
 import "./transfer.css";
@@ -25,6 +25,7 @@ export const transferLabels = {
     removed: "Removed from phone", retained: "Original retained", uncertain: "Removal unconfirmed",
     refused: "Removal refused", freeAfter: "Free on phone now", observed: "Measured change", unknown: "Unavailable",
     keep: "All originals stay on the phone. Copy frees 0 B.",
+    chooseNamed: "Choose folder for", saveNamed: (name: string) => `Save as ${name} and review copy`,
     folder: "Choose folder", remember: "Remember for this phone", forget: "Forget saved folder",
     named: "Named destination", of: "of", useSaved: "Use saved folder",
     aliasFailure: "Check this name in Settings, reconnect its folder and verify free space before reviewing again.",
@@ -53,6 +54,7 @@ export const transferLabels = {
     removed: "Rimosso dal telefono", retained: "Originale conservato", uncertain: "Rimozione non confermata",
     refused: "Rimozione rifiutata", freeAfter: "Spazio libero sul telefono", observed: "Variazione misurata", unknown: "Non disponibile",
     keep: "Gli originali restano sul telefono. La copia libera 0 B.",
+    chooseNamed: "Scegli cartella per", saveNamed: (name: string) => `Salva come ${name} e rivedi la copia`,
     folder: "Scegli cartella", remember: "Ricorda per questo telefono", forget: "Dimentica cartella salvata",
     named: "Destinazione con nome", of: "su", useSaved: "Usa cartella salvata",
     aliasFailure: "Verifica il nome nelle Impostazioni, ricollega la cartella e controlla lo spazio prima di riprovare.",
@@ -100,22 +102,22 @@ export function useDestinationChoice(folderPath?: string, name?: string, initial
   return { folder, alias, choose, professional, label, setLabel, archiveLabel };
 }
 
-export function DestinationPicker({ serial, language, disabled, primary, perform, choice, clearFailure }: {
+export function DestinationPicker({ serial, language, disabled, primary, perform, choice, clearFailure, missing }: {
   serial: string; language: Language; disabled: boolean; primary: boolean;
   perform: (task: () => Promise<void>) => Promise<void>;
-  choice: ReturnType<typeof useDestinationChoice>; clearFailure: () => void;
+  choice: ReturnType<typeof useDestinationChoice>; clearFailure: () => void; missing?: string;
 }) {
   const t = transferLabels[language];
   return <>
     <button className={primary ? "primary" : undefined} disabled={disabled} onClick={() => perform(async () => {
       const chosen = await chooseFolder();
       if (chosen) choice.choose(chosen);
-    })}><FolderOpen />{t.folder}</button>
+    })}><FolderOpen />{missing ? `${t.chooseNamed} ${missing}` : t.folder}</button>
     <NamedDestinations serial={serial} language={language} disabled={disabled} onChoose={name => {
       choice.choose(undefined, name);
       clearFailure();
     }} />
-    {choice.professional && <label className="archive-label">{t.archiveLabel}
+    {choice.professional && !missing && <label className="archive-label">{t.archiveLabel}
       <input value={choice.label} maxLength={32} placeholder={t.model} disabled={disabled}
         onChange={event => choice.setLabel(event.target.value)} />
     </label>}
@@ -133,7 +135,27 @@ export function TransferActions({ language, selection, editing, suggestion, init
   const [saved, setSaved] = useState<Destination>();
   const choice = useDestinationChoice(undefined, suggestion?.destination_alias);
   const { folder, alias, professional, archiveLabel, choose, setLabel } = choice;
+  const operator = useOperator();
   const [failure, setFailure] = useState(initialReview === null);
+  const [missingName, setMissingName] = useState<string>();
+  const [checkingName, setCheckingName] = useState(initialReview === null &&
+    suggestion?.operation === "copy" ? suggestion.destination_alias : undefined);
+  // A failed preview can also mean an existing disk is offline or full.
+  // Offer first-time setup only if the active registry confirms the name is absent.
+  useEffect(() => {
+    if (!checkingName) return;
+    let cancelled = false;
+    namedDestinations(selection.serial).then(entries => {
+      if (!cancelled && !entries.some(entry => entry.name.toLowerCase() === checkingName.toLowerCase())) {
+        setMissingName(checkingName);
+        setFailure(false);
+      }
+    }).catch(() => { /* Keep the original error if the registry is unavailable. */ }).finally(() => {
+      if (!cancelled) setCheckingName(undefined);
+    });
+    return () => { cancelled = true; };
+  }, [selection.serial, checkingName]);
+  const setup = mode === "copy" && missingName && (alias === missingName || folder) ? missingName : undefined;
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState<Progress>();
   const [running, setRunning] = useState(false);
@@ -148,8 +170,10 @@ export function TransferActions({ language, selection, editing, suggestion, init
   }, [preview, report]);
   const destination = alias ?? folder ?? saved?.destination;
   const unavailable = alias === undefined && !folder && saved?.destination && saved.free_bytes === null;
-  const disabled = busy || editing || !selection.count;
-  usePlanStage(onPlan, preview ? "review" : mode && !report ? "draft" : undefined);
+  const disabled = busy || !!checkingName || editing || !selection.count;
+  const choosing = mode === "copy" && suggestion?.operation === "copy" &&
+    ((!destination && !suggestion.destination_alias) || (!!setup && !folder)) && !suggestion.target_bytes && !busy;
+  usePlanStage(onPlan, preview ? "review" : mode && !report ? (choosing ? "choosing" : "draft") : undefined);
   const stale = preview && alias && report.items.some(item => item.outcome !== "ready");
   if (plan && preview && plan.snapshot !== snapshot && !running) setPlan(undefined);
 
@@ -218,7 +242,8 @@ export function TransferActions({ language, selection, editing, suggestion, init
         onChange={value => { setAmount(value); setPlan(undefined); }} />}
       {!report && <>
         <DestinationPicker serial={selection.serial} language={language} disabled={disabled}
-          primary={!destination || !!unavailable} perform={perform} choice={choice} clearFailure={() => setFailure(false)} />
+          missing={setup && !folder ? setup : undefined} primary={(!!setup && !folder) || !destination || !!unavailable}
+          perform={perform} choice={choice} clearFailure={() => { setMissingName(undefined); setFailure(false); }} />
         {suggestion && !destination && alias === undefined && <button disabled={disabled} onClick={() => perform(async () => {
           const result = await savedDestination(selection.serial);
           if (!result.destination) throw new Error("no_preference");
@@ -227,9 +252,16 @@ export function TransferActions({ language, selection, editing, suggestion, init
         {onCombine && !suggestion?.target_bytes && <button disabled={disabled} onClick={() => onCombine(mode, folder, alias, archiveLabel)}>
           {language === "it" ? "Gestisci gli screenshot a parte" : "Review screenshots separately"}
         </button>}
-        {destination && <><strong>{destination}</strong><small>{alias ? t.named : folder ? t.once : t.saved}</small></>}
+        {destination && !(setup && !folder) && <><strong>{destination}</strong><small>{alias ? t.named : folder ? t.once : t.saved}</small></>}
         {unavailable && <small role="alert">{t.removedDisk}</small>}
-        {folder && <button disabled={disabled} onClick={() => perform(async () => {
+        {folder && setup && !operator && <button disabled={disabled} onClick={() => perform(async () => {
+          await namedDestinations(selection.serial, { action: "register", name: setup, folder });
+          setMissingName(undefined);
+          choose(undefined, setup);
+          const data = await review(selection, "copy", undefined, setup);
+          setPlan({ data, snapshot });
+        })}>{t.saveNamed(setup)}</button>}
+        {folder && !setup && <button disabled={disabled} onClick={() => perform(async () => {
           setSaved(await savedDestination(selection.serial, folder));
           choose();
         })}>{t.remember}</button>}
@@ -238,9 +270,9 @@ export function TransferActions({ language, selection, editing, suggestion, init
         })}>{t.forget}</button>}
       </>}
       <p ref={notice} className="transfer-explanation"><ShieldCheck />{move ? t.warning : t.keep}</p>
-      {failure && <small role="alert">{professional ? t.archiveFailure : alias ? t.aliasFailure : t.failed}</small>}
-      {busy && !running && <small role="status">{t.working}</small>}
-      {!report && <button className={destination && !unavailable ? "primary" : undefined} disabled={disabled || !destination || !!unavailable || (!!suggestion?.target_bytes && !targetBytes(amount))}
+      {failure && !checkingName && <small role="alert">{professional ? t.archiveFailure : alias ? t.aliasFailure : t.failed}</small>}
+      {(busy || checkingName) && !running && <small role="status">{t.working}</small>}
+      {!report && (!setup || folder) && <button className={destination && !unavailable ? "primary" : undefined} disabled={disabled || !destination || !!unavailable || (!!suggestion?.target_bytes && !targetBytes(amount))}
         onClick={() => perform(async () => {
           const data = await review(selection, mode, folder, alias, archiveLabel);
           setPlan({ data, snapshot });
@@ -267,6 +299,9 @@ export function TransferActions({ language, selection, editing, suggestion, init
       {!running && <button disabled={busy} onClick={() => {
         setPlan(undefined);
         setMode(undefined);
+        setCheckingName(undefined);
+        setMissingName(undefined);
+        setFailure(false);
         choose();
       }}>{report && !preview ? t.close : t.cancel}</button>}
     </>}

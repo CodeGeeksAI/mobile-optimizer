@@ -38,9 +38,9 @@ export function Files(props: Props) {
 function FileWorkspace(props: Props) {
   const [generation, restart] = useState(0);
   const [layout, setLayout] = useState<"grid" | "list">();
-  const selection = useSelection(props.serial);
+  const selection = useSelection(props.serial, props.goals?.editedFiles);
   return <Collection key={generation} {...props} selection={selection} layout={layout} setLayout={setLayout}
-    refresh={() => restart(g => g + 1)} />;
+    refresh={() => { props.goals?.editedFiles(); restart(g => g + 1); }} />;
 }
 
 function Collection({ serial, language, active = true, selection, refresh, goals, layout, setLayout }: Props & {
@@ -54,7 +54,7 @@ function Collection({ serial, language, active = true, selection, refresh, goals
   const scanner = useFileScan(serial);
   const { scan, cancel } = scanner;
   const { files, status, sources } = scan;
-  const filters = useFileFilters(serial, files, status === "scanning");
+  const filters = useFileFilters(serial, files, status === "scanning", goals?.editedFiles);
   const matching = goals?.preview ? [] : filters.matching;
   const matchingPending = goals?.preview || filters.pending || filters.failed ||
     status === "failed" || status === "cancelled";

@@ -1,12 +1,13 @@
 // @vitest-environment jsdom
 import { execFileSync } from "node:child_process";
 import { delimiter, resolve } from "node:path";
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { afterEach, expect, test, vi } from "vitest";
 import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
+import { fileAnswer } from "../src/fileTotals";
 import type { Channel } from "@tauri-apps/api/core";
 import App from "../src/App";
 import { OperatorSession } from "../src/OperatorSession";
@@ -38,12 +39,13 @@ function workspace(locale: "it" | "en", online?: () => Promise<unknown>, scan = 
   vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() }));
   const calls: string[] = [];
   const operator = scan === "customers";
+  const history = scan === "history" || scan === "calendar";
   if (operator) scan = "combined";
   let attached = "FAKE123";
   let videoModified = false;
   // Every proposal can consult this phone's local phrase catalog.
   home = mkdtempSync(resolve(tmpdir(), "optimizer-goals-"));
-  if (scan === "combined" || scan === "references" || scan === "history") {
+  if (scan === "combined" || scan === "references" || scan === "camera-copy" || history) {
     mkdirSync(resolve(home, "NAS"));
   }
   mockIPC((command, args) => {
@@ -62,7 +64,7 @@ function workspace(locale: "it" | "en", online?: () => Promise<unknown>, scan = 
       status: "ready", phone: { serial, model: operator ? "Test Phone" : serial, android: "15", battery: 95, free: 500, total: 1000 },
       devices: ["FAKE123", "FAKE456"].map(serial => ({ serial, state: "device" })),
     };
-    if (command === "conversation" && scan === "history") {
+    if (command === "conversation" && history) {
       const { action, id, question, answer, view } = request as typeof request & {
         id?: string; question?: string; answer?: string; view?: unknown;
       };
@@ -72,7 +74,7 @@ function workspace(locale: "it" | "en", online?: () => Promise<unknown>, scan = 
         action === "append" ? { question, answer, view } : undefined)).data;
     }
     if (command === "conversation") return { history: false, conversations: [], id: null, turns: [] };
-    if (command === "ask_history" && (scan === "help" || scan === "history")) {
+    if (command === "ask_history" && (scan === "help" || history)) {
       const { question, connected, id, views } = args as { question: string; connected: boolean; id?: string; views?: unknown };
       const flags = connected ? ["--connected"] : [];
       if (id) flags.push("--id", id);
@@ -118,7 +120,7 @@ function workspace(locale: "it" | "en", online?: () => Promise<unknown>, scan = 
       const select = () => JSON.parse(cli(["files", "select"], edit)).data;
       return delay?.selection ? delay.selection.then(select) : select();
     }
-    if (scan === "combined" || scan === "references") {
+    if (scan === "combined" || scan === "references" || scan === "camera-copy" || scan === "calendar") {
       const { selection, choices, mode, alias, destination, plan, confirm, allowMedia, afterTransfer, resume } = args as {
         selection?: unknown; choices?: unknown; mode: string; alias?: string; destination?: string;
         plan: string; confirm?: boolean; allowMedia?: boolean; afterTransfer?: string; resume?: boolean;
@@ -128,9 +130,9 @@ function workspace(locale: "it" | "en", online?: () => Promise<unknown>, scan = 
       if (command === "combine_files") return run(["files", "combine", "--mode", mode, "--delete-category", "screenshot"], { selection, choices });
       if (command === "choose_folder") return resolve(home!, "NAS");
       if (command === "named_destinations") {
-        const { change } = args as { change?: { name: string; folder: string; template: string } };
+        const { change } = args as { change?: { name: string; folder: string; template?: string } };
         return run(["transfer", "aliases", ...(change ?
-          ["--register", change.name, "--dest", change.folder, "--template", change.template, "--confirm"] : [])]);
+          ["--register", change.name, "--dest", change.folder, ...(change.template ? ["--template", change.template] : []), "--confirm"] : [])]);
       }
       if (command === "transfer_plan") {
         const target = alias ? ["--alias", alias] : destination ? ["--dest", destination] : [];
@@ -1450,3 +1452,208 @@ test("combined review uses the operator's device label in the proposed destinati
   expect(calls).not.toContain("transfer_run");
   expect(readdirSync(root)).toEqual([]);
 }, 25000);
+
+test("ranked copies replace an untouched destination prompt and review only recorded videos", async () => {
+  const { ask, calls } = workspace("en", undefined, "camera-copy");
+  const archive = registerNAS();
+  await screen.findByText("FAKE123", { selector: "strong" });
+  await ask("Copia le 5 immagini più grandi");
+  await screen.findByText("Puoi rivedere 5 file (26 byte).");
+  expect(screen.getByText("5 files selected")).toBeTruthy();
+  expect(screen.getByText("Accessible folders only")).toBeTruthy();
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(calls).not.toContain("transfer_plan");
+  await ask("copia gli ultimi 2 video registrati sulla NAS");
+  const review = (await screen.findByText("Confirm copy")).closest(".transfer-actions")!;
+  expect(screen.queryByText(/Puoi rivedere 5 file/)).toBeNull();
+  expect(screen.getByText("Puoi rivedere 2 file (12 byte).")).toBeTruthy();
+  expect(screen.getByText("2 files selected")).toBeTruthy();
+  expect(review.textContent).toContain("NAS");
+  expect(review.textContent).toContain("VID_20240503.mp4");
+  expect(review.textContent).toContain("VID_20240502.mp4");
+  expect(review.textContent).not.toMatch(/IMG_|unknown|undated|VID_20240501|VID_20260504/);
+  expect(calls.filter(action => action === "transfer_plan")).toHaveLength(1);
+  expect(calls).not.toContain("transfer_run");
+  expect(readdirSync(archive)).toEqual([]);
+}, 15000);
+
+test("failed questions and undo do not leave a previous search count above the list", async () => {
+  const { ask, user } = workspace("en", undefined, "formats");
+  await screen.findByText("FAKE123", { selector: "strong" });
+  await ask("ci sono dei pdf?");
+  await screen.findByText("Ho trovato 2 PDF (200 byte).");
+  await ask("What next?");
+  await screen.findByRole("alert");
+  expect(screen.queryByText(/Ho trovato 2 PDF/)).toBeNull();
+  expect(screen.getByText("2 files · 200 B")).toBeTruthy();
+  await ask('Mostrami i PDF con "MO-Test-00000000" nel nome');
+  await screen.findByText(/Ho trovato 0 PDF/);
+  await user.click(screen.getByText("Undo edit"));
+  await screen.findByText("2 files · 200 B");
+  expect(screen.queryByText(/Ho trovato 0 PDF/)).toBeNull();
+}, 12000);
+
+test("first NAS copy asks for a mounted folder, explicit registration and a separate confirmation", async () => {
+  const { ask, calls, user } = workspace("en", undefined, "camera-copy");
+  const registry = () => JSON.parse(cli(["--serial", "FAKE123", "transfer", "aliases"])).data.aliases;
+  await screen.findByText("FAKE123", { selector: "strong" });
+  await ask("copia gli ultimi 2 video registrati sulla NAS");
+  await user.click(await screen.findByText("Choose folder for NAS"));
+  const save = await screen.findByText("Save as NAS and review copy");
+  expect(registry()).toEqual([]);
+  expect(screen.queryByText("Confirm copy")).toBeNull();
+  await user.click(save);
+  await screen.findByText("Confirm copy");
+  expect(registry()).toMatchObject([{ name: "NAS", status: "ready" }]);
+  expect(screen.getByText("2 files selected")).toBeTruthy();
+  expect(calls).not.toContain("transfer_run");
+  expect(readdirSync(resolve(home!, "NAS"))).toEqual([]);
+}, 15000);
+
+test("a request for more recordings than verified still offers a subset", async () => {
+  const { ask, calls } = workspace("en", undefined, "camera-copy");
+  registerNAS();
+  await screen.findByText("FAKE123", { selector: "strong" });
+  await ask("Copia gli ultimi 5 video registrati sulla NAS");
+  const prompt = await screen.findByRole("alert");
+  expect(prompt.textContent).toContain("Puoi rivedere 3 file");
+  expect(prompt.textContent).toContain("Rivedi solo i file trovati");
+  expect(calls).not.toContain("transfer_plan");
+  expect(calls).not.toContain("transfer_run");
+});
+
+test("a full ranked copy keeps scan coverage out of the short answer", () => {
+  expect(fileAnswer({
+    scope: "visible", count: 5, bytes: Math.round(180.7 * 1024 ** 2), rankedCopy: true,
+    uncertain: 7033, status: "partial", gaps: ["Shared storage"],
+  }, "it")).toBe("Puoi rivedere 5 file (180,7 MB).");
+});
+
+test("a manually edited copy still asks before replacing the draft", async () => {
+  const { ask, calls, user } = workspace("en", undefined, "camera-copy");
+  registerNAS();
+  await screen.findByText("FAKE123", { selector: "strong" });
+  await ask("Copia le 5 immagini più grandi");
+  await screen.findByText("Puoi rivedere 5 file (26 byte).");
+  await user.click(await screen.findByLabelText(/unknown.png/));
+  await screen.findByText("4 files selected");
+  expect(screen.queryByText(/Puoi rivedere 5 file/)).toBeNull();
+  await ask("copia gli ultimi 2 video registrati sulla NAS");
+  await screen.findByText("Sostituisci piano");
+  expect(calls).not.toContain("transfer_plan");
+}, 15000);
+
+test("an offline NAS keeps its registered name and never suggests reassigning it", async () => {
+  const { ask, calls } = workspace("en", undefined, "camera-copy");
+  const archive = registerNAS();
+  renameSync(archive, archive + "-offline");
+  await screen.findByText("FAKE123", { selector: "strong" });
+  await ask("copia gli ultimi 2 video registrati sulla NAS");
+  await screen.findByText(/Check this name in Settings/);
+  expect(screen.queryByText("Choose folder for NAS")).toBeNull();
+  expect(screen.queryByText("Confirm copy")).toBeNull();
+  expect(calls).not.toContain("transfer_run");
+}, 15000);
+
+test.each(["PC", "disco di rete", "Archivio Blu"])("copy to %s keeps the action and asks for a folder without saving it", async destination => {
+  const { ask, calls, user } = workspace("en", undefined, "camera-copy");
+  const other = registerNAS();
+  await screen.findByText("FAKE123", { selector: "strong" });
+  await ask("copia le 2 immagini più grandi sul " + destination);
+  const choose = await screen.findByText("Choose folder for " + destination);
+  expect(screen.getByText("2 files selected")).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Copy" }).getAttribute("aria-pressed")).toBe("true");
+  expect(screen.queryByText("Confirm copy")).toBeNull();
+  expect(screen.queryByRole("alert")).toBeNull();
+  await user.click(choose);
+  const review = await screen.findByRole("button", { name: "Review copy" });
+  expect(review.classList.contains("primary")).toBe(true);
+  await user.click(review);
+  await screen.findByText("Confirm copy");
+  expect(calls).not.toContain("transfer_run");
+  expect(JSON.parse(cli(["--serial", "FAKE123", "transfer", "aliases"])).data.aliases).toHaveLength(1);
+  expect(readdirSync(other)).toEqual([]);
+}, 15000);
+
+test("only an exact saved destination can prefill the review", async () => {
+  const { ask, calls } = workspace("en", undefined, "camera-copy");
+  const folder = realpathSync(resolve(home!, "NAS"));
+  cli(["--serial", "FAKE123", "transfer", "aliases", "--register", "Archivio Blu", "--dest", folder, "--confirm"]);
+  await screen.findByText("FAKE123", { selector: "strong" });
+  await ask("copia le 2 immagini più grandi su archivio blu");
+  const review = (await screen.findByText("Confirm copy")).closest(".transfer-actions")!;
+  expect(screen.getByText("2 files selected")).toBeTruthy();
+  expect(review.textContent?.toLowerCase()).toContain("archivio blu");
+  expect(calls).not.toContain("transfer_run");
+  expect(readdirSync(folder)).toEqual([]);
+}, 15000);
+
+test("a destination without a selection guides the user to Files", async () => {
+  const { ask, calls, user } = workspace("en", undefined, "camera-copy");
+  await screen.findByText("FAKE123", { selector: "strong" });
+  await ask("copia sul pc");
+  await user.click(await screen.findByRole("button", { name: "Apri file" }));
+  await screen.findByLabelText(/unknown.png/);
+  expect(screen.getByText("0 files selected")).toBeTruthy();
+  expect(calls).not.toContain("transfer_plan");
+  expect(calls).not.toContain("transfer_run");
+}, 12000);
+
+test("copy to a network folder uses the manual selection and leaves the other files alone", async () => {
+  const { ask, calls, user } = workspace("en", undefined, "combined");
+  await screen.findByText("FAKE123", { selector: "strong" });
+  await user.click(screen.getByRole("button", { name: "Files" }));
+  await user.click(await screen.findByLabelText(/IMG_20230101/));
+  await screen.findByText("1 file selected");
+  await ask("Copia sul disco di rete");
+  await user.click(await screen.findByText("Choose folder for disco di rete"));
+  await user.click(await screen.findByRole("button", { name: "Review copy" }));
+  const review = (await screen.findByText("Confirm copy")).closest(".transfer-actions")!;
+  expect(review.textContent).toContain("IMG_20230101");
+  expect(review.textContent).not.toContain("IMG_20240104");
+  expect(calls).not.toContain("transfer_run");
+}, 15000);
+
+test("an operator can choose a one-time folder without creating a professional destination", async () => {
+  const { ask, calls, user } = workspace("en", undefined, "customers");
+  const click = async (name: string) => user.click(await screen.findByRole("button", { name }));
+  await screen.findByRole("heading", { name: "Test Phone" });
+  await click("Settings");
+  await click("Start customer session");
+  await screen.findByRole("heading", { name: "Test Phone" });
+  await ask("Copia le 2 immagini più grandi sul PC");
+  await click("Choose folder for PC");
+  expect(screen.queryByText("Save as PC and review copy")).toBeNull();
+  await click("Review copy");
+  await screen.findByText("Confirm copy");
+  expect(screen.getByText("2 files selected")).toBeTruthy();
+  expect(calls).not.toContain("transfer_run");
+  expect(readdirSync(resolve(home!, "NAS"))).toEqual([]);
+}, 15000);
+
+test.each([false, true])("a month-specific copy uses only that month with previous turns: %s", async prior => {
+  const { ask, calls, user } = workspace("en", undefined, "calendar");
+  await screen.findByText("FAKE123", { selector: "strong" });
+  if (prior) {
+    await ask("mostrami i 5 video più grandi");
+    await screen.findByLabelText(/VID_20261115/);
+    await ask("copia le 2 immagini più grandi sul pc");
+    await screen.findByText("Choose folder for pc");
+    const saved = JSON.parse(cli(["--serial", "FAKE123", "conversations", "list"])).data.conversations;
+    expect(saved[0].count).toBe(2);
+    await user.click(screen.getByRole("button", { name: "Overview" }));
+  }
+  await ask("copia le immagini di novembre 2026 sul pc");
+  await screen.findByLabelText(/IMG_20261101/);
+  await screen.findByLabelText(/IMG_20261130/);
+  expect(screen.getByText("2 files selected")).toBeTruthy();
+  expect(screen.queryByLabelText(/IMG_20261031|IMG_20261201|VID_20261115/)).toBeNull();
+  expect(screen.getByRole("button", { name: "Copy" }).getAttribute("aria-pressed")).toBe("true");
+  await user.click(await screen.findByText("Choose folder for pc"));
+  await user.click(await screen.findByRole("button", { name: "Review copy" }));
+  const review = (await screen.findByText("Confirm copy")).closest(".transfer-actions")!;
+  expect(review.textContent).toContain("IMG_20261101.jpg");
+  expect(review.textContent).toContain("IMG_20261130.jpg");
+  expect(calls).not.toContain("transfer_run");
+  expect(readdirSync(resolve(home!, "NAS"))).toEqual([]);
+}, 18000);

@@ -141,6 +141,10 @@ function PhoneAssistant({ serial, language, title, report, measuredAt, goals }: 
   }
   const [reply, setReply] = useState<{ measurement: string; result: AssistantResult }>();
   const [local, setLocal] = useState<LocalAnswer | Investigation | { status: "measurement"; answer: string }>();
+  useLayoutEffect(() => {
+    setLocal(value => value?.status === "measurement" ? undefined : value);
+    setReply(value => value?.result.proposal ? undefined : value);
+  }, [goals?.fileRevision]);
   const conversation = useConversations(serial, language, () => {
     interrupt();
     goals?.changeConversation();
@@ -211,6 +215,11 @@ function PhoneAssistant({ serial, language, title, report, measuredAt, goals }: 
     if (id) {
       interrupt();
       goals?.stop();
+      // Keep the last valid file list on failure, never its response above a new question.
+      setLocal(undefined);
+      setReply(undefined);
+      // Retrying the same provider question keeps its token receipt, even on model rejection.
+      if (!budget.pending && budget.details?.shared?.question !== question) budget.local();
       requestId.current = id;
     }
     const respondingIn = id ? questionLanguage(question, language) : language;
@@ -270,7 +279,7 @@ function PhoneAssistant({ serial, language, title, report, measuredAt, goals }: 
           setQuestion(value => value === question ? "" : value);
           setReply(undefined);
           budget.local();
-          setLocal({ status: "answered", answer: text });
+          setLocal({ status: "measurement", answer: text });
           await record(text, measurement.view);
           return;
         }
@@ -409,6 +418,7 @@ function PhoneAssistant({ serial, language, title, report, measuredAt, goals }: 
   }
 
   const interpreting = t[phase];
+  const sameReceipt = budget.details?.status === "answered" && budget.details.shared?.question === draft;
   const replacement = goals?.replacement === "ask" ? copy[goals.request?.question ? replyLanguage : language] : undefined;
   const progress = replacement || goals?.partial ? undefined : goals?.progress ? t[goals.progress] : busy === "explain" ? interpreting : undefined;
   const setupTitle = connected ? providerName + " · " + (billing === "plan" ? t.connected : t.configured) : t.setup;
@@ -549,7 +559,7 @@ function PhoneAssistant({ serial, language, title, report, measuredAt, goals }: 
       <button aria-label={t.close} onClick={() => { budget.local(); setReply(undefined); }}><X size={16} /></button>
       <strong>{answer.provider === "codex" ? "Codex" : "Claude"}</strong><p>{answer.answer}</p>
     </div>}
-    {(answer || local || clarification || budget.pending || budget.details?.status === "proposed") &&
+    {(answer || local || clarification || budget.pending || budget.details?.status === "proposed" || sameReceipt) &&
       <AssistantUsage answer={budget.details} session={budget.session} language={language} />}
   </header>;
 }

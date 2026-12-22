@@ -32,6 +32,8 @@ export function useGoals(view: View, show: (view: View) => void, filesOpened: bo
   const snapshot = useRef<Context>({ count: 0, busy: false, canUndo: false });
   const [request, dispatch] = useState<Request>();
   const [conversationRevision, setConversationRevision] = useState(0);
+  const [fileRevision, setFileRevision] = useState(0);
+  const editedFiles = useCallback(() => setFileRevision(previous => previous + 1), []);
   const [replacement, setReplacement] = useState<"ask" | "replace">();
   const [partial, setPartial] = useState<{ measurement: FileMeasurement; review: () => void; rescan: () => void }>();
   const [progress, setProgress] = useState<FileProgress>();
@@ -103,14 +105,14 @@ export function useGoals(view: View, show: (view: View) => void, filesOpened: bo
   }
 
   return { snapshot, request, accept, browse, partial, setPartial, requestUndo, progress, setProgress, finish, revise, replacement, setReplacement,
-    conversationRevision, changeConversation, preview: !!request && !filesOpened, stop: () => finish("stopped") };
+    conversationRevision, changeConversation, fileRevision, editedFiles, preview: !!request && !filesOpened, stop: () => finish("stopped") };
 }
 
 export type Goals = ReturnType<typeof useGoals>;
 type Filters = ReturnType<typeof useFileFilters>;
 type Selection = ReturnType<typeof useSelection>;
 type Suggestion = Extract<FileProposal, { action: "prepare" }>;
-type PlanStage = "draft" | "review";
+type PlanStage = "choosing" | "draft" | "review";
 export type PlanListener = (stage?: PlanStage) => void;
 
 export function usePlanStage(listener?: PlanListener, stage?: PlanStage) {
@@ -177,6 +179,7 @@ export function useFileGoals(goals: Goals | undefined, filters: Filters, selecti
       void selection.edit({ action: "undo" });
       return;
     }
+    goals?.editedFiles();
     const { before } = undoPoint;
     selection.restore(before.selection);
     filters.show(before.criteria, before.result, before.within);
@@ -206,7 +209,10 @@ export function useFileGoals(goals: Goals | undefined, filters: Filters, selecti
     const refining = proposal.action === "narrow" ||
       (proposal.action === "prepare" && proposal.target_bytes && suggestion?.target_bytes) ||
       (proposal.action === "undo" && canUndo && suggestion && undoPoint?.before.suggestion === suggestion);
-    if (!total && plan && (!refining || plan === "review") && goals.replacement !== "replace") {
+    // A copy without a chosen destination or any manual edits is still just a selection.
+    const newCopy = plan === "choosing" && canUndo && proposal.action === "prepare" &&
+      proposal.operation === "copy" && ((proposal.criteria && !proposal.scope) || proposal.scope === "marked");
+    if (!total && plan && !newCopy && (!refining || plan === "review") && goals.replacement !== "replace") {
       return goals.setReplacement("ask");
     }
     if (proposal.action === "undo" && canUndo) {
@@ -284,7 +290,13 @@ export function useFileGoals(goals: Goals | undefined, filters: Filters, selecti
       const excluded = result && after ? Math.max(0, result.matching.length - after.count) : 0;
       const autoReview = named || (proposal.action === "prepare" && proposal.operation === "delete");
       const incomplete = status === "partial" || (autoReview && after?.scope && after.scope.status !== "complete");
-      if (after?.count && proposal.action !== "show" &&
+      // For a full, explicitly ranked copy, show coverage in Files and the
+      // confirmation panel. A shortfall or exclusion still needs a decision.
+      const limit = criteria?.largest ?? criteria?.latest;
+      const rankedCopy = proposal.action === "prepare" && proposal.operation === "copy" &&
+        !!limit && !proposal.scope && !proposal.target_bytes && !proposal.delete_category &&
+        after?.count === limit && result?.matching.length === limit && !excluded;
+      if (!rankedCopy && after?.count && proposal.action !== "show" &&
           ((incomplete && (result || autoReview)) || (autoReview && (uncertain || excluded)))) {
         const measurement: FileMeasurement = { scope: "marked", count: after.count, bytes: after.bytes,
           status: incomplete ? "partial" : status, gaps, gap_reasons, uncertain, excluded };
@@ -321,7 +333,7 @@ export function useFileGoals(goals: Goals | undefined, filters: Filters, selecti
       }
       goals.finish(undefined, result && criteria ? {
         scope: "visible", count: result.matching.length, bytes: result.bytes, status, gaps, gap_reasons,
-        extensions: criteria.extensions, uncertain: result.uncertain.length,
+        extensions: criteria.extensions, uncertain: result.uncertain.length, rankedCopy,
         view: { criteria, files: result.matching.map(({ id, size, modified }) => ({ id, size, modified })) },
       } : undefined);
     };

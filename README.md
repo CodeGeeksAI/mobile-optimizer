@@ -391,6 +391,16 @@ For recent photos across all sources, the app can use the capture time
 when Android has no download date. A request for a download date alone
 keeps those items separate.
 
+“Copy the 5 largest images” selects the files and activates **Copy**.
+You can also select files by hand and say “Copy to the network drive”.
+With no files selected or specified, the app asks what to copy.
+
+“Copy the last 2 recorded videos to the PC” uses camera videos with a known
+capture date. A destination must match a unique saved name to open the
+preview directly. Put longer names in quotes. Otherwise, choose a local
+folder or a mounted volume and click **Review copy**. Saving the folder
+for future use is optional. Only **Confirm copy** starts the transfer.
+
 Use **Filters** to adjust the category, source, order or count. Open file
 name, dates or size for more options. **Accessible folders only** explains
 which locations the scan skipped when that information is available.

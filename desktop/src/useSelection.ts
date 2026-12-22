@@ -24,7 +24,7 @@ type SelectionEdit =
   | { action: "select-matching" | "add-matching" | "narrow"; files: FileIdentity[]; scan_status: ScanStatus }
   | { action: "clear" | "undo" };
 
-export function useSelection(serial: string) {
+export function useSelection(serial: string, onEdit?: () => void) {
   const [selection, setSelection] = useState<FileSelection>();
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -45,6 +45,7 @@ export function useSelection(serial: string) {
     try {
       const next = await prepare(update);
       setSelection(next);
+      onEdit?.();
       return next;
     } catch {
       setFailed(true);

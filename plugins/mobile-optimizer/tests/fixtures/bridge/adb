@@ -17,7 +17,38 @@ if state == "pair":
     state = "device"
 transfer = FakePhone({"/sdcard/DCIM/IMG_20220704.jpg": b"picture"})
 mode = os.environ.get("FAKE_SCAN", "")
-if mode == "references":
+transfer_scan = mode in {
+    "transfer",
+    "combined",
+    "references",
+    "camera-copy",
+    "calendar",
+}
+if mode == "calendar":
+    transfer = FakePhone(
+        {
+            **{
+                f"/sdcard/DCIM/Camera/IMG_{day}.jpg": b"photo"
+                for day in ("20261031", "20261101", "20261130", "20261201")
+            },
+            "/sdcard/DCIM/Camera/VID_20261115.mp4": b"video",
+        }
+    )
+elif mode == "camera-copy":
+    transfer = FakePhone(
+        {
+            **{
+                f"/sdcard/DCIM/Camera/IMG_2024050{i}.jpg": b"photo" for i in range(1, 6)
+            },
+            "/sdcard/Pictures/unknown.png": b"image!",
+            "/sdcard/DCIM/Camera/VID_20240501.mp4": b"older",
+            "/sdcard/DCIM/Camera/VID_20240502.mp4": b"second",
+            "/sdcard/DCIM/Camera/VID_20240503.mp4": b"latest",
+            "/sdcard/DCIM/Camera/undated.mp4": b"unknown",
+            "/sdcard/Download/VID_20260504.mp4": b"download",
+        }
+    )
+elif mode == "references":
     transfer = FakePhone(
         {
             **{
@@ -143,8 +174,10 @@ elif (
                 preview_library(args[1])._list("/sdcard/"),
                 end="",
             )
-        elif mode in {"transfer", "combined", "references"}:
+        elif transfer_scan:
             print(transfer._list("/sdcard/"), end="")
+            if mode == "camera-copy":
+                print("find: /sdcard/Restricted: Permission denied", file=sys.stderr)
         elif os.environ.get("FAKE_SCAN") == "large":
             print("/sdcard/DCIM")
             for i in range(20000):
@@ -281,9 +314,7 @@ elif (
         "if [ ! -L "
     ):
         print(preview_library(args[1]).shell(command))
-    elif mode in {"transfer", "combined", "references"} and command.startswith(
-        ("if [ ! -L ", "sha256sum ")
-    ):
+    elif transfer_scan and command.startswith(("if [ ! -L ", "sha256sum ")):
         print(transfer.shell(command))
     elif command == "getprop ro.product.model":
         print("Test Phone")

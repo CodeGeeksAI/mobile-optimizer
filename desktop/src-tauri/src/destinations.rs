@@ -1,4 +1,4 @@
-//! Only an explicit settings action may change the local names of mounted folders.
+//! Only an explicit user action may change the local names of mounted folders.
 use crate::engine::Engine;
 use serde::{Deserialize, Serialize};
 use tauri::State;

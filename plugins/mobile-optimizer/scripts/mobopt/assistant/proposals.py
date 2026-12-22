@@ -88,22 +88,41 @@ def sentence(question):
     )
 
 
-# A quoted custom name is distinct from a trailing action, date or exclusion.
+# A destination is a label, never a path. Only the user's registry can
+# resolve it to a folder. Quotes distinguish longer names from conditions.
 DESTINATION = re.compile(
-    r" (?:to (?:the |my |a )?|on (?:the |my )?|sul(?:la)? |al(?:la)? |su )"
-    r'(nas|disco esterno|external drive|"[\w][\w -]{0,47}"|“[\w][\w -]{0,47}”|«[\w][\w -]{0,47}»)'
+    r"(?:^| )(?:to (?:the |my |a )?|on (?:the |my )?|sul(?:la)? |al(?:la)? |su )"
+    r'("[\w][\w -]{0,47}"|“[\w][\w -]{0,47}”|«[\w][\w -]{0,47}»|'
+    r"[^\W\d_][\w-]*(?: (?:di |of )?[^\W\d_][\w-]*)?)"
     r"(?=$| (?:and|e|ed) (?:delete|elimina|cancella) )",
     re.I,
+)
+# These words can restrict the files or change the operation. Require quotes
+# if they are genuinely part of a folder name.
+RESERVED = (
+    frozenset(
+        "or oppure o and e ed non no not never solo only tranne except excluding "
+        "senza without anche also prima dopo before after da dal from to su sul sulla "
+        "oltre sotto over under ieri oggi domani yesterday today tomorrow now ora "
+        "estate summer whatsapp telegram downloads camera telefono phone".split()
+    )
+    | MONTH.keys()
 )
 
 
 def transfer_target(action, target):
-    if action in {"copy", "move"} and (match := DESTINATION.search(target)):
-        alias = match[1].strip('"“”«»')
-        return target[: match.start()] + target[match.end() :], {
-            "destination_alias": alias
-        }
-    return target, {}
+    if action not in {"copy", "move"} or not (match := DESTINATION.search(target)):
+        return target, {}
+    alias = match[1].strip('"“”«»')
+    if len(alias) > 48:
+        return target, {}
+    if alias == match[1]:
+        for word in alias.casefold().split():
+            if word in RESERVED or any(
+                re.fullmatch(VERBS[op], word) for op in OPERATIONS
+            ):
+                return target, {}
+    return target[: match.start()] + target[match.end() :], {"destination_alias": alias}
 
 
 def literal(text):
@@ -241,6 +260,12 @@ def simple_filters(text, fields):
     normalized = ranking(formats.extract(normalized, fields), fields)
     if normalized is None:
         return None
+    # Recording means camera capture, not when a video arrived in chat or Downloads.
+    normalized, recorded = re.subn(
+        r"\b(?:(?:video|filmati) registrati|(?:video|filmato) registrato|recorded videos?)\b",
+        "video",
+        normalized,
+    )
     basis = DATE_BASIS.search(normalized)
     if basis:
         if (
@@ -288,6 +313,10 @@ def simple_filters(text, fields):
         fields.update(
             date_from=f"{year}-{start:02}-01", date_to=f"{year}-{end:02}-{last}"
         )
+    if recorded:
+        if recorded != 1 or basis or "source" in fields or "date_basis" in fields:
+            return None
+        fields.update(source="camera", date_basis="capture")
     if basis:
         if "date_from" not in fields:
             return None
@@ -348,9 +377,14 @@ def edit(
             and int(criteria.date_from[5:7]) == criteria.exclude_month
         ):
             return {"status": "clarify"}
+    # The origin of a known image is irrelevant to a size-ranked copy.
+    # Destructive operations still require the stricter media review.
+    image_copy = action == "copy" and criteria.category == "image" and criteria.largest
     if (
-        action in OPERATIONS or action in {"select", "add"}
-    ) and criteria.may_include_images:
+        not image_copy
+        and (action in OPERATIONS or action in {"select", "add"})
+        and criteria.may_include_images
+    ):
         criteria = replace(criteria, review_media=True)
     if action in OPERATIONS:
         return proposed(
@@ -417,6 +451,19 @@ def resolve(question, current, count, visible_count, same_set, reply=None):
 
     action, target = verb(text)
     target, destination = transfer_target(action, target)
+    if action == "copy" and destination and not target:
+        if reply:
+            return None
+        if count and visible_count != 0:
+            return proposed("prepare", operation=action, scope="marked", **destination)
+        if clarifications.italian(text):
+            return clarifications.ask(
+                "Seleziona i file da copiare oppure indicami quali file vuoi copiare.",
+                "Apri file",
+            )
+        return clarifications.ask(
+            "Select files or tell me which files you want to copy.", "Open files"
+        )
     if action in OPERATIONS:
         reference = target
         requested = clarifications.named_scope(
@@ -515,10 +562,14 @@ def resolve(question, current, count, visible_count, same_set, reply=None):
         r"\b(?:name|filename|named|nome|chiamat\w*)\b", target, re.I
     ):
         if subject := clarifications.SUBJECT.fullmatch(target):
+            # A complete filter such as "foto di marzo 2024" needs no
+            # clarification. Let local() keep its dates, action and destination.
+            if simple_filters(target, {}):
+                return None
             if subject[2].casefold() in MONTH:
                 return {"status": "clarify"}
             fields = simple_filters(subject[1] + (subject[3] or ""), {})
-            if fields and fields.get("category") and not simple_filters(target, {}):
+            if fields and fields.get("category"):
                 alternative = clarifications.content(text, subject[2], reply)
                 if alternative is True:
                     return edit("show", {**fields, "name": subject[2]}, current)
@@ -683,7 +734,7 @@ def local(
         "extensions" in filters
         or action in OPERATIONS
         or re.search(
-            r"\b(delete|elimina|cancella|move|sposta|copy|copia|confirm|conferma|or|oppure|o|nas|disco esterno|external drive)\b",
+            r"\b(delete|elimina|cancella|move|sposta|copy|copia|confirm|conferma|or|oppure|o)\b",
             low,
         )
     ):
@@ -693,7 +744,9 @@ def local(
         low,
     ):
         return proposed("explain")
-    if not re.search(
+    # Keep an unresolved file request with a possible destination local,
+    # even when the transfer verb was misspelled.
+    if DESTINATION.search(text) or not re.search(
         r"\b(files?|videos?|photos?|images?|screenshots?|foto|immagini|whatsapp|telegram|downloads?|documents?|documenti|audio)\b",
         low,
     ):

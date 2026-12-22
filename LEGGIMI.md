@@ -411,6 +411,17 @@ Per le foto più recenti di tutte le origini, se manca la data di download
 l’app può usare quella di scatto. Se chiedi espressamente la data di
 download, i file privi del dato restano separati.
 
+«Copia le 5 immagini più grandi» seleziona i file e attiva **Copia**.
+Puoi anche selezionare i file a mano e scrivere «Copia sul disco di rete».
+Se non hai selezionato o indicato i file, l’app ti chiede cosa vuoi copiare.
+
+«Copia gli ultimi 2 video registrati sul PC» usa i video della fotocamera con
+data di ripresa disponibile. L’anteprima si apre direttamente quando il nome
+corrisponde a una sola destinazione salvata. Metti tra virgolette i nomi più
+lunghi. Altrimenti scegli una cartella locale o un volume montato e premi
+**Rivedi copia**. Puoi salvare la destinazione per riutilizzarla in futuro.
+Solo **Conferma copia** avvia il trasferimento.
+
 In **Filtri** puoi cambiare categoria, origine, ordine e quantità. Apri **Nome
 file**, **Date** o **Dimensioni** per affinare la ricerca. **Solo cartelle
 accessibili** spiega la copertura della scansione e indica, quando sono note,
