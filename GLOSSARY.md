@@ -126,5 +126,65 @@ separate from those of every other phone.
 
 ### Local suggestion
 
-A review option derived from measurements on the **Active phone** without
-asking an AI service. Opening it shows the matching **Search results**.
+A review option based on measurements of the **Active phone** without
+asking an AI service. It leads to the relevant findings or **Search results**
+and grants no approval to act.
+
+### Cleanup group
+
+A set of items on the **Active phone** that the owner can review together
+for a common reason, such as copies of sent media. Membership alone says
+nothing about whether another copy exists or whether removal is approved.
+
+### App reset
+
+Removal of an installed app's local accounts, settings and offline content
+while keeping the app installed. Clearing temporary cache files alone
+does not reset the app.
+
+### Health check
+
+A read-only assessment of the **Active phone** covering battery condition,
+temperature, free space, time since restart and update age. A battery's
+reported condition is distinct from its current charge level.
+
+### Performance sample
+
+A measurement of the **Active phone** over a short interval. A sample can
+show high resource use without establishing the cause of a slowdown.
+
+### Phone analysis
+
+A read-only review of storage, cleanup opportunities, apps, health and
+performance on the **Active phone**. Its report brings together findings,
+gaps and **Local suggestions** for the owner to explore.
+
+### Diagnostic history
+
+The dated results of in-depth checks and before-and-after comparisons
+kept for one **Phone profile**. An earlier reading describes the phone
+at the time of measurement.
+
+### Restore app access
+
+Making a previously removed preinstalled app available again to the
+original Android user. Restoring access does not recover the owner's
+deleted app data.
+
+### Optimization plan
+
+The owner's choice of actions toward one goal for the **Active phone**,
+with overlapping items counted once and any shortfall shown. Each action
+that requires approval keeps its own review, including any **File operation plan**.
+
+### Folder organization
+
+The rule that determines where each file belongs inside the destination
+of a copy or move. It can group photos and videos by year and month,
+preserve original folders or place all files directly in the chosen folder.
+
+### Recursive duplicate search
+
+An optional search for an identical copy elsewhere under the destination
+folder, including files with a different name. The file at the planned
+path is always checked independently.
