@@ -1,16 +1,18 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ArrowUp, ChevronDown, LoaderCircle, ShieldCheck, Sparkles, Square, X } from "lucide-react";
-import { type Billing, type Measurement, type AssistantResult, type ModelOption, type Provider, cancelAssistant, cancelLogin, requestAssistant, savedCodexSession } from "./assistantBridge";
+import { type Billing, type Measurement, type AssistantResult, type ModelOption, type Provider, cancelAssistant, cancelLogin, measuredView, requestAssistant, savedCodexSession } from "./assistantBridge";
 import { AssistantPause, useAssistantBudget } from "./AssistantBudget";
 import { AssistantUsage } from "./AssistantUsage";
-import { AssistantClarification, type Clarification } from "./AssistantClarification";
+import { AssistantClarification, checkMeaning, type Clarification } from "./AssistantClarification";
 import { AssistantDisclosure, type Disclosure } from "./AssistantDisclosure";
+import type { PhraseDraft } from "./AssistantPhrases";
 import { AssistantInvestigation, type Investigation } from "./AssistantInvestigation";
+import { filterSummary } from "./fileFilters";
 import type { Language } from "./i18n";
-import { fileAnswer, gapDescription, type FileMeasurement } from "./fileTotals";
+import { failureReason, fileAnswer, gapDescription, type FileMeasurement } from "./fileTotals";
 import { questionLanguage } from "./questionLanguage";
 import { useOperator } from "./OperatorSession";
-import type { Goals } from "./useGoals";
+import { ScanFailure, type Goals } from "./useGoals";
 import { type LocalAnswer, ConversationButton, Conversations, useConversations } from "./Conversations";
 import "./assistant.css";
 
@@ -34,12 +36,16 @@ const copy = {
     model: "Model for future requests", automatic: "Automatic", models: "Load model options",
     checkingModels: "Loading model options…", modelAccess: "The provider checks access when you send a request.",
     errors: {
+      unavailable: "You can ask about past activity or saved storage reports. Connect the phone for a new measurement.",
       stopped: "Request stopped. Edit the question or send it again.",
       scanCancelled: "Scan cancelled. Try the search again when ready.",
       scanFailed: "Scan interrupted. Check the phone connection and scan again.",
+      fileFailed: "Could not update the files. Check the filters in Files and try again.",
       oversized: "Shorten the question to 1,600 characters or fewer and try again.",
       malformed: "The response was unreadable. Try again or use the file filters.",
-      clarify: "Try a file search like “Show the 5 largest videos” or ask “How much space is free?”.",
+      refusal: "The model declined this question. Rephrase it or use the file filters.",
+      model_unavailable: "This model is unavailable. Select another model for your account.",
+      clarify: "Try a file search like “Show the 5 largest videos” or select the files manually in Files.",
       content: "I can’t recognize what a photo or video shows. Keep the other conditions and specify a file name to search for. No media was shared.",
       message: "A file date cannot prove when a message arrived. Try the app file date instead.",
       unrecoverable: "I can’t verify those exact files. Reconnect this phone or run a fresh search?",
@@ -72,12 +78,16 @@ const copy = {
     model: "Modello per le prossime richieste", automatic: "Automatico", models: "Carica i modelli",
     checkingModels: "Caricamento dei modelli…", modelAccess: "Il fornitore verifica l’accesso quando invii una richiesta.",
     errors: {
+      unavailable: "Puoi chiedere informazioni sulle attività passate o sui report di archiviazione salvati. Collega il telefono per una nuova misurazione.",
       stopped: "Richiesta interrotta. Modifica la domanda o inviala di nuovo.",
       scanCancelled: "Scansione annullata. Puoi ripetere la ricerca.",
       scanFailed: "Scansione interrotta. Controlla la connessione del telefono e riprova.",
+      fileFailed: "Impossibile aggiornare i file. Controlla i filtri nella scheda File e riprova.",
       oversized: "Riduci la domanda a un massimo di 1.600 caratteri e riprova.",
       malformed: "Risposta illeggibile. Riprova o usa i filtri dei file.",
-      clarify: "Prova una ricerca come «Mostrami i 5 video più grandi» oppure chiedi «Quanto spazio ho libero?».",
+      refusal: "Il modello ha rifiutato la domanda. Riformulala o usa i filtri dei file.",
+      model_unavailable: "Modello non disponibile. Scegli un altro modello per questo account.",
+      clarify: "Prova una ricerca come «Mostrami i 5 video più grandi» oppure seleziona i file manualmente in File.",
       content: "Non posso riconoscere il contenuto di foto o video. Mantieni gli altri criteri e specifica un nome di file da cercare. Nessun contenuto è stato condiviso.",
       message: "La data del file non prova quando è arrivato il messaggio. Prova la data del file dell’app.",
       unrecoverable: "Non posso verificare esattamente quei file. Vuoi ricollegare il telefono o ripetere la ricerca?",
@@ -116,15 +126,19 @@ function PhoneAssistant({ serial, language, title, report, measuredAt, goals }: 
   const [model, setModel] = useState("");
   const budget = useAssistantBudget();
   const [draft, setQuestion] = useState("");
-  const [meaning, setMeaning] = useState<string>();
+  const [meaning, setMeaning] = useState<PhraseDraft>();
+  const [editable, setEditable] = useState<{ question: string; previous?: string; snapshot: Goals["snapshot"]["current"];
+    fields: NonNullable<AssistantResult["editable_filters"]> }>();
   const [disclosure, setDisclosure] = useState<Disclosure>();
   const [clarification, setClarification] = useState<Clarification>();
   const [error, setError] = useState("");
+  const [scanCause, setScanCause] = useState("");
   const [phase, setPhase] = useState<"interpreting" | "investigating" | "loading">("interpreting");
   const [replyLanguage, setReplyLanguage] = useState(language);
   const requestId = useRef<string | undefined>(undefined);
   function interrupt() {
     setMeaning(undefined);
+    setEditable(undefined);
     setDisclosure(undefined);
     setClarification(undefined);
     const id = requestId.current;
@@ -137,6 +151,7 @@ function PhoneAssistant({ serial, language, title, report, measuredAt, goals }: 
     interrupt();
     goals?.stop();
     setBusy(undefined);
+    goals?.setPreviousResults(!!goals.snapshot.current.visible);
     setError("stopped");
   }
   const [reply, setReply] = useState<{ measurement: string; result: AssistantResult }>();
@@ -160,6 +175,8 @@ function PhoneAssistant({ serial, language, title, report, measuredAt, goals }: 
   const login = useRef(false);
   const accountChosen = useRef(false);
   const current = JSON.stringify([measuredAt, report]);
+  const sameDisclosure = disclosure && (disclosure.measurement === current ||
+    (disclosure.snapshot && disclosure.shared.free_bytes == null && disclosure.shared.total_bytes == null));
   const latestMeasurement = useRef(current);
   useLayoutEffect(() => { latestMeasurement.current = current; }, [current]);
   const answer = reply && (reply.measurement === current || reply.result.proposal) ? reply.result : undefined;
@@ -188,6 +205,7 @@ function PhoneAssistant({ serial, language, title, report, measuredAt, goals }: 
   }
 
   function changeBilling(next: Billing) {
+    setClarification(undefined);
     setDisclosure(undefined);
     accountChosen.current = true;
     if (!operator) localStorage.setItem("codexPaused", "yes");
@@ -202,9 +220,11 @@ function PhoneAssistant({ serial, language, title, report, measuredAt, goals }: 
   }
 
   async function submit(action: "connect" | "models" | "explain", consent?: string, choice?: string,
-    revisit?: string, review?: FileMeasurement["view"]) {
-    const question = revisit ?? choice ?? draft;
+    revisit?: string, review?: FileMeasurement["view"], resume = false) {
+    const interpretation = choice && clarification?.interpretation || undefined;
+    const question = interpretation ? clarification!.question : revisit ?? choice ?? draft;
     if (busy === "connect" || busy === "models" || conversation.loading) return;
+    if (action === "explain" && budget.pending?.reason && question === budget.pending.question && !resume && !consent) return;
     if (action === "explain" && !question.trim()) {
       setPanel("setup");
       return;
@@ -218,16 +238,19 @@ function PhoneAssistant({ serial, language, title, report, measuredAt, goals }: 
       // Keep the last valid file list on failure, never its response above a new question.
       setLocal(undefined);
       setReply(undefined);
-      // Retrying the same provider question keeps its token receipt, even on model rejection.
-      if (!budget.pending && budget.details?.shared?.question !== question) budget.local();
+      budget.begin(id);
       requestId.current = id;
     }
-    const respondingIn = id ? questionLanguage(question, language) : language;
+    let respondingIn = id ? questionLanguage(question, language) : language;
     setReplyLanguage(respondingIn);
     const active = () => version === conversation.revision.current && id === requestId.current;
     const start = action === "explain" && goals?.snapshot.current;
-    const changed = () => (start && start !== goals?.snapshot.current) ||
-      (id && (latestMeasurement.current !== current || (serial && report && report.serial !== serial)));
+    // A file proposal, clarification or local investigation does not use
+    // the capacity reading. Check that reading only for answers based on it.
+    const changed = (result?: AssistantResult) => (start && start !== goals?.snapshot.current) ||
+      (id && serial && report && report.serial !== serial) ||
+      (id && (result?.status === "answered" || result?.shared?.free_bytes != null || result?.shared?.total_bytes != null) &&
+        latestMeasurement.current !== current);
     setError("");
     setPhase("interpreting");
     setBusy(action);
@@ -244,14 +267,14 @@ function PhoneAssistant({ serial, language, title, report, measuredAt, goals }: 
     }
     try {
       const limits = id ? budget.options(question, current, start || undefined) : {};
-      if (choice && (!clarification || clarification.snapshot !== start)) throw "stale";
+      if (choice && (!clarification || clarification.snapshot !== start || (interpretation && draft !== question))) throw "stale";
       if (consent && (disclosure?.id !== consent || disclosure.snapshot !== start ||
-          disclosure.measurement !== current || disclosure.question !== question)) throw "stale";
+          !sameDisclosure || disclosure.question !== question)) throw "stale";
       if (id && (question.length > 3200 || Array.from(question).length > 1600)) throw "oversized";
       if (id && /[\p{Cc}\p{Cf}\p{Cs}]/u.test(question)) throw "invalid";
       if (start && start.busy) throw "stale";
       if (review && (local?.status !== "investigated" || local.snapshot !== start)) throw "stale";
-      const saved = review ? { status: "revisit" as const, view: review } : action === "explain" && (serial || !report)
+      const saved = interpretation ? undefined : review ? { status: "revisit" as const, view: review } : action === "explain" && (serial || !report)
         ? await conversation.ask(question, !!goals || !!report && !report.historical).catch(reason => { throw reason === "unrecoverable" ? reason : "invalid"; }) : undefined;
       if (!active()) return;
       if (changed()) throw "stale";
@@ -294,16 +317,23 @@ function PhoneAssistant({ serial, language, title, report, measuredAt, goals }: 
         }
       }
       if (saved?.status === "unhandled" && saved.investigating) setPhase("investigating");
-      else if (id && connected) setPhase("loading");
-      const result = await requestAssistant(provider, billing, key.current,
-        start ? { action: "propose", online: connected, question, report: report!, model: model || undefined, consent, ...limits,
+      else if (id && connected && !interpretation) setPhase("loading");
+      const previous = consent ? disclosure?.previous :
+        editable?.question === question && editable.snapshot === start ? editable.previous :
+        !clarification?.interpretation && clarification?.snapshot === start ? clarification?.question : undefined;
+      let result = await requestAssistant(provider, billing, key.current,
+        start ? { action: "propose", online: connected && !interpretation, interpretation, question, report: report!, model: model || undefined, consent, ...limits,
           criteria: start.criteria, selection_count: start.count, visible_count: start.visibleCount,
-          same_set: start.sameSet, previous_question: clarification?.snapshot === start ? clarification.question : undefined }
+          same_set: start.sameSet, previous_question: previous }
           : action === "explain" ? { action, question, report: report!, model: model || undefined, consent, ...limits } : { action }, id);
-      if (!active()) return;
-      if (changed()) throw "stale";
       if (!result || typeof result.status !== "string") throw "malformed";
-      if ((!start || connected) && (result.provider !== provider || result.billing !== billing)) throw "invalid";
+      if (interpretation) {
+        if (result.shared || result.provider || result.billing || result.proposal?.action !== interpretation.action) throw "stale";
+      } else if ((!start || connected) && (result.provider !== provider || result.billing !== billing)) throw "invalid";
+      const usage = id && version === conversation.revision.current
+        ? budget.account(id, result, question, !active() || !!changed(result)) : undefined;
+      if (!active()) return;
+      if (changed(result)) throw "stale";
       if (action === "connect" && result.status === "connected") {
         if (!operator) localStorage.setItem("codexPaused", billing === "plan" ? "no" : "yes");
         setConnected(true);
@@ -319,9 +349,47 @@ function PhoneAssistant({ serial, language, title, report, measuredAt, goals }: 
           setModel("");
         }
       } else if (action === "explain") {
-        if (budget.account(result, question, current, start || undefined)) {
+        if (result.editable_filters && start && !result.proposal) {
+          if (choice) setQuestion(value => value || question);
+          setEditable({ question, previous, snapshot: start, fields: result.editable_filters });
+        }
+        if (budget.paused(result, question, current, start || undefined, usage)) {
           setReply(undefined);
           setLocal(undefined);
+          return;
+        }
+        // Only the local parser may supply the next turn or its choices.
+        if (result.shared && (result.previous_question || result.choices)) throw "malformed";
+        if (result.status === "filters" || result.verified_filters) {
+          // A receipt can contain public filters only. Re-submit those locally,
+          // keeping the exact original turn. Never merge a shared draft.
+          const verified = result.verified_filters;
+          if (!start || !report || !consent || result.status !== "filters" || !verified ||
+              !/^[0-9a-f]{64}$/.test(verified.binding) || !verified.criteria ||
+              result.proposal || result.interpretation || !result.shared ||
+              result.shared.question !== disclosure?.shared.question) throw "malformed";
+          setPhase("interpreting");
+          result = await requestAssistant(provider, billing, "", {
+            action: "propose", online: false, question, report, previous_question: previous,
+            criteria: start.criteria, selection_count: start.count, visible_count: start.visibleCount,
+            same_set: start.sameSet, verified_filters: verified,
+          }, id);
+          if (!active()) return;
+          const localDraft = result.proposal;
+          if (changed(result) || result.shared || result.provider || result.billing || result.status !== "proposed" ||
+              localDraft?.action !== "prepare" || !["copy", "move"].includes(localDraft.operation) ||
+              !localDraft.criteria || localDraft.scope || localDraft.delete_category || localDraft.target_bytes) throw "stale";
+        }
+        const context = result.previous_question ?? question;
+        if (!validAnswer(context) || Array.from(context).length > 1600) throw "malformed";
+        if (result.response_language === "it" || result.response_language === "en") {
+          respondingIn = result.response_language;
+          setReplyLanguage(respondingIn);
+        }
+        if (result.interpretation) {
+          if (!start || result.status !== "clarify" || result.reason !== "unverified_meaning" ||
+              result.choices || result.previous_question || result.proposal) throw "malformed";
+          setClarification({ snapshot: start, question, ...checkMeaning(result.interpretation, respondingIn) });
           return;
         }
         if (start && (result.status === "clarify" || result.status === "content") && result.choices) {
@@ -329,8 +397,13 @@ function PhoneAssistant({ serial, language, title, report, measuredAt, goals }: 
               result.choices.some(item => !validAnswer(item?.label) || !validAnswer(item?.reply))) throw "malformed";
           setReply(undefined);
           setLocal(undefined);
-          setClarification({ snapshot: start, question, answer: result.answer, choices: result.choices });
+          setClarification({ snapshot: start, question: context, answer: result.answer, choices: result.choices });
           setQuestion(value => value === question ? "" : value);
+          await record(result.answer);
+          return;
+        }
+        if (start && result.status === "clarify" && !result.shared && validAnswer(result.answer)) {
+          setLocal({ status: "measurement", answer: result.answer });
           await record(result.answer);
           return;
         }
@@ -345,10 +418,12 @@ function PhoneAssistant({ serial, language, title, report, measuredAt, goals }: 
           return;
         }
         if (result.status === "preview") {
-          if (!connected || !result.disclosure_id || !result.recipient || !result.shared || !validAnswer(result.shared.question) ||
+          if (!connected || !result.disclosure_id || !result.recipient ||
+              result.recipient !== (provider === "codex" ? "api.openai.com" : "api.anthropic.com") ||
+              !result.shared || !validAnswer(result.shared.question) ||
               (result.model ?? "") !== model) throw "malformed";
           setDisclosure({ id: result.disclosure_id, host: result.recipient, shared: result.shared, measurement: current,
-            snapshot: start || undefined, question });
+            snapshot: start || undefined, question, previous });
           return;
         }
         if (start && goals && result.status === "proposed" && result.proposal) {
@@ -357,15 +432,16 @@ function PhoneAssistant({ serial, language, title, report, measuredAt, goals }: 
             setPanel("setup");
             return;
           }
-          const measurement = await goals.accept(start, question, result.proposal, undefined, result.learned);
+          const measurement = await goals.accept(start, context, result.proposal, measuredView(result, serial), result.learned);
           if (!active()) return;
-          if (!operator && !conversation.temporary && !result.learned && !clarification &&
+          if (!operator && !conversation.temporary && !result.learned && (!clarification || interpretation?.action === "show") &&
               "criteria" in result.proposal && result.proposal.criteria && !result.proposal.criteria.name &&
-              ["show", "total", "select", "prepare"].includes(result.proposal.action)) setMeaning(question);
+              ["show", "total", "select", "prepare"].includes(result.proposal.action)) {
+            setMeaning({ question, criteria: interpretation?.criteria });
+          }
           setQuestion(value => value === question ? "" : value);
           if (measurement) {
-            const text = fileAnswer(measurement, result.proposal.action === "measure" && clarification ?
-              questionLanguage(clarification.question, respondingIn) : respondingIn);
+            const text = fileAnswer(measurement, respondingIn);
             if (result.shared) {
               setLocal(undefined);
               setReply({ measurement: current, result: { ...result, answer: text } });
@@ -379,7 +455,7 @@ function PhoneAssistant({ serial, language, title, report, measuredAt, goals }: 
         } else if (result.status === "answered") {
           if (!validAnswer(result.answer)) throw "malformed";
         } else {
-          throw result.status === "proposed" ? "malformed" : result.status;
+          throw result.status === "proposed" ? "malformed" : result.failure ?? result.status;
         }
         setLocal(undefined);
         if (result.status === "answered" || result.shared) {
@@ -392,6 +468,12 @@ function PhoneAssistant({ serial, language, title, report, measuredAt, goals }: 
     } catch (reason) {
       if (!active()) return;
       if (reason === "kept") return;
+      if (id && start && start === goals?.snapshot.current && start.visible) goals.setPreviousResults(true);
+      if (reason instanceof ScanFailure) {
+        setScanCause(failureReason(reason.cause, respondingIn));
+        setError("scanFailed");
+        return;
+      }
       if (reason === "stale" || changed()) budget.dismiss();
       if (changed() && !["stopped", "unrecoverable", "scanCancelled", "scanFailed"].includes(String(reason))) {
         setError("stale");
@@ -403,7 +485,7 @@ function PhoneAssistant({ serial, language, title, report, measuredAt, goals }: 
         setConnected(false);
         key.current = "";
       }
-      const code = typeof reason === "string" && (Object.hasOwn(t.errors, reason) || reason === "unavailable") ? reason : "network";
+      const code = typeof reason === "string" && Object.hasOwn(t.errors, reason) ? reason : "network";
       setError(code);
       if (id && snapshot && !accountUnavailable && !["private", "invalid", "unavailable"].includes(code)) {
         await record(copy[respondingIn].errors[code as keyof typeof t.errors]);
@@ -418,12 +500,11 @@ function PhoneAssistant({ serial, language, title, report, measuredAt, goals }: 
   }
 
   const interpreting = t[phase];
-  const sameReceipt = budget.details?.status === "answered" && budget.details.shared?.question === draft;
   const replacement = goals?.replacement === "ask" ? copy[goals.request?.question ? replyLanguage : language] : undefined;
   const progress = replacement || goals?.partial ? undefined : goals?.progress ? t[goals.progress] : busy === "explain" ? interpreting : undefined;
   const setupTitle = connected ? providerName + " · " + (billing === "plan" ? t.connected : t.configured) : t.setup;
   const panelTitle = panel === "privacy" ? t.privacy : setupTitle;
-  const alert = error && <p role="alert">{error === "unavailable" ? conversation.t.unavailable : copy[replyLanguage].errors[error as keyof typeof t.errors]}</p>;
+  const alert = error && <p role="alert">{copy[replyLanguage].errors[error as keyof typeof t.errors]}{error === "scanFailed" && " " + scanCause}</p>;
   return <header className="toolbar assistant" onKeyDown={event => {
     if (event.key === "Escape" && !busy) setPanel(undefined);
   }}>
@@ -502,24 +583,39 @@ function PhoneAssistant({ serial, language, title, report, measuredAt, goals }: 
     <form className="goal" autoComplete="off" data-working={progress && !draft ? true : undefined} onSubmit={event => { event.preventDefault(); void submit("explain"); }}>
       <Sparkles size={21} />
       <input placeholder={progress ? "" : t.prompt} aria-label={t.prompt} value={draft}
-        onChange={event => { setDisclosure(undefined); budget.dismiss(); setQuestion(event.target.value); }} />
+        onChange={event => {
+          if (clarification?.interpretation) setClarification(undefined);
+          setEditable(undefined);
+          setDisclosure(undefined);
+          budget.dismiss();
+          setQuestion(event.target.value);
+        }} />
       <span className="request-progress" role="status" aria-atomic="true">
         {progress && <><LoaderCircle size={17} aria-hidden="true" />{progress}</>}
       </span>
       {progress && <button type="button" className="stop-request" onClick={stop}><Square size={15} />{t.stop}</button>}
       <button className="primary" aria-label={t.send} disabled={busy === "connect" || busy === "models" || conversation.loading || !draft.trim()}><ArrowUp size={19} /></button>
     </form>
-    {clarification && clarification.snapshot === goals?.snapshot.current &&
+    {clarification && (!clarification.interpretation || clarification.question === draft) && clarification.snapshot === goals?.snapshot.current &&
       <AssistantClarification question={clarification} cancel={t.cancel} dismiss={() => setClarification(undefined)}
         choose={reply => void submit("explain", undefined, reply)} />}
-    {disclosure && disclosure.question === draft && disclosure.measurement === current &&
+    {disclosure && disclosure.question === draft && sameDisclosure &&
       disclosure.snapshot === goals?.snapshot.current &&
       <AssistantDisclosure language={replyLanguage} host={disclosure.host} shared={disclosure.shared}
         recipient={[provider === "codex" ? "OpenAI · Codex" : "Anthropic · Claude", mode, model || t.automatic].join(" · ")}
         decline={() => setDisclosure(undefined)} allow={() => void submit("explain", disclosure.id)} />}
+    {editable && !busy && !disclosure && editable.question === draft && editable.snapshot === goals?.snapshot.current &&
+      <div className="assistant-actions">
+        <button onClick={() => {
+          goals.editFilters(editable.fields);
+          setEditable(undefined);
+          setError("");
+          budget.dismiss();
+        }}>{replyLanguage === "it" ? "Modifica i filtri" : "Edit filters"} · {filterSummary(editable.fields, replyLanguage).join(" · ")}</button>
+      </div>}
     {budget.pending && !busy && !disclosure && budget.pending.question === draft &&
       <AssistantPause pending={budget.pending} language={replyLanguage} cancel={t.cancel} dismiss={budget.dismiss}
-        resume={() => void submit("explain")} />}
+        resume={() => void submit("explain", undefined, undefined, undefined, undefined, true)} />}
     {goals?.partial && <section className="plan-replacement" role="alert">
       <span>{fileAnswer(goals.partial.measurement, replyLanguage, true)} {gapDescription(goals.partial.measurement, replyLanguage)}</span>
       <div className="assistant-actions">
@@ -559,7 +655,7 @@ function PhoneAssistant({ serial, language, title, report, measuredAt, goals }: 
       <button aria-label={t.close} onClick={() => { budget.local(); setReply(undefined); }}><X size={16} /></button>
       <strong>{answer.provider === "codex" ? "Codex" : "Claude"}</strong><p>{answer.answer}</p>
     </div>}
-    {(answer || local || clarification || budget.pending || budget.details?.status === "proposed" || sameReceipt) &&
-      <AssistantUsage answer={budget.details} session={budget.session} language={language} />}
+    {(answer || local || clarification || budget.pending || budget.details || budget.session) &&
+      <AssistantUsage answer={budget.details} session={budget.session} attempts={budget.attempts} language={language} />}
   </header>;
 }

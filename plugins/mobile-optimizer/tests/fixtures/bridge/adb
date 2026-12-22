@@ -1,13 +1,22 @@
 #!/usr/bin/env python3
 """Simulated phone shared between the CLI and the native bridge tests."""
 
+import json
 import os
 import shlex
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-from fakes import DF_OUTPUT, FIXTURES, PREVIEW_PHOTO, FakePhone, fixture, preview_png
+from fakes import (
+    DF_OUTPUT,
+    FIXTURES,
+    MODIFIED,
+    PREVIEW_PHOTO,
+    FakePhone,
+    fixture,
+    preview_png,
+)
 
 args = sys.argv[1:]
 state = os.environ["FAKE_ADB_STATE"]
@@ -23,8 +32,12 @@ transfer_scan = mode in {
     "references",
     "camera-copy",
     "calendar",
+    "structured",
 }
-if mode == "calendar":
+if mode == "structured":
+    scenario = json.loads(fixture("structured-requests/phone.json"))
+    transfer = FakePhone({f["path"]: b"x" * f["size"] for f in scenario["files"]})
+elif mode == "calendar":
     transfer = FakePhone(
         {
             **{
@@ -134,6 +147,19 @@ elif (
 ):
     command = args[3]
     if command.startswith("content query "):
+        if mode == "structured" and "datetaken" in command:
+            from datetime import datetime
+
+            for i, file in enumerate(scenario["files"]):
+                if day := file.get("captured"):
+                    stamp = (
+                        int(datetime.fromisoformat(day + "T12:00:00").timestamp())
+                        * 1000
+                    )
+                    print(
+                        f"Row: {i} datetaken={stamp}, _size={file['size']}, "
+                        f"date_modified={MODIFIED}, _data={file['path']}"
+                    )
         if mode == "photos" and "datetaken" in command:
             for i, size in enumerate((10, 11)):
                 print(
@@ -176,6 +202,8 @@ elif (
             )
         elif transfer_scan:
             print(transfer._list("/sdcard/"), end="")
+            if mode == "structured":
+                print(f"find: {scenario['gap']}: Permission denied", file=sys.stderr)
             if mode == "camera-copy":
                 print("find: /sdcard/Restricted: Permission denied", file=sys.stderr)
         elif os.environ.get("FAKE_SCAN") == "large":

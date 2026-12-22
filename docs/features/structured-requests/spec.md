@@ -1,6 +1,10 @@
 # Structured requests for Mobile Optimizer
 
-**Status:** ready-for-agent
+**Status:** in-progress
+
+The [baseline](baseline.md), [automated evaluation](evaluation.md) and
+[live acceptance record](acceptance.md) distinguish implementation
+coverage from the remaining [release checks](issues/16-acceptance.md).
 
 ## Problem Statement
 

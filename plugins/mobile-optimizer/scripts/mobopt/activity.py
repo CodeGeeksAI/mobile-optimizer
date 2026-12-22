@@ -74,12 +74,13 @@ def normalize(entry, plans=None):
     if outcome in FAILURES:
         status = "failed"
     elif outcome == "partial" or (
-        entry["action"] == "move"
+        entry["action"] in {"move", "trash"}
+        and outcome in SUCCESS
         and removal in {"retained", "refused", "uncertain", "missing"}
     ):
         status = "partial"
     elif (
-        entry["action"] == "move"
+        entry["action"] in {"move", "trash"}
         and removal is None
         and outcome in {"copied", "archived"}
     ):

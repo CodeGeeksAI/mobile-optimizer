@@ -35,7 +35,7 @@ function Workspace({ connection }: { connection: ReturnType<typeof useConnection
     if (next !== "storage" && (next !== "overview" || connection.result.status === "ready")) setStorage(undefined);
     show(next);
   }
-  const goals = useGoals(committedView, setView, filesOpened);
+  const goals = useGoals(setView, filesOpened);
   const view = goals.request && goals.request.proposal.action !== "total" ? "files" : committedView;
   const preferences = usePreferences();
   const { language } = preferences;
@@ -76,7 +76,7 @@ function Workspace({ connection }: { connection: ReturnType<typeof useConnection
           phone_name: connection.profile?.name, phone_model: phone?.model,
           measured_at: storage.measured_at, historical: !phone,
           files: { status: storage.files.status, categories: storage.files.categories },
-        } : phone && view !== "storage" ? {
+        } : phone ? {
           serial: phone.serial, total_bytes: phone.total, free_bytes: phone.free,
           phone_name: connection.profile?.name, phone_model: phone.model,
         } : undefined} />

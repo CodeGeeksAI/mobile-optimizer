@@ -11,7 +11,7 @@ type Outcome = "removed" | "refused" | "ready" | "changed" | "missing" | "copied
   | "unavailable" | "full" | "unverified" | "pending";
 type Removal = "retained" | "removed" | "missing" | "uncertain" | "refused";
 export type Deletion = {
-  phone_free_before: number | null; phone_free_after: number | null;
+  phone_free_before: number | null; phone_free_after: number | null; measured_change_bytes?: number | null;
   serial: string; mode: Mode; plan: string; status: "preview" | "complete" | "partial";
   after_transfer?: string | null;
   count: number; bytes: number; removed: number; outstanding: number;
@@ -30,6 +30,7 @@ export const deletionLabels = {
     collision: "Name taken", unavailable: "Check the phone and trash disk", full: "Not enough space in trash",
     unverified: "Verification failed", pending: "Pending", removed: "Removed", refused: "Removal refused",
     retained: "Original retained", uncertain: "Removal unconfirmed", outstanding: "Outstanding",
+    observed: "Measured change in free space", unknown: "Unavailable", incomplete: "Deletion incomplete",
     approve: "I approve removal of these files, including media.", confirm: "Move to local trash",
     cancel: "Cancel", close: "Done", files: "files", free: "Free on computer", working: "Checking files…",
     failure: "Check the phone and trash folder, then review again.", results: "Deletion results",
@@ -44,6 +45,7 @@ export const deletionLabels = {
     collision: "Nome occupato", unavailable: "Controlla il telefono e il disco del cestino", full: "Spazio insufficiente nel cestino",
     unverified: "Verifica fallita", pending: "In attesa", removed: "Rimossi", refused: "Rimozione rifiutata",
     retained: "Originale conservato", uncertain: "Rimozione non confermata", outstanding: "Da completare",
+    observed: "Variazione misurata dello spazio libero", unknown: "Non disponibile", incomplete: "Eliminazione incompleta",
     approve: "Approvo la rimozione di questi file, inclusi quelli multimediali.", confirm: "Sposta nel cestino locale",
     cancel: "Annulla", close: "Fine", files: "file", free: "Spazio libero sul computer", working: "Verifica dei file…",
     failure: "Controlla il telefono e la cartella del cestino, poi rivedi il piano.", results: "Esito dell’eliminazione",
@@ -65,9 +67,11 @@ export function DeletionSummary({ language, report }: { language: Language; repo
       {!permanent && report.free_bytes !== null && <small>{t.free} · {size(report.free_bytes, language)}</small>}
       {blocked && <small role="alert">{report.free_bytes === null ? t.unavailable : t.full}</small>}
       {!preview && <strong>{t.removed} · {report.removed} / {t.outstanding} · {report.outstanding}</strong>}
+      {report.status === "partial" && <small role="alert">{t.incomplete}</small>}
+      {!preview && <small>{t.observed} · {report.measured_change_bytes == null ? t.unknown : size(report.measured_change_bytes, language)}</small>}
       <ul>{report.items.map(item => <li key={item.id}>
         {item.path}<small>{size(item.size, language)} · {t[item.outcome]}</small>
-        {item.removal && item.removal !== "removed" && item.removal !== "missing" && <strong>{t[item.removal]}</strong>}
+        {item.removal && item.removal !== "removed" && item.removal !== item.outcome && <strong>{t[item.removal]}</strong>}
       </li>)}</ul>
   </>;
 }

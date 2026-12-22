@@ -7,13 +7,15 @@ import re
 import sys
 
 from mobopt import sessions
+from mobopt.android import file_dates
 from mobopt.android.browser import file_id, public_path
+from mobopt.android.file_filters import classify
 from mobopt.errors import OptimizerError
 from mobopt.render import BYTES, Column, Report, Table, human_size
 
 STATUSES = {"scanning", "complete", "partial", "cancelled", "failed"}
 BULK = {"select-matching", "add-matching", "narrow"}
-ACTIONS = BULK | {"mark", "unmark", "clear", "undo", "show"}
+ACTIONS = BULK | {"mark", "unmark", "clear", "undo", "show", "for-removal"}
 
 
 def require(
@@ -59,12 +61,40 @@ def totals(files):
     return dict(count=len(files), bytes=bytes_)
 
 
-def snapshot(serial, data):
+def needs_review(snapshot):
+    """Only an individual mark can include an ambiguous image in a removal."""
+    manual = set(snapshot["manual"])
+    uncertain = []
+    for file in snapshot["files"]:
+        identity = file["id"]
+        if identity in manual:
+            continue
+        captured = identity in snapshot["captured_ms"]
+        if "photo" in classify(file["path"], captured=captured)["uncertain"]:
+            uncertain.append(identity)
+    return uncertain
+
+
+def snapshot(serial, data, *, removal=False):
     require(isinstance(data, dict))
     files = exact_files(serial, data["files"])
     excluded = data["excluded"]
     require(isinstance(excluded, list) and all(valid_id(value) for value in excluded))
     require(not files.keys() & set(excluded))
+    manual = data.get("manual", [])
+    require(isinstance(manual, list) and all(valid_id(value) for value in manual))
+    require(set(manual) <= files.keys())
+    aside = data.get("set_aside", [])
+    require(isinstance(aside, list) and all(valid_id(value) for value in aside))
+    require(not set(aside) & (files.keys() | set(excluded)))
+    captured = data.get("captured_ms", {})
+    require(isinstance(captured, dict) and captured.keys() <= files.keys())
+    for stamp in captured.values():
+        require(
+            type(stamp) is int
+            and 0 < stamp < 10**15
+            and file_dates.local_day(stamp // 1000)
+        )
     scope = data["scope"]
     if scope is not None:
         require(isinstance(scope, dict))
@@ -74,7 +104,20 @@ def snapshot(serial, data):
             and measured(scope.get("count"))
         )
         scope = dict(count=scope["count"], status=scope["status"])
-    return dict(files=list(files.values()), excluded=sorted(set(excluded)), scope=scope)
+    result = dict(
+        files=list(files.values()),
+        excluded=sorted(set(excluded)),
+        scope=scope,
+        manual=sorted(set(manual)),
+        captured_ms=captured,
+        set_aside=sorted(set(aside)),
+    )
+    if removal:
+        require(
+            not needs_review(result),
+            "use files select with action for-removal and review uncertain images individually",
+        )
+    return result
 
 
 def edit(request, expected_serial=None):
@@ -89,10 +132,12 @@ def edit(request, expected_serial=None):
     action = request.get("action")
     require(
         isinstance(action, str) and action in ACTIONS,
-        "choose mark, unmark, select-matching, add-matching, narrow, clear, undo or show",
+        "choose mark, unmark, select-matching, add-matching, narrow, for-removal, clear, undo or show",
     )
     supplied = request.get("selection")
-    current = dict(files=[], excluded=[], scope=None)
+    current = dict(
+        files=[], excluded=[], scope=None, manual=[], captured_ms={}, set_aside=[]
+    )
     previous = None
     if supplied is not None:
         require(
@@ -113,46 +158,80 @@ def edit(request, expected_serial=None):
 
     files = {file["id"]: file for file in current["files"]}
     excluded = set(current["excluded"])
+    manual = set(current["manual"])
+    captured = current["captured_ms"].copy()
+    aside = set(current["set_aside"])
     scope = current["scope"]
     identity = request.get("id")
     if action in {"mark", "unmark"}:
         require(valid_id(identity), "specify an exact file identity")
     if action == "mark":
         require(identity in candidates, "include the file from this phone's scan")
-        files.setdefault(identity, candidates[identity])
+        files[identity] = candidates[identity]
+        manual.add(identity)
         excluded.discard(identity)
     elif action == "unmark" and identity in files:
         del files[identity]
         excluded.add(identity)
     elif action in {"select-matching", "add-matching"}:
         # Freeze the set reviewed at this point, even when a scan is still running.
-        matches = {
-            key: files.get(key, file)
-            for key, file in candidates.items()
-            if key not in excluded
-        }
+        matches = {key: file for key, file in candidates.items() if key not in excluded}
         if action == "add-matching":
             files.update(matches)
             if not scope or scope["status"] == "complete":
                 scope = dict(count=len(files), status=status)
         else:
             files = matches
+            aside.clear()
             scope = dict(count=len(candidates), status=status)
     elif action == "narrow":
         files = {
             key: file for key, file in files.items() if file == candidates.get(key)
         }
+    elif action == "for-removal":
+        for key in needs_review(current):
+            del files[key]
+            aside.add(key)
     elif action == "clear":
         files.clear()
         excluded.clear()
+        aside.clear()
         scope = None
 
-    updated = dict(files=list(files.values()), excluded=sorted(excluded), scope=scope)
+    if action in {"mark", "select-matching", "add-matching"}:
+        # A path is not a version. Never inherit a mark or capture timestamp
+        # when a new scan supplies a replacement at a previously marked path.
+        original = {file["id"]: file for file in current["files"]}
+        for entry in request["files"]:
+            key = entry["id"]
+            if key not in files or (action == "mark" and key != identity):
+                continue
+            if original.get(key) != files[key] and action != "mark":
+                manual.discard(key)
+            captured.pop(key, None)
+            stamp = entry.get("captured_ms")
+            if stamp is not None:
+                require(
+                    type(stamp) is int
+                    and 0 < stamp < 10**15
+                    and file_dates.valid_day(entry.get("captured"))
+                    and file_dates.local_day(stamp // 1000) == entry["captured"]
+                )
+                captured[key] = stamp
+    updated = dict(
+        files=list(files.values()),
+        excluded=sorted(excluded),
+        scope=scope,
+        manual=sorted(manual & files.keys()),
+        set_aside=sorted(aside - files.keys()),
+        captured_ms={key: stamp for key, stamp in captured.items() if key in files},
+    )
     if action == "undo" and previous is not None:
         updated, previous = previous, None
     elif updated != current:
         previous = current
     data = dict(serial=serial, previous=previous, **updated, **totals(updated["files"]))
+    data["needs_review"] = needs_review(updated)
     if status is not None:
         data["matching"] = dict(status=status, **totals(list(candidates.values())))
     return data

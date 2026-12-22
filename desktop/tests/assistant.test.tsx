@@ -108,7 +108,9 @@ test("model selection affects future requests and keeps reported model and sessi
     if (request.action === "models") return { billing, provider, status: "available",
       models: [{ id: "sample", name: "Sample model" }, { id: "locked", name: "Locked model" }] };
     models.push(request.model);
-    if (request.model === "locked") return { billing, provider, status: "rejected" };
+    if (request.model === "locked") return { billing, provider, status: "rejected", requested_model: "locked",
+      shared: { question: request.question }, usage: { input_tokens: null, output_tokens: null, total_tokens: null },
+      budget: { calls: 1, tokens: 1300, wait_ms: 500 } };
     return { billing, provider, status: "answered", answer: "Ten bytes free.", model: `${request.model ?? "default"}-snapshot`,
       shared: { question: request.question, total_bytes: 100, free_bytes: 10, coverage: "partial" },
       usage: { input_tokens: 15, output_tokens: 5, total_tokens: 20 }, estimated_cost_usd: null };
@@ -137,8 +139,10 @@ test("model selection affects future requests and keeps reported model and sessi
   await user.selectOptions(select(), "locked");
   await user.click(screen.getByLabelText("Send question"));
   expect(screen.getByRole("alert").textContent).toContain("selected model");
-  expect(screen.getByText("sample-snapshot")).toBeTruthy();
-  expect(screen.getByRole("row", { name: "Total tokens 20 40" })).toBeTruthy();
+  expect(screen.queryByText("sample-snapshot")).toBeNull();
+  expect(screen.getByText("locked")).toBeTruthy();
+  expect(screen.getByRole("row", { name: "Total tokens Unavailable Unavailable" })).toBeTruthy();
+  expect(screen.getByRole("row", { name: "Total including estimates 1,300 1,340" })).toBeTruthy();
   expect(models).toEqual([undefined, "sample", "locked"]);
 });
 
@@ -149,7 +153,8 @@ test("a measurement replaced during the provider wait invalidates the response",
     if (command === "codex_status") return { status: "connected" };
     expect(command).toBe("assistant_request");
     await wait;
-    return { provider: "codex", billing: "plan", status: "answered", answer: "Stale measurement" };
+    return { provider: "codex", billing: "plan", status: "answered", answer: "Stale measurement",
+      shared: { question: "How much free space?" }, usage: { input_tokens: 9, output_tokens: 5, total_tokens: 14 } };
   });
   const user = userEvent.setup();
   const ui = render(<Assistant title="Storage" language="en" report={report} />);
@@ -160,6 +165,10 @@ test("a measurement replaced during the provider wait invalidates the response",
   await act(async () => release());
   expect((await screen.findByRole("alert")).textContent).toContain("view has changed");
   expect(screen.queryByText("Stale measurement")).toBeNull();
+  await user.click(screen.getByText("Request details"));
+  expect(screen.getByRole("row", { name: "Total tokens 14 14" })).toBeTruthy();
+  await user.click(screen.getByText("Session attempts (1)"));
+  expect(await screen.findByText(/Discarded/)).toBeTruthy();
 });
 
 test("Codex return keeps the account visible after reopening Files", async () => {

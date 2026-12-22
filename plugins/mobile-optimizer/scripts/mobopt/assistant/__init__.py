@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 import shutil
 import sys
@@ -13,25 +14,44 @@ from subprocess import SubprocessError
 from mobopt import sessions
 from mobopt.android.file_filters import Criteria
 from mobopt.assistant import (
+    assisted_transfer,
+    candidates,
     capabilities,
     claude,
     codex,
     disclosure,
+    history,
     investigation,
     observations,
     phrases,
     proposals,
     signin,
     space_goal,
+    structured,
     validation,
 )
 from mobopt.assistant.budget import Budget, BudgetLimit, WAIT_MS
-from mobopt.assistant.network import Failure, valid_model
+from mobopt.assistant.network import Failure, usage, valid_model
 from mobopt.errors import OptimizerError
 from mobopt.render import Column, Report, Table, human_size
 
 PROVIDERS = {"codex": codex, "claude": claude}
+FAILURES = {
+    "disconnect": "network",
+    "timeout": "network",
+    "rate_limit": "limit",
+    "malformed": "rejected",
+    "refusal": "rejected",
+    "model_unavailable": "rejected",
+}
 ERRORS = {
+    "disconnect": "The response stream ended early. Check the connection and retry.",
+    "timeout": "The provider timed out. Retry or use local file filters.",
+    "rate_limit": "Too many requests. Wait before retrying on this account.",
+    "malformed": "The response was unreadable. Retry or use local file filters.",
+    "truncated": "The response was cut short. Review the token limit.",
+    "refusal": "The model declined this question. Rephrase it or use local filters.",
+    "model_unavailable": "Choose a model available on this account.",
     "disconnected": "No usable local ChatGPT session. Connect to continue.",
     "credentials": "Connect the selected account or enter its personal API key.",
     "prerequisite": "Check the system browser and OpenSSL installation.",
@@ -134,6 +154,35 @@ def context(payload):
 
 
 def perform(args, payload):
+    transfer = None
+    binding = "verified_filters" in payload
+    if binding and (
+        args.step != "propose"
+        or args.provider
+        or args.billing
+        or args.confirm
+        or payload.keys()
+        - {
+            "question",
+            "previous_question",
+            "report",
+            "criteria",
+            "verified_filters",
+            "selection_count",
+            "visible_count",
+            "same_set",
+            "token_limit",
+            "budget",
+            "api_key",
+            "action",
+            "online",
+        }
+        or payload.get("action", "propose") != "propose"
+        or payload.get("online", False) is not False
+    ):
+        return {"status": "invalid"}
+    if "candidate" in payload:
+        return candidates.host(args, payload)
     if args.step == "status":
         if (args.provider, args.billing) != ("codex", "plan"):
             raise Failure("unsupported")
@@ -162,11 +211,22 @@ def perform(args, payload):
             question, serial, connected and profile, payload
         ):
             return result
+        if saved := history.recorded(
+            serial, question, connected, explicit=not proposing
+        ):
+            return saved.data
         if proposing and (historical or payload.get("connected") is False):
             return capabilities.unavailable(question)
     if proposing:
         current = Criteria(**payload.get("criteria", {}))
         previous = payload.get("previous_question")
+        if "interpretation" in payload:
+            if args.provider or args.billing or args.confirm or previous or not profile:
+                return {"status": "invalid"}
+            catalog = capabilities.catalog(connected=connected, profile=profile)
+            return validation.reviewed(
+                question, payload["interpretation"], current, serial, catalog
+            )
         visible = payload.get("visible_count")
         local = proposals.local(
             question,
@@ -178,10 +238,28 @@ def perform(args, payload):
             if previous is not None
             else None,
         )
+        transfer = assisted_transfer.description(question, local)
+        if binding:
+            if not transfer or not connected or not profile:
+                return {"status": "invalid"}
+            catalog = capabilities.catalog(connected=connected, profile=profile)
+            if not catalog.get("prepare", {}).get("available") or not catalog.get(
+                "files", {}
+            ).get("available"):
+                return {"status": "invalid"}
+            draft = transfer.local(payload["verified_filters"], current, serial)
+            if draft["status"] == "proposed" and "previous_question" in local:
+                draft["previous_question"] = transfer.question
+                draft["response_language"] = local["response_language"]
+            return draft
         if connected and profile and previous is None:
             if learned := phrases.lookup(serial, question, local):
                 return learned
-        if local is not None:
+        if transfer:
+            local["editable_filters"] = transfer.fields
+            if not args.provider or not connected or not profile:
+                return local
+        elif local is not None:
             if (
                 local.get("proposal", {}).get("action") != "explain"
                 or not args.provider
@@ -189,41 +267,66 @@ def perform(args, payload):
                 return local
             proposing = False
         elif not args.provider and not args.billing:
-            return {"status": "clarify"}
+            return {"status": "clarify", "reason": "unfamiliar"}
     if not args.provider or not args.billing:
         raise Failure("invalid")
     if args.provider == "claude" and args.billing != "api":
         raise Failure("unsupported")
+    provider = PROVIDERS[args.provider]
+    model = payload.get("model")
+    schema = None
     if args.step in ("explain", "propose"):
         catalog = capabilities.catalog(connected=connected, profile=profile)
         instruction = observations.INSTRUCTION
         if proposing:
             if not profile or not catalog.get("files", {}).get("available"):
                 return capabilities.unavailable(question)
-            request = validation.request(question, current, catalog)
-            if request is None:
-                return {"status": "clarify"}
-            instruction = validation.instruction(request[0])
-        observations_local = context(payload)
-        if proposing:
-            shared = {"question": observations_local["question"]}
-        elif not capabilities.storage_request(question):
-            return capabilities.redirect(question.casefold())
+            if transfer:
+                tool = catalog.get("prepare", {})
+                if not tool.get("available") or "criteria" not in tool.get(
+                    "inputs", []
+                ):
+                    return local
+                body = transfer.public_text(payload)
+                if not body:
+                    return local
+                shared = {"question": body}
+            else:
+                request = validation.request(question, current, catalog)
+                if request is None:
+                    return {"status": "clarify"}
+                shared = {"question": context(payload)["question"]}
+            instruction = structured.INSTRUCTION
         else:
+            action, _ = proposals.verb(proposals.sentence(question))
+            if action in proposals.OPERATIONS or action == "total":
+                return {"status": "clarify"}
+            observations_local = context(payload)
+            if not capabilities.storage_request(question):
+                return capabilities.redirect(question.casefold())
             shared = observations.for_provider(observations_local)
         budget = Budget.load(payload)
+        if proposing and provider.supports_schema(args.billing, model):
+            schema = structured.SCHEMA
         if budget.correcting:
             if not proposing or not budget.calls:
                 raise Failure("invalid")
             instruction = (
-                "Recheck the action and each exact clause. The previous proposal "
+                "Recheck each constraint. The previous suggestion "
                 "failed local validation. Do not add or omit filters.\n" + instruction
             )
         prompt = instruction + json.dumps(shared, ensure_ascii=False)
         review = disclosure.preview(
-            args, payload, shared, prompt, PROVIDERS[args.provider].HOST
+            args,
+            {**payload, "question": transfer.question} if transfer else payload,
+            shared,
+            prompt,
+            provider.HOST,
+            schema=schema,
         )
         if review:
+            if transfer:
+                review["editable_filters"] = transfer.fields
             return review
     key = payload.get("api_key", "")
     if args.billing == "api" and not (
@@ -237,28 +340,56 @@ def perform(args, payload):
             "status": "connected",
             "client_installed": shutil.which(args.provider) is not None,
         }
-    provider = PROVIDERS[args.provider]
     if args.step == "models":
         return {"status": "available", "models": provider.models(args.billing, key)}
-    model = payload.get("model")
     before = budget.calls
-    measured = None
+    measured = usage(None, None)
     reported = None
     reason = None
+    failure = None
+    requested = model or (provider.API_DEFAULT if args.billing == "api" else None)
+
+    def dispatched(selected):
+        nonlocal requested
+        requested = selected
+        # The desktop owns this private pipe. If Stop kills the child there
+        # will be no final Report. Never put keys, prompts or raw errors here.
+        if os.environ.get("MOBILE_OPTIMIZER_DISPATCH_PIPE") == "1":
+            receipt = dict(
+                budget=budget.state(), requested_model=selected, shared=shared
+            )
+            print(json.dumps(receipt, ensure_ascii=False), file=sys.stderr, flush=True)
+
     try:
         answer, measured = budget.dispatch(
             prompt,
-            lambda output: provider.explain(prompt, args.billing, key, model, output),
+            lambda output: provider.explain(
+                prompt, args.billing, key, model, output, schema, dispatched
+            ),
+            schema_bytes=len(json.dumps(schema)) + 128 if schema else 0,
         )
         reported = answer.get("model")
+        requested = answer.get("requested_model", requested)
+        if answer.get("failure"):
+            raise Failure(answer["failure"])
         if budget.wait_ms >= WAIT_MS:
             raise BudgetLimit("wait")
-        if answer.get("truncated") or budget.tokens > budget.token_limit:
+        if answer.get("truncated"):
+            failure = "truncated"
+            raise BudgetLimit("tokens")
+        if budget.tokens > budget.token_limit:
             raise BudgetLimit("tokens")
         reply = checked_text(answer.get("answer"), 64000, "rejected")
         if proposing:
-            result = validation.validated_reply(request, reply, current)
-            budget.correcting = result["status"] == "clarify"
+            if transfer:
+                result = transfer.reply(reply, current, serial)
+            else:
+                result = validation.validated_reply(
+                    request, reply, current, question=question, serial=serial
+                )
+            budget.correcting = result["status"] == "clarify" and not result.get(
+                "interpretation"
+            )
         else:
             result = {
                 "status": "answered",
@@ -268,19 +399,31 @@ def perform(args, payload):
         reason = str(error)
         result = {"status": "limit"}
     except Failure as error:
-        if str(error) not in {"limit", "network"} and measured is None:
-            raise
-        result = {"status": str(error) if str(error) in ERRORS else "rejected"}
-        if str(error) == "limit":
+        failure = str(error) if str(error) in ERRORS else "rejected"
+        result = {"status": FAILURES.get(failure, failure)}
+        if result["status"] == "limit":
             reason = "provider"
-    except (OSError, SubprocessError, HTTPException):
+    except TimeoutError:
+        failure = "timeout"
         result = {"status": "network"}
+    except (OSError, SubprocessError, HTTPException):
+        failure = "disconnect"
+        result = {"status": "network"}
+    except (ValueError, KeyError, TypeError, AttributeError, RecursionError):
+        failure = "malformed"
+        result = {"status": "rejected"}
 
     # Provider fields can never override local status, billing or proposal.
+    if transfer and result["status"] != "filters":
+        result["editable_filters"] = transfer.fields
     result["budget"] = budget.state()
+    if failure:
+        result["failure"] = failure
     if budget.calls > before:
         result.update(
             shared=shared,
+            recipient=provider.HOST,
+            requested_model=requested if valid_model(requested) else None,
             model=reported if valid_model(reported) else None,
             usage=measured,
             estimated_cost_usd=None,
@@ -295,12 +438,15 @@ def perform(args, payload):
 def provider_request(args):
     try:
         # Keep prompts and keys off the command line and out of shell history.
-        payload = (
-            {}
-            if args.step == "status"
-            or (args.step == "connect" and args.billing == "plan")
-            else json.load(sys.stdin)
-        )
+        if args.step == "status" or (args.step == "connect" and args.billing == "plan"):
+            payload = {}
+        elif args.step == "propose":
+            try:
+                payload = candidates.decode(sys.stdin.read(candidates.MAX_REQUEST + 1))
+            except (ValueError, RecursionError):
+                return candidates.invalid()
+        else:
+            payload = json.load(sys.stdin)
         outcome = perform(args, payload)
     except Failure as error:
         outcome = {"status": str(error) if str(error) in ERRORS else "rejected"}
@@ -323,7 +469,7 @@ def run(args):
         if args.provider or args.billing:
             raise OptimizerError("omit provider and billing for local phrases")
         try:
-            payload = json.load(sys.stdin)
+            payload = candidates.decode(sys.stdin.read(candidates.MAX_REQUEST + 1))
             outcome = phrases.manage(args.serial, payload, args.confirm)
         except OSError as error:
             raise OptimizerError(
@@ -332,6 +478,7 @@ def run(args):
         except (
             Failure,
             KeyError,
+            RecursionError,
             ValueError,
             TypeError,
             IndexError,
@@ -347,7 +494,18 @@ def run(args):
     report = Report(title, data=data)
     if args.provider:
         report.notes.append(f"Provider: {args.provider}. Billing: {args.billing}.")
-    if args.step == "phrases":
+    if "host_usage" in data:
+        report.notes.append(
+            "Host usage unavailable. No provider request by the engine."
+        )
+    if data.get("interpretation") and data.get("reason") == "unverified_meaning":
+        report.notes.append(
+            "Ask whether to use exactly these filters. No operation is approved."
+        )
+        report.notes.append(json.dumps(data["interpretation"]))
+    elif "host_usage" in data and data.get("reason") in candidates.RECOVERY:
+        report.notes.append(candidates.RECOVERY[data["reason"]])
+    elif args.step == "phrases":
         if data["status"] == "review":
             reviewer = "operator" if payload.get("scope") == "professional" else "owner"
             report.notes.append(
@@ -374,6 +532,8 @@ def run(args):
         report.notes.append(
             "Repeat with previous_question and the chosen reply as question."
         )
+    elif data["status"] == "clarify" and data.get("answer"):
+        report.notes.append(data["answer"])
     elif data["status"] == "preview":
         report.notes.append(
             f"Preview only. Recipient: {data['recipient']}. Model: {data['model'] or 'automatic'}. "
@@ -392,6 +552,12 @@ def run(args):
                 "Review files scan results against the proposed view by ID, size "
                 "and modification time. Adjust the list before preparing any operation."
             )
+    elif data["status"] == "filters":
+        report.notes.append(
+            "Verified filters only. Resubmit the same question and view locally "
+            "with verified_filters and without provider, billing or --confirm."
+        )
+        report.notes.append(json.dumps(data["verified_filters"]))
     elif data["status"] == "estimated":
         report.notes.append(
             f"Estimated recovery: {human_size(data['estimated_bytes'])}. "
@@ -416,11 +582,34 @@ def run(args):
             "Editable suggestion only. No operation approved or started."
         )
         report.notes.append(json.dumps(data["proposal"], ensure_ascii=False))
+        if evidence := data.get("evidence"):
+            report.notes.append(
+                f"{evidence['count']} matches, {evidence['bytes']} bytes. "
+                f"Coverage {evidence['coverage']} at {evidence['measured_at']}. "
+                f"{evidence['uncertain']} uncertain."
+            )
+            if destination := evidence.get("destination"):
+                report.notes.append(
+                    "Local destination status: " + destination["status"]
+                )
+            report.tables.append(
+                Table(
+                    "Measured files",
+                    [Column("File ID"), Column("Bytes"), Column("Modified (epoch s)")],
+                    [
+                        [row["id"], row["size"], row["modified"]]
+                        for row in evidence["files"]
+                    ],
+                )
+            )
     elif data["status"] == "answered":
         report.notes.append(data["answer"])
     else:
         report.notes.append(
-            ERRORS.get(data["status"], "Connected. No inference requested.")
+            ERRORS.get(
+                data.get("failure", data["status"]),
+                "Connected. No inference requested.",
+            )
         )
         if args.step in ("explain", "propose") and data["status"] in {
             "clarify",

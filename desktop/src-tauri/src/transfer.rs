@@ -1,5 +1,5 @@
 //! Only named actions and reviewed references reach the transfer engine.
-use crate::{engine::Engine, selection::Selection};
+use crate::{destinations::Kind, engine::Engine, selection::Selection};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::process::Stdio;
@@ -73,6 +73,7 @@ enum Status {
     #[serde(rename = "dry_run")]
     DryRun,
     Complete,
+    Partial,
     Paused,
 }
 
@@ -83,12 +84,15 @@ pub struct Transfer {
     plan: String,
     destination: String,
     alias: Option<String>,
+    destination_kind: Option<Kind>,
+    destination_name: Option<String>,
     archive_label: Option<String>,
     capacity_bytes: Option<u64>,
     status: Status,
     cause: Option<String>,
     count: usize,
     bytes: u64,
+    copied_bytes: u64,
     free_bytes: Option<u64>,
     estimate: u64,
     phone_free_before: Option<u64>,
@@ -141,6 +145,7 @@ fn decode(data: Value, serial: &str, mode: Mode) -> Result<Transfer, String> {
         || result.count == 0
         || result.count != result.items.len()
         || bytes != Some(result.bytes)
+        || result.copied_bytes > result.bytes
         || result.plan.len() != 64
         || !result.plan.bytes().all(|c| c.is_ascii_hexdigit())
     {
@@ -157,6 +162,7 @@ pub async fn transfer_plan(
     selection: Selection,
     destination: Option<String>,
     alias: Option<String>,
+    kind: Option<Kind>,
     label: Option<String>,
 ) -> Result<Transfer, String> {
     let identity = format!("--serial={serial}");
@@ -170,6 +176,12 @@ pub async fn transfer_plan(
     if let Some(target) = &target {
         args.push(target);
     }
+    if let Some(value) = kind {
+        if alias.is_none() {
+            return Err("invalid_request".into());
+        }
+        args.extend(["--kind", value.arg()]);
+    }
     let label_arg = label.map(|value| format!("--label={value}"));
     if let Some(value) = &label_arg {
         args.push(value);
@@ -179,6 +191,8 @@ pub async fn transfer_plan(
     let result = decode(data, &serial, mode)?;
     if !matches!(result.status, Status::Preview)
         || result.alias != alias
+        || result.destination_kind != kind
+        || (kind.is_some() && result.destination_name.is_none())
         || (label_arg.is_some() && result.archive_label.is_none())
         || (alias.is_some() && (result.capacity_bytes.is_none() || result.free_bytes.is_none()))
     {
@@ -195,6 +209,7 @@ struct Job {
     done: usize,
     count: usize,
     bytes: u64,
+    copied_bytes: u64,
     destination: String,
     available: bool,
 }
@@ -214,7 +229,12 @@ pub async fn transfer_pending(
         .run(&[&format!("--serial={serial}"), "transfer", "pending"])
         .await?;
     let result: Pending = serde_json::from_value(data).map_err(|_| "invalid_report")?;
-    if result.serial != serial || result.jobs.iter().any(|job| job.done > job.count) {
+    if result.serial != serial
+        || result
+            .jobs
+            .iter()
+            .any(|job| job.done > job.count || job.copied_bytes > job.bytes)
+    {
         return Err("invalid_report".into());
     }
     Ok(result)
@@ -406,6 +426,7 @@ mod tests {
             assert_eq!(proposal["operation"], "move");
             assert!(proposal.get("confirm").is_none());
             let alias = proposal["destination_alias"].as_str().unwrap();
+            assert_eq!(proposal["destination_kind"], "network");
             let criteria: crate::file_filters::Criteria =
                 serde_json::from_value(proposal["criteria"].clone()).unwrap();
             let matches = input(
@@ -434,7 +455,8 @@ mod tests {
                     "--serial=FAKE123",
                     "transfer",
                     "aliases",
-                    "--register=NAS",
+                    "--register=Workshop",
+                    "--kind=network",
                     "--confirm",
                     "--dest",
                 ])
@@ -458,12 +480,15 @@ mod tests {
                     preview_command.arg("--dest").arg(&archive);
                 } else {
                     preview_command.arg(format!("--alias={alias}"));
+                    preview_command.arg("--kind=network");
                 }
                 let report = input(&mut preview_command, json!(selection)).await;
                 let preview = decode(report, serial, mode).unwrap();
                 assert!(matches!(preview.status, Status::Preview));
                 if mode == Mode::Move {
                     assert_eq!(preview.alias.as_deref(), Some("nas"));
+                    assert_eq!(preview.destination_name.as_deref(), Some("Workshop"));
+                    assert!(matches!(preview.destination_kind, Some(Kind::Network)));
                     assert!(preview.capacity_bytes.unwrap() >= preview.free_bytes.unwrap());
                 }
                 assert_eq!(preview.estimate, if mode == Mode::Copy { 0 } else { 12 });
@@ -491,6 +516,7 @@ mod tests {
                     let pending: Pending = serde_json::from_value(report["data"].take()).unwrap();
                     assert_eq!(pending.jobs[0].plan, preview.plan);
                     assert!(pending.jobs[0].available);
+                    assert_eq!(pending.jobs[0].copied_bytes, 0);
                 }
                 let mut progress = Vec::new();
                 let result = apply(
@@ -506,7 +532,9 @@ mod tests {
                 assert_eq!(progress.len(), 2);
                 if mode == Mode::Copy {
                     assert!(matches!(progress[0].item.outcome, Outcome::Copied));
+                    assert_eq!(result.copied_bytes, 12);
                 } else {
+                    assert_eq!(result.copied_bytes, 0);
                     for item in &result.items {
                         assert!(matches!(item.outcome, Outcome::Archived));
                         assert!(matches!(item.removal, Some(Removal::Removed)));

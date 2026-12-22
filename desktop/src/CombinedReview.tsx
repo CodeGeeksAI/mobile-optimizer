@@ -5,7 +5,7 @@ import { size } from "./i18n";
 import type { FileIdentity, FileSelection } from "./useSelection";
 import { usePlanStage } from "./useGoals";
 import { chooseFolder, confirmTransfer, review, reviewResume, savedDestination,
-  type Destination, type Mode, type Progress, type Transfer } from "./transferBridge";
+  type Destination, type DestinationKind, type Mode, type Progress, type Transfer } from "./transferBridge";
 import { DestinationPicker, useDestinationChoice, TransferActions, transferLabels, TransferSummary, type TransferProps } from "./Transfer";
 import { confirmDeletion, deletionLabels, DeletionSummary, reviewDeletion, trashBlocked, type Deletion } from "./DeleteActions";
 
@@ -40,18 +40,18 @@ type Split = {
   transfer: FileSelection | null; trash: FileSelection | null;
 };
 type Plan = Transfer | Deletion;
-type Start = { mode: Mode; folder?: string; alias?: string; label?: string };
+type Start = { mode: Mode; folder?: string; alias?: string; label?: string; kind?: DestinationKind };
 
 export function FileActions({ hasScreenshot, ...props }: TransferProps & { hasScreenshot: boolean }) {
   const { suggestion } = props;
   const [manual, setManual] = useState<Start | null>();
   const request = suggestion?.delete_category === "screenshot" && suggestion.operation !== "delete"
-    ? { mode: suggestion.operation, alias: suggestion.destination_alias } : undefined;
+    ? { mode: suggestion.operation, alias: suggestion.destination_alias, kind: suggestion.destination_kind } : undefined;
   const combined = manual === undefined ? request : manual;
   return combined
     ? <CombinedReview {...props} start={combined} close={() => setManual(null)} />
     : <TransferActions {...props} suggestion={request ? undefined : suggestion}
-        onCombine={hasScreenshot ? (mode, folder, alias, label) => setManual({ mode, folder, alias, label }) : undefined} />;
+        onCombine={hasScreenshot ? (mode, folder, alias, label, kind) => setManual({ mode, folder, alias, label, kind }) : undefined} />;
 }
 
 function CombinedReview(props: TransferProps & { start: Start; close: () => void }) {
@@ -59,7 +59,7 @@ function CombinedReview(props: TransferProps & { start: Start; close: () => void
   const { serial } = selection;
   const { mode } = start;
   const t = labels[language], transfer = transferLabels[language], deletion = deletionLabels[language];
-  const choice = useDestinationChoice(start.folder, start.alias, start.label);
+  const choice = useDestinationChoice(start.folder, start.alias, start.label, start.kind);
   const { folder, alias, archiveLabel } = choice;
   const [trashFolder, setTrashFolder] = useState<string>();
   const [saved, setSaved] = useState<Destination>();
@@ -141,7 +141,7 @@ function CombinedReview(props: TransferProps & { start: Start; close: () => void
   async function plan(skipTransfer = false) {
     if (!split?.transfer || !split.trash || split.unresolved || disabled || resolving) return;
     const plans: Plan[] = [];
-    if (!skipTransfer && split.transfer.count) plans.push(await review(split.transfer, mode, folder, alias, archiveLabel));
+    if (!skipTransfer && split.transfer.count) plans.push(await review(split.transfer, mode, folder, alias, archiveLabel, choice.kind));
     if (split.trash.count) {
       // Declining the transfer before it starts creates a new, independent review.
       const { serial, files, count, bytes, excluded, scope } = split.trash;

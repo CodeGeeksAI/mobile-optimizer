@@ -6,8 +6,9 @@ import calendar
 import re
 from dataclasses import replace
 
+from mobopt import destinations
 from mobopt.android.file_filters import Criteria
-from mobopt.assistant import clarifications, formats, space_goal, totals
+from mobopt.assistant import clarifications, formats, meaning, space_goal, totals
 
 DATE_BASIS = re.compile(r"\b(modified|modificat[ie]|taken|scattat[ie])\b")
 MONTHS = (
@@ -31,16 +32,20 @@ VERBS = {
     # Correct only known harmless search typos. Operations must always be explicit.
     "show": r"show(?: me)?|shwo|find(?: me)?|search for|browse|display|list|"
     r"mostra(?:mi|re)?|mostarmi|mostrarmi|mosrtami|mostami|"
-    r"trova(?:mi|re)?|cerca(?:mi|re)?|fammi vedere|fai vedere|vedere|"
-    r"ci sono|ho dei|quali sono|which are|what are|are there(?: any)?|do i have(?: any)?",
+    r"trova(?:mi|re)?|cerca(?:mi|re)?|fammi vedere|fai vedere|vedere|mi mostri|"
+    r"ci sono|ho dei|quali sono|which(?: are)?|what are|are there(?: any)?|do i have(?: any)?",
     "select": r"select|mark|seleziona(?:mi|re|rmi)?|segna(?:mi|re)?",
     "add": r"add|aggiungi(?:mi)?",
     "narrow": r"keep only|narrow to|filter(?: by| to)?|tieni solo|mantieni solo|filtra(?:mi|re)?",
-    "move": r"move|sposta(?:mi|re|rmi)?|prepare (?:a )?move|prepara (?:lo )?spostamento",
-    "copy": r"copy|copia(?:mi|re|rmi)?|prepare (?:a )?copy|prepara (?:(?:una|la) )?copia",
+    "move": r"move|mi sposti|sposta(?:mi|re|rmi)?|prepare (?:a )?move|prepara (?:lo )?spostamento",
+    "copy": r"copy|mi copi|copia(?:mi|re|rmi)?|prepare (?:a )?copy|prepara (?:(?:una|la) )?copia",
     "delete": r"delete|elimina(?:mi|re)?|cancella(?:mi|re)?|prepare (?:a )?deletion|prepara (?:l')?eliminazione",
 }
 OPERATIONS = {"copy", "move", "delete"}
+FILE_TOPIC = re.compile(
+    r"\b(?:files?|videos?|clips?|filmat[oi]|photos?|images?|pictures?|screenshots?|"
+    r"foto|immagini|whats ?app|telegram|downloads?|documents?|documenti|audio)\b"
+)
 WITHIN_RESULTS = re.compile(
     r"\b(?:(?:fra|tra) quest[ie]|(?:among|within|of|from) these)(?: (?:results|risultati))?\b",
     re.I,
@@ -60,9 +65,12 @@ def verb(text):
     return "show", text
 
 
+QUOTED = re.compile(r"""("[^"]+"|“[^”]+”|«[^»]+»|'[^']+')""")
+
+
 def sentence(question):
     # Whitespace inside a quoted filename can distinguish different files.
-    chunks = re.split(r"""("[^"]+"|“[^”]+”|«[^»]+»|'[^']+')""", question)
+    chunks = QUOTED.split(question)
     text = (
         "".join(
             part if i % 2 else re.sub(r"\s+", " ", part)
@@ -71,6 +79,9 @@ def sentence(question):
         .strip()
         .rstrip("?!.")
     )
+    # A leading destination can precede both the polite form and the verb.
+    if match := FRONT_TARGET.match(text):
+        text = text[match.end() :] + " " + match[0].rstrip(" ,")
     text = re.sub(
         r"^(?:(?:please|per favore|can you|could you|would you|i want to|"
         r"puoi|potresti|mi puoi|mi fai|vorrei|voglio),? )+",
@@ -90,9 +101,14 @@ def sentence(question):
 
 # A destination is a label, never a path. Only the user's registry can
 # resolve it to a folder. Quotes distinguish longer names from conditions.
+TO = r"(?:(?:to|onto|on) (?:the |my |a )?|(?:sul(?:la)?|al(?:la)?|su) (?:mio |mia )?)"
+LABEL = r'(?:"[\w][\w -]{0,47}"|“[\w][\w -]{0,47}”|«[\w][\w -]{0,47}»)'
+# In front of a noun phrase only a known kind or a quoted label has a
+# reliable end. Keep supporting arbitrary short aliases at the end.
+TARGET = rf"(?:{LABEL}|{'|'.join(destinations.LABELS)})"
+FRONT_TARGET = re.compile(rf"^{TO}({TARGET}),? ", re.I)
 DESTINATION = re.compile(
-    r"(?:^| )(?:to (?:the |my |a )?|on (?:the |my )?|sul(?:la)? |al(?:la)? |su )"
-    r'("[\w][\w -]{0,47}"|“[\w][\w -]{0,47}”|«[\w][\w -]{0,47}»|'
+    rf"(?:^| ){TO}({LABEL}|"
     r"[^\W\d_][\w-]*(?: (?:di |of )?[^\W\d_][\w-]*)?)"
     r"(?=$| (?:and|e|ed) (?:delete|elimina|cancella) )",
     re.I,
@@ -111,7 +127,12 @@ RESERVED = (
 
 
 def transfer_target(action, target):
-    if action not in {"copy", "move"} or not (match := DESTINATION.search(target)):
+    if action not in {"copy", "move"}:
+        return target, {}
+    match = FRONT_TARGET.match(target) or DESTINATION.search(target)
+    if not match or any(
+        q.start() < match.start() < q.end() for q in QUOTED.finditer(target)
+    ):
         return target, {}
     alias = match[1].strip('"“”«»')
     if len(alias) > 48:
@@ -122,7 +143,11 @@ def transfer_target(action, target):
                 re.fullmatch(VERBS[op], word) for op in OPERATIONS
             ):
                 return target, {}
-    return target[: match.start()] + target[match.end() :], {"destination_alias": alias}
+    rest = (target[: match.start()] + target[match.end() :]).strip()
+    destination = {"destination_alias": alias}
+    if alias == match[1] and (kind := destinations.LABELS.get(alias.casefold())):
+        destination["destination_kind"] = kind
+    return rest, destination
 
 
 def literal(text):
@@ -170,12 +195,16 @@ COUNTS = {
     for n, word in enumerate(words.split(), 1)
 }
 COUNT = r"(?:[1-9][0-9]{0,3}|" + "|".join(COUNTS) + ")"
+LIMIT = re.compile(rf"(?<!\S){COUNT}(?!\S)")
 RANK = re.compile(
-    rf"(?<!\S)(?:(?P<before>{COUNT}) )?"
-    r"(?:(?P<latest>ultim[ei]|latest|last|newest|most recent|recent|pi[uù] recenti|recenti)"
-    r"|largest|biggest|pi[uù] grandi|pi[uù] pesanti)"
-    rf"(?: (?P<after>{COUNT}))?(?!\S)"
+    r"(?<!\S)(?:(?P<latest>ultim[ei]|latest|last|newest|most recent(?:ly)?|recent|"
+    r"pi[uù] (?:recenti|di recente)|recenti)"
+    r"|largest|biggest|pi[uù] (?:grandi|pesanti)"
+    r"|che (?:occupano|prendono|si mangiano) pi[uù] (?:spazio|memoria)"
+    r"|(?:that )?(?:take up|taking up|occupy|use) the most (?:space|storage)"
+    r"|(?P<by_size>by size|per dimension[ei]|per peso))(?!\S)"
 )
+TOP = re.compile(r"(?<!\S)(?:top|prim[ie])(?!\S)")
 EXCLUDE = re.compile(
     r"(?<!\S)(?:exclude|excluding|except|skip|without|escludi|escludendo|esclus[oi]|"
     r"tranne|eccetto|togli|senza|non includere) "
@@ -191,30 +220,34 @@ def exclusion(word):
     return {}
 
 
-def ranking(text, fields):
-    match = RANK.search(text)
-    if not match:
+def ranking(text, fields, issue):
+    """Match the order independently of its count, after size and exclusion."""
+    rank = RANK.search(text)
+    if not rank:
         return text
-    rank = "latest" if match["latest"] else "largest"
-    number = match["before"] or match["after"]
+    top = TOP.search(text)
+    if rank["by_size"] and not top:
+        return None  # Direction is unknown. A provider may resolve extra wording.
+    counts = [
+        match
+        for match in LIMIT.finditer(text)
+        if not re.fullmatch(r"(?:19|20)[0-9]{2}", match[0])
+    ]
     if (
-        "largest" in fields
-        or "latest" in fields
-        or (match["before"] and match["after"])
+        len(counts) > 1
+        or RANK.search(text, rank.end())
+        or fields.keys() & {"largest", "latest"}
     ):
+        issue.update(reason="incompatible")
         return None
-    rest = text[: match.start()] + text[match.end() :]
-    if not number:
-        # In Italian the superlative often follows the noun, e.g. “5 foto più recenti”.
-        count = re.search(rf"(?<!\S){COUNT}(?!\S)", text[: match.start()])
-        if not count:
-            return None
-        number = count[0]
-        rest = rest[: count.start()] + rest[count.end() :]
-    if re.fullmatch(r"(?:19|20)[0-9]{2}", number):
-        return None  # A year is not an unambiguous limit.
-    fields[rank] = int(number) if number.isdigit() else COUNTS[number]
-    return rest
+    if not counts:
+        issue.update(reason="incomplete", missing="limit")
+        return None
+    number = counts[0][0]
+    key = "latest" if rank["latest"] else "largest"
+    fields[key] = int(number) if number.isdigit() else COUNTS[number]
+    rest = text[: counts[0].start()] + text[counts[0].end() :]
+    return TOP.sub("", RANK.sub("", rest, count=1), count=1)
 
 
 def search_scope(text):
@@ -224,9 +257,19 @@ def search_scope(text):
     return re.sub(r"\b(?:su|on) (?=whats ?app\b|telegram\b)", "", text, flags=re.I)
 
 
-def simple_filters(text, fields):
+def simple_filters(text, fields, *, issue=None):
     """Consume the complete phrase or decline it, never drop an unknown condition."""
+    unknown = []
+    found = filter_terms(text, fields, {} if issue is None else issue, unknown)
+    return None if unknown else found
+
+
+def filter_terms(text, fields, issue, unknown):
+    """Collect recognized constraints even when other terms need interpretation."""
     normalized = text.casefold().replace("’", "'").replace("dell'", "")
+    normalized = re.sub(
+        rf"\b(?:mese di|month of) (?=(?:{'|'.join(MONTH)})\b)", "", normalized
+    )
     normalized = re.sub(
         r"\b(?:camera (?:shots|photos)|foto (?:della |dalla )?fotocamera)\b",
         "camera-photo",
@@ -257,7 +300,10 @@ def simple_filters(text, fields):
         normalized = (
             normalized[: match.start()].rstrip(" ,") + normalized[match.end() :]
         )
-    normalized = ranking(formats.extract(normalized, fields), fields)
+    if len(MONTH.keys() & set(normalized.split())) > 1:
+        issue.update(reason="incompatible")
+        return None
+    normalized = ranking(formats.extract(normalized, fields), fields, issue)
     if normalized is None:
         return None
     # Recording means camera capture, not when a video arrived in chat or Downloads.
@@ -300,9 +346,12 @@ def simple_filters(text, fields):
             month = MONTH[word]
         elif re.fullmatch(r"(?:19|20)[0-9]{2}", word) and not year:
             year = word
+        elif category or word in MONTH or YEAR.fullmatch(word):
+            return None  # Never collapse two file types or calendar periods.
         elif word not in ignored:
-            return None
+            unknown.append(word)
     if (summer or month) and not year:
+        issue.update(reason="incomplete", missing="year")
         return None
     if year:
         if "date_from" in fields or "date_to" in fields:
@@ -355,7 +404,7 @@ def edit(
     action, changes, current, *, follow_up=False, within_results=False, destination=None
 ):
     if (action == "narrow" or follow_up) and not compatible(current, changes):
-        return {"status": "clarify"}
+        return {"status": "clarify", "reason": "incompatible"}
     base = current if follow_up or within_results or action == "narrow" else Criteria()
     if "latest" in changes and "largest" not in changes:
         base = replace(base, largest=None)
@@ -363,11 +412,11 @@ def edit(
         base = replace(base, latest=None)
     for key in ("exclude_year", "exclude_month"):
         if key in changes and getattr(base, key) not in (None, changes[key]):
-            return {"status": "clarify"}
+            return {"status": "clarify", "reason": "incompatible"}
     lower = changes.get("min_bytes", base.min_bytes)
     upper = changes.get("max_bytes", base.max_bytes)
     if lower is not None and upper is not None and lower > upper:
-        return {"status": "clarify"}
+        return {"status": "clarify", "reason": "incompatible"}
     criteria = replace(base, **changes)
     if criteria.date_from and criteria.date_to:
         if criteria.date_from[:4] == criteria.date_to[:4] == str(
@@ -376,7 +425,7 @@ def edit(
             criteria.date_from[:7] == criteria.date_to[:7]
             and int(criteria.date_from[5:7]) == criteria.exclude_month
         ):
-            return {"status": "clarify"}
+            return {"status": "clarify", "reason": "incompatible"}
     # The origin of a known image is irrelevant to a size-ranked copy.
     # Destructive operations still require the stricter media review.
     image_copy = action == "copy" and criteria.category == "image" and criteria.largest
@@ -441,21 +490,22 @@ def resolve(question, current, count, visible_count, same_set, reply=None):
         text, visible_count=visible_count, count=count, same_set=same_set, reply=reply
     ):
         return measured
+    if clarifications.TRANSFER.fullmatch(text):
+        return clarifications.choose_transfer(text, reply)
     if ambiguous := clarifications.AMBIGUOUS.fullmatch(text):
         target, name = literal(ambiguous[1])
-        fields = simple_filters(target, name)
-        if not fields:
+        issue = {}
+        fields = simple_filters(target, name, issue=issue)
+        if not fields and not issue.get("missing"):
             return None if reply else {"status": "clarify"}
-        choice = clarifications.choose_verb(text, reply)
-        return edit(choice, fields, current) if isinstance(choice, str) else choice
+        return clarifications.choose_verb(text, reply)
 
     action, target = verb(text)
     target, destination = transfer_target(action, target)
-    if action == "copy" and destination and not target:
+    implicit_copy = action == "copy" and destination and not target
+    if implicit_copy and (not count or visible_count == 0):
         if reply:
             return None
-        if count and visible_count != 0:
-            return proposed("prepare", operation=action, scope="marked", **destination)
         if clarifications.italian(text):
             return clarifications.ask(
                 "Seleziona i file da copiare oppure indicami quali file vuoi copiare.",
@@ -469,7 +519,7 @@ def resolve(question, current, count, visible_count, same_set, reply=None):
         requested = clarifications.named_scope(
             reference, visible_count=visible_count, selection_count=count
         )
-        if requested or clarifications.REFERENCE.fullmatch(reference):
+        if implicit_copy or requested or clarifications.REFERENCE.fullmatch(reference):
             if reply and requested:
                 return None
             if not requested and visible_count == 0:
@@ -501,7 +551,7 @@ def resolve(question, current, count, visible_count, same_set, reply=None):
                 )
             if not count:
                 return {"status": "clarify"}
-            if visible_count is None:
+            if visible_count is None and not implicit_copy:
                 return proposed("prepare", operation=action, **destination)
             return proposed("prepare", operation=action, scope="marked", **destination)
 
@@ -513,14 +563,15 @@ def resolve(question, current, count, visible_count, same_set, reply=None):
         if reply and not corrected:
             return None
         if not 0 <= limits.get("min_bytes", 0) <= limits.get("max_bytes", 0) < 2**53:
-            return {"status": "clarify"}
-        fields = simple_filters(rest, {**name, **limits})
+            return {"status": "clarify", "reason": "incompatible"}
+        issue = {}
+        fields = simple_filters(rest, {**name, **limits}, issue=issue)
         if not fields:
-            return None if reply else {"status": "clarify"}
+            return None if reply else {"status": "clarify", **issue}
         if corrected:
             accepted = clarifications.correction(text, corrected, reply)
             if accepted is not True:
-                return accepted or None
+                return dict(accepted, reason="incompatible") if accepted else None
         only = re.search(r"\b(?:only|solo)\b", rest)
         if only and action == "show" and current != Criteria():
             action = "narrow"
@@ -532,60 +583,27 @@ def resolve(question, current, count, visible_count, same_set, reply=None):
             destination=destination,
         )
 
-    if action == "show" and not re.search(r"\b(?:only|solo)\b", target, re.I):
-        low = target.casefold()
-        rank = RANK.search(low)
-        if (
-            rank
-            and not rank["before"]
-            and not rank["after"]
-            and not formats.BOUND.search(low)
-        ):
-            rest = low[: rank.start()] + low[rank.end() :]
-            fields = simple_filters(rest, dict(name))
-            if fields and ("latest" in fields or "largest" in fields):
-                return {"status": "clarify"}
-            if fields or (fields == {} and re.search(r"\bfiles?\b", rest)):
-                order = "latest" if rank["latest"] else "largest"
-                if reply:
-                    if not re.fullmatch(r"[1-9][0-9]{0,3}", reply.strip()):
-                        return None
-                    return edit("show", {**fields, order: int(reply)}, current)
-                prompt = (
-                    "Quanti file vuoi vedere?"
-                    if clarifications.italian(text)
-                    else "How many files should I show?"
-                )
-                return clarifications.ask(prompt, "5", "10", "20")
-
     if not name and not re.search(
         r"\b(?:name|filename|named|nome|chiamat\w*)\b", target, re.I
     ):
         if subject := clarifications.SUBJECT.fullmatch(target):
             # A complete filter such as "foto di marzo 2024" needs no
             # clarification. Let local() keep its dates, action and destination.
-            if simple_filters(target, {}):
+            issue = {}
+            if simple_filters(target, {}, issue=issue) or issue:
                 return None
             if subject[2].casefold() in MONTH:
-                return {"status": "clarify"}
+                return None
             fields = simple_filters(subject[1] + (subject[3] or ""), {})
             if fields and fields.get("category"):
                 alternative = clarifications.content(text, subject[2], reply)
                 if alternative is True:
                     return edit("show", {**fields, "name": subject[2]}, current)
-                return alternative or None
+                return dict(alternative, reason="unsupported") if alternative else None
     return None
 
 
-def local(
-    question, current, count, visible_count=None, same_set=False, previous_question=None
-):
-    if previous_question:
-        resolved = resolve(
-            previous_question, current, count, visible_count, same_set, question
-        )
-        if resolved:
-            return resolved
+def _local(question, current, count, visible_count, same_set):
     resolved = resolve(question, current, count, visible_count, same_set)
     if resolved:
         return resolved
@@ -630,7 +648,12 @@ def local(
     )
     if combined:
         return combined
-    if action == "select" and re.fullmatch(
+    # "show" is also the default for unrecognized text. Require an actual
+    # imperative before offering a removal review for a compound request.
+    list_first = action == "select" or (
+        action == "show" and re.match(r"^(?:show(?: me)?|mostra(?:mi)?) ", low)
+    )
+    if list_first and re.fullmatch(
         r"(?:(?:all|tutti) )?(?:(?:the|gli) )?screenshots? (?:and delete them(?: from (?:my|the) phone)?|e (?:eliminali|cancellali)(?: dal telefono)?)",
         target,
         re.I,
@@ -680,7 +703,10 @@ def local(
     only = re.search(r"\b(?:only|solo)\b", target, re.I)
     if action == "show" and (within or (only and current != Criteria())):
         action = "narrow"
-    fields = simple_filters(target, filters)
+    issue = {}
+    fields = simple_filters(target, filters, issue=issue)
+    if issue:
+        return {"status": "clarify", **issue}
     if fields and fields.keys() <= {
         "latest",
         "largest",
@@ -710,15 +736,18 @@ def local(
     ):
         return {"status": "clarify"}
     # Do not let an uncertain unit or date turn into a looser search.
-    if (
-        RANK.search(formats.BOUND.sub("", low))
-        or formats.uncertain_size(low)
-        or re.search(
-            r"\b(?:[0-9]{1,4}[-/][0-9]{1,2}[-/][0-9]{1,4}|(?:19|20)[0-9]{2} (?:and|e) (?:19|20)[0-9]{2})\b",
-            low,
-        )
+    if len(list(formats.BOUND.finditer(low))) > 1:
+        return {"status": "clarify", "reason": "incompatible"}
+    if formats.uncertain_size(low) or re.search(
+        r"\b(?:[0-9]{1,4}[-/][0-9]{1,2}[-/][0-9]{1,4}|(?:19|20)[0-9]{2} (?:and|e) (?:19|20)[0-9]{2})\b",
+        low,
     ):
         return {"status": "clarify"}
+    if action in {"copy", "move"}:
+        # Keep a missing count or date local even for an unfamiliar ranking.
+        meaning.inspect(target, issue)
+        if issue:
+            return {"status": "clarify", **issue}
     if name or re.search(r'\b(?:name|filename|named|nome|chiamat\w*)\b|["“«]', low):
         return {"status": "clarify"}
     if re.search(
@@ -727,9 +756,9 @@ def local(
         r"|\b(?:videos?|photos?|images?|pictures?|foto|immagini) (?:with|of|con|che contengono) (?!\d)",
         low,
     ):
-        return {"status": "content"}
+        return {"status": "content", "reason": "unsupported"}
     if re.search(r"\b(received|sent|ricevut\w*|inviat\w*)\b", low):
-        return {"status": "message"}
+        return {"status": "message", "reason": "unsupported"}
     if (
         "extensions" in filters
         or action in OPERATIONS
@@ -738,17 +767,215 @@ def local(
             low,
         )
     ):
+        return {"status": "clarify", "reason": "unfamiliar"}
+    # Storage words can describe a file rank. Do not send an unresolved
+    # search down the global capacity explanation path.
+    if not FILE_TOPIC.search(low):
+        if re.search(
+            r"\b(storage|space|spazio|memoria|capacity|capacità|free|liber[oi]|explain|spiega\w*)\b",
+            low,
+        ):
+            return proposed("explain")
         return {"status": "clarify"}
-    if re.search(
-        r"\b(storage|space|spazio|memoria|capacity|capacità|free|liber[oi]|explain|spiega\w*)\b",
+    if DESTINATION.search(text) or re.search(
+        r"\b(?:upload|share|install|run|execute|unlock|format|approve|"
+        r"carica|condividi|installa|esegui|sblocca|formatta|approva|"
+        r"selected|marked|visible|these|those|results|selezionat[ie]|visibili|risultati)\b",
         low,
     ):
-        return proposed("explain")
-    # Keep an unresolved file request with a possible destination local,
-    # even when the transfer verb was misspelled.
-    if DESTINATION.search(text) or not re.search(
-        r"\b(files?|videos?|photos?|images?|screenshots?|foto|immagini|whatsapp|telegram|downloads?|documents?|documenti|audio)\b",
-        low,
-    ):
-        return {"status": "clarify"}
+        return {"status": "clarify", "reason": "unsupported"}
+    # Even an unfamiliar order can lack a required limit. Do not spend a
+    # provider call on a value only the owner can supply.
+    meaning.inspect(target, issue)
+    if issue:
+        return {"status": "clarify", **issue}
     return None  # The configured provider may translate more complex metadata filters.
+
+
+YEAR = re.compile(r"(?:19|20)[0-9]{2}")
+CORRECT = re.compile(
+    r"(?:no|anzi|invece|correggi|volevo dire|intendevo|actually|instead|i meant)"
+    r"[,:]? (?:(?:il|le|i|del|di|nel|the|in) )?(.+)"
+)
+
+
+def correction(value, current):
+    """Replace one known filter. A correction cannot initiate an operation."""
+    if value in MONTH or YEAR.fullmatch(value):
+        # Only rewrite an entire year or month, never guess about custom bounds.
+        first, last = current.date_from, current.date_to
+        if not first or not last or first[:4] != last[:4]:
+            return None
+        period = first[:4]
+        if first[:7] == last[:7]:
+            month = MONTHS[0].split()[int(first[5:7]) - 1]
+            period = f"{month} {period}"
+        dates = simple_filters(period, {})
+        if dates != {"date_from": first, "date_to": last}:
+            return None
+        if value in MONTH:
+            period = f"{value} {first[:4]}"
+        else:
+            period = period[:-4] + value
+        return simple_filters(period, {})
+    if LIMIT.fullmatch(value) and current.limit:
+        key = "largest" if current.largest else "latest"
+        return {key: int(value) if value.isdigit() else COUNTS[value]}
+    fields = simple_filters(value, {})
+    if fields and len(fields) == 1:
+        key = next(iter(fields))
+        if key in {"category", "source", "exclude_year", "exclude_month"} and getattr(
+            current, key
+        ):
+            return fields
+    return None
+
+
+def pending_field(text, value):
+    """Correct a unique filter token, never a name, destination or exclusion."""
+    if value in MONTH:
+        pattern = "|".join(MONTH)
+    elif LIMIT.fullmatch(value) and not YEAR.fullmatch(value):
+        pattern = rf"(?!(?:19|20)[0-9]{{2}}\b){COUNT}"
+    else:
+        words = [word for names in CATEGORIES_BY_WORD.values() for word in names]
+        if value not in words:
+            return None
+        pattern = "|".join(words)
+    action, body = verb(text)
+    subject, _ = transfer_target(action, body)
+    subject, name = literal(subject)
+    if name or QUOTED.search(text) or not subject:
+        return None
+    # A size value is not a rank. Preserve the offsets of all masked spans.
+    masked = subject.lower()
+    if len(masked) != len(subject) or text.count(subject) != 1:
+        return None
+    for protected in (EXCLUDE, formats.BOUND, clarifications.SIZE_RANGE):
+        masked = protected.sub(lambda match: " " * len(match[0]), masked)
+    matches = list(re.finditer(rf"(?<!\S)(?:{pattern})(?!\S)", masked))
+    if len(matches) != 1:
+        return None
+    start, end = matches[0].span()
+    return text.replace(subject, subject[:start] + value + subject[end:])
+
+
+def complete(text, missing, reply):
+    """Keep the original request local. Reparse it after each accepted answer."""
+    value = clarifications.clean(reply)
+    if fixed := CORRECT.fullmatch(value):
+        value = fixed[1]
+    if transfer := clarifications.TRANSFER.fullmatch(text):
+        if choice := clarifications.choose_transfer(text, value):
+            return f"{choice} {transfer[1]}"
+    if ambiguous := clarifications.AMBIGUOUS.fullmatch(text):
+        if choice := clarifications.choose_verb(text, value):
+            word = (
+                {"copy": "Copia", "show": "Mostra", "select": "Seleziona"}[choice]
+                if clarifications.italian(text)
+                else choice
+            )
+            return f"{word} {ambiguous[1]}"
+    if fixed and (choice := clarifications.choose_transfer(text, value)):
+        action, body = verb(text)
+        if action in {"copy", "move"}:
+            return f"{choice} {body}"
+    if fixed and missing in {"year", "limit"}:
+        if changed := pending_field(text, value):
+            return changed
+    if missing == "year":
+        value = re.sub(r"^(?:del|nel|in|anno|year) ", "", value)
+        if not YEAR.fullmatch(value):
+            return None
+    elif missing == "limit":
+        if not LIMIT.fullmatch(value) or YEAR.fullmatch(value):
+            return None
+    else:
+        return None
+    # Insert before the noun phrase so a trailing name, exclusion or target
+    # cannot swallow the answer. Preserve a leading destination as well.
+    _, body = verb(text)
+    position = text.rfind(body)
+    if prefix := FRONT_TARGET.match(body):
+        position += prefix.end()
+    return f"{text[:position]}{value} {text[position:]}"
+
+
+def local(
+    question, current, count, visible_count=None, same_set=False, previous_question=None
+):
+    state = current, count, visible_count, same_set
+    if previous_question:
+        prior = _local(previous_question, *state)
+        if prior and (prior.get("choices") or prior.get("missing")):
+            text = sentence(previous_question)
+            if updated := complete(text, prior.get("missing"), question):
+                if len(updated) > 1600:
+                    return {"status": "clarify", "reason": "unverified_meaning"}
+                result = local(updated, *state)
+                if result is None and prior.get("missing") in {"year", "limit"}:
+                    action, body = verb(updated.casefold())
+                    if action == "show" and not re.search(r"\b(?:only|solo)\b", body):
+                        if fields := meaning.filters(body):
+                            result = edit(action, fields, current)
+                if result and result.get("status") in {
+                    "clarify",
+                    "proposed",
+                    "content",
+                }:
+                    return dict(
+                        result,
+                        previous_question=updated,
+                        response_language="it"
+                        if clarifications.italian(previous_question)
+                        else "en",
+                    )
+                return {"status": "clarify", "reason": "unverified_meaning"}
+            if not prior.get("missing"):
+                resolved = resolve(previous_question, *state, question)
+                if isinstance(resolved, dict):
+                    return dict(
+                        resolved,
+                        previous_question=previous_question,
+                        response_language="it"
+                        if clarifications.italian(previous_question)
+                        else "en",
+                    )
+            if prior.get("missing") and (
+                re.fullmatch(r"[0-9]+", question.strip())
+                or CORRECT.fullmatch(clarifications.clean(question))
+            ):
+                return local(previous_question, *state)
+    if fixed := CORRECT.fullmatch(clarifications.clean(question)):
+        if changes := correction(fixed[1], current):
+            return edit("show", {**current.report(), **changes}, current)
+        return {"status": "clarify", "reason": "unverified_meaning"}
+    result = _local(question, *state)
+    if result == {"status": "clarify"}:
+        # A recognized range or exclusion can make the strict shortcut
+        # decline unfamiliar wording. Keep it eligible only if all of those
+        # constraints are independently checkable and no reference is lost.
+        action, body = verb(sentence(question).casefold())
+        if (
+            action in {"show", "select", "narrow"}
+            and FILE_TOPIC.search(body)
+            and not WITHIN_RESULTS.search(body)
+            and (EXCLUDE.search(body) or clarifications.bounds(body))
+            and meaning.filters(body)
+        ):
+            return None
+    if not result or result["status"] not in {"clarify", "content"}:
+        return result
+    if result.get("missing") in {"year", "limit"}:
+        result = clarifications.missing_value(question, result["missing"])
+    if result.get("choices"):
+        result.setdefault("reason", "ambiguous")
+        result["previous_question"] = question
+        result["response_language"] = "it" if clarifications.italian(question) else "en"
+    elif result.get("reason") == "incompatible":
+        result["answer"] = (
+            "I criteri sono incompatibili. Correggi i limiti o seleziona i file manualmente."
+            if clarifications.italian(question)
+            else "The filters conflict. Correct the bounds or select the files manually."
+        )
+    return result

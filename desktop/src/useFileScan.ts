@@ -20,6 +20,7 @@ export interface PhoneFile {
 
 export interface Scan {
   files: PhoneFile[];
+  measured_at?: string | null;
   status: "scanning" | "complete" | "partial" | "cancelled" | "failed";
   count: number;
   bytes: number;

@@ -24,7 +24,28 @@ def catalog(*, connected: bool, profile: bool):
             "views": views,
         }
 
-    return {
+    show = tool(
+        ["criteria"], ["matching_files"], files, ["replace_view", "clear_marks"]
+    )
+    prepare = tool(
+        [
+            "operation",
+            "criteria",
+            "selection",
+            "target_bytes",
+            "destination_alias",
+            "destination_kind",
+        ],
+        ["draft"],
+        ["review"],
+        ["edit_marks", "draft_only"],
+    )
+    host = {"version": 1, "kind": "request", "origin": "host"}
+    show["candidate"] = prepare["candidate"] = {
+        **host,
+        "scope": "library",
+    }
+    tools = {
         "total": tool(["criteria"], ["count", "bytes", "coverage"], ["text"]),
         "measure": tool(["scope"], ["count", "bytes", "coverage"], ["text"]),
         "files": tool([], ["shared_files", "coverage"], [*files, "chart"]),
@@ -38,25 +59,25 @@ def catalog(*, connected: bool, profile: bool):
             ["estimate", "shortfall_bytes", "coverage", "view"],
             ["diagnostic", "list"],
         ),
-        "show": tool(
-            ["criteria"], ["matching_files"], files, ["replace_view", "clear_marks"]
-        ),
+        "show": show,
         **{
             action: tool(
                 ["criteria", "within_results"], ["selection"], files, ["edit_marks"]
             )
             for action in ("select", "add", "narrow")
         },
-        "prepare": tool(
-            ["operation", "criteria", "selection", "target_bytes", "destination_alias"],
-            ["draft"],
-            ["review"],
-            ["edit_marks", "draft_only"],
-        ),
+        "prepare": prepare,
         "history": tool(
-            ["period"], ["recorded_activity", "saved_space"], ["text"], history=True
+            ["source", "period"],
+            ["recorded_activity", "saved_space"],
+            ["text"],
+            history=True,
         ),
     }
+    tools["total"]["candidate"] = {**host, "scope": "library"}
+    for action in ("history", "reclaim", "slowness"):
+        tools[action]["candidate"] = host.copy()
+    return tools
 
 
 HELP = re.compile(
@@ -95,8 +116,10 @@ DIAGNOSTIC = re.compile(
     r"diagnos\w*|slow|lento|lenta|surriscald\w*|overheat\w*)\b"
 )
 ITALIAN = re.compile(
-    r"\b(?:aiut\w+|come|cosa|che|puoi|posso|quali|quanto|quando|dove|perché|"
+    r"\b(?:aiut\w+|come|cosa|che|puoi|posso|quali|quant[ioea]|quando|dove|perché|"
     r"dimmi|fammi|chi|spiega\w*|scrivi\w*|racconta\w*|meteo|batteria|telefono|mostra\w*|"
+    r"prendi\w*|sposta\w*|copia\w*|elimina\w*|cancella\w*|seleziona\w*|porta\w*|trasferi\w*|"
+    r"visibili|risultati|selezionat[ie]|selezione|foto|immagini|trova\w*|cerca\w*|tra|fra|dal|oltre|sotto|almeno|pi[ùu]|mostrano|si vede|"
     r"spazio|memoria|diagnosi|traduci|il|la|una|un|mi|è|lento|libera\w*|recupera\w*)\b"
 )
 
@@ -104,6 +127,7 @@ ITALIAN = re.compile(
 def redirect(text):
     return {
         "status": "redirect",
+        "reason": "unrelated",
         "answer": (
             "Posso aiutarti a gestire il telefono. Prova «Cosa puoi fare?»."
             if ITALIAN.search(text)
@@ -119,7 +143,7 @@ def unavailable(question):
         if it
         else "Connect an Android phone and authorize USB debugging to browse files and measure storage."
     )
-    return {"status": "redirect", "answer": reconnect}
+    return {"status": "redirect", "reason": "device_unavailable", "answer": reconnect}
 
 
 def storage_request(question):
@@ -171,7 +195,7 @@ def guide(question, *, connected, profile):
             else "This diagnostic is unavailable here. You can check storage."
         )
         return (
-            {"status": "redirect", "answer": answer}
+            {"status": "redirect", "reason": "unsupported", "answer": answer}
             if connected
             else unavailable(question)
         )

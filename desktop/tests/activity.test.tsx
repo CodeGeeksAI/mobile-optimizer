@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
 import { afterEach, expect, test, vi } from "vitest";
 import App from "../src/App";
+import { Activity } from "../src/Activity";
 
 afterEach(() => {
   cleanup();
@@ -21,6 +22,17 @@ function result(serial: string, from = null, to = null) {
       detail: serial + " file", selected_bytes: 4096, measured_change_bytes: -42, removal: "refused", recovery: null }],
   };
 }
+
+test("uncertain trash records distinguish a verified copy, recovery and observed space", async () => {
+  const report = result("FIRST");
+  mockIPC(() => ({ ...report, entries: [{ ...report.entries[0], action: "trash", removal: "uncertain", recovery: true }] }));
+  render(<Activity serial="FIRST" language="en" />);
+  expect(await screen.findByText("Partial · Copied")).toBeTruthy();
+  expect(screen.getByText("Original · Uncertain")).toBeTruthy();
+  expect(screen.getByText("Recoverable now · Yes")).toBeTruthy();
+  expect(screen.getByText("Selected · 4.0 KB")).toBeTruthy();
+  expect(screen.getByText("Measured change in free space · -42 B")).toBeTruthy();
+});
 
 test.each([
   ["en", "Activity", "Choose phone", "From date", "Show activity", "Measured change in free space"],

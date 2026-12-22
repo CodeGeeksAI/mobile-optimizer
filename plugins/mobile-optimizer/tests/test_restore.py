@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 
 from fakes import FakePhone
-from mobopt import runlog, transfer_plan, trash
+from mobopt import runlog, selection, transfer_plan, trash
 from mobopt.android import adb, restore
 from mobopt.errors import OptimizerError
 from mobopt.cli import main
@@ -37,7 +37,13 @@ def cli(capsys):
 def entry(cli, monkeypatch):
     phone = FakePhone({FILE: CONTENT})
     monkeypatch.setattr("mobopt.deletion.select_device", lambda serial: phone)
-    monkeypatch.setattr(sys, "stdin", io.StringIO(json.dumps(selected(phone))))
+    # This synthetic PNG has no photo origin. The owner marks it individually
+    # before the recoverable deletion that creates the restore fixture.
+    files = selected(phone)["files"]
+    marked = selection.edit(
+        dict(serial=phone.serial, action="mark", files=files, id=files[0]["id"])
+    )
+    monkeypatch.setattr(sys, "stdin", io.StringIO(json.dumps(marked)))
     plan = cli("plan", command="delete")
     result = cli(
         "run", "--plan", plan["plan"], "--confirm", "--allow-media", command="delete"

@@ -6,7 +6,7 @@ import type { FileProposal } from "./assistantBridge";
 import { usePlanStage, type PlanListener } from "./useGoals";
 import {
   chooseFolder, confirmTransfer, review, savedDestination, pendingTransfers, reviewResume, stopTransfer, type Job,
-  type Destination, type Mode, type Progress, type Transfer,
+  type Destination, type DestinationKind, type Mode, type Progress, type Transfer,
 } from "./transferBridge";
 import { goalAmount, StorageGoal, targetBytes } from "./StorageGoal";
 import { NamedDestinations, namedDestinations } from "./NamedDestinations";
@@ -28,6 +28,7 @@ export const transferLabels = {
     chooseNamed: "Choose folder for", saveNamed: (name: string) => `Save as ${name} and review copy`,
     folder: "Choose folder", remember: "Remember for this phone", forget: "Forget saved folder",
     named: "Named destination", of: "of", useSaved: "Use saved folder",
+    ambiguous: "Several folders match. Choose a destination or edit the registrations in Settings.",
     aliasFailure: "Check this name in Settings, reconnect its folder and verify free space before reviewing again.",
     archiveLabel: "Device label for this folder", model: "Phone model",
     archiveFailure: "Check the device label, phone, shared folder and free space. Review again for a new available folder.",
@@ -36,6 +37,7 @@ export const transferLabels = {
     failed: "Check the phone and destination, then review again.", working: "Checking files…",
     files: "files", phone: "Phone", progress: "Transferring…", complete: "Transfer results",
     paused: "Transfer paused", close: "Done", fullWarning: "The copies may not fit in this folder.",
+    incomplete: "Transfer incomplete", copiedBytes: "Verified new copies",
     ready: "Ready", changed: "Changed · skipped", missing: "Missing", copied: "Copied and verified",
     archived: "Identical copy verified", collision: "Name taken · skipped",
     unavailable: "Check the phone and storage", full: "Storage full", unverified: "Verification failed",
@@ -57,6 +59,7 @@ export const transferLabels = {
     chooseNamed: "Scegli cartella per", saveNamed: (name: string) => `Salva come ${name} e rivedi la copia`,
     folder: "Scegli cartella", remember: "Ricorda per questo telefono", forget: "Dimentica cartella salvata",
     named: "Destinazione con nome", of: "su", useSaved: "Usa cartella salvata",
+    ambiguous: "Più cartelle corrispondono. Scegli una destinazione o modifica le registrazioni nelle Impostazioni.",
     aliasFailure: "Verifica il nome nelle Impostazioni, ricollega la cartella e controlla lo spazio prima di riprovare.",
     archiveLabel: "Etichetta dispositivo per questa cartella", model: "Modello del telefono",
     archiveFailure: "Verifica etichetta, telefono, cartella condivisa e spazio libero. Rivedi il piano per ottenere una nuova cartella disponibile.",
@@ -65,6 +68,7 @@ export const transferLabels = {
     failed: "Controlla il telefono e la destinazione, poi rivedi il piano.", working: "Verifica dei file…",
     files: "file", phone: "Telefono", progress: "Trasferimento…", complete: "Esito del trasferimento",
     paused: "Trasferimento in pausa", close: "Fine", fullWarning: "Lo spazio potrebbe non bastare per tutte le copie.",
+    incomplete: "Trasferimento incompleto", copiedBytes: "Nuove copie verificate",
     ready: "Pronto", changed: "Modificato · ignorato", missing: "Assente", copied: "Copiato e verificato",
     archived: "Copia identica verificata", collision: "Nome occupato · ignorato",
     unavailable: "Controlla il telefono e il disco", full: "Disco pieno", unverified: "Verifica fallita",
@@ -82,24 +86,29 @@ export interface TransferProps {
   initialReview?: Transfer | null;
   reviewScope?: { partial: boolean; uncertain: number; excluded: number };
   suggestion?: Omit<Extract<FileProposal, { action: "prepare" }>, "action">;
-  onCombine?: (mode: Mode, folder?: string, alias?: string, label?: string) => void;
+  onCombine?: (mode: Mode, folder?: string, alias?: string, label?: string, kind?: DestinationKind) => void;
   onPause?: () => void;
+  resumedPlan?: string;
+  onDismissResult?: (report: Transfer) => void;
+  onRecheck?: () => Promise<FileSelection | undefined>;
   onApplying?: (active: boolean) => void;
   onPlan?: PlanListener;
 }
 
-export function useDestinationChoice(folderPath?: string, name?: string, initialLabel = "") {
+export function useDestinationChoice(folderPath?: string, name?: string, initialLabel = "", initialKind?: DestinationKind) {
   const [folder, setFolder] = useState(folderPath);
   const [alias, setAlias] = useState(name);
+  const [kind, setKind] = useState(initialKind);
   const [label, setLabel] = useState(initialLabel);
   const professional = useOperator() && !!alias;
-  function choose(path?: string, destination?: string) {
+  function choose(path?: string, destination?: string, requestedKind?: DestinationKind) {
     setFolder(path);
     setAlias(destination);
+    setKind(requestedKind);
     setLabel("");
   }
   const archiveLabel = professional && label.trim() ? label.trim() : undefined;
-  return { folder, alias, choose, professional, label, setLabel, archiveLabel };
+  return { folder, alias, kind, choose, professional, label, setLabel, archiveLabel };
 }
 
 export function DestinationPicker({ serial, language, disabled, primary, perform, choice, clearFailure, missing }: {
@@ -125,7 +134,7 @@ export function DestinationPicker({ serial, language, disabled, primary, perform
 }
 
 export function TransferActions({ language, selection, editing, suggestion, initialReview, reviewScope,
-  onPause, onApplying, onCombine, onPlan }: TransferProps) {
+  onPause, onApplying, onCombine, onPlan, onRecheck, resumedPlan, onDismissResult }: TransferProps) {
   const t = transferLabels[language];
   const [mode, setMode] = useState<Mode | undefined>(initialReview?.mode);
   const [amount, setAmount] = useState("");
@@ -133,20 +142,25 @@ export function TransferActions({ language, selection, editing, suggestion, init
   const [deleting, setDeleting] = useState<"draft" | "review">();
   const reviewLabel = move ? t.reviewMove : t.review;
   const [saved, setSaved] = useState<Destination>();
-  const choice = useDestinationChoice(undefined, suggestion?.destination_alias);
-  const { folder, alias, professional, archiveLabel, choose, setLabel } = choice;
+  const choice = useDestinationChoice(undefined, suggestion?.destination_alias, "", suggestion?.destination_kind);
+  const { folder, alias, kind, professional, archiveLabel, choose, setLabel } = choice;
   const operator = useOperator();
   const [failure, setFailure] = useState(initialReview === null);
   const [missingName, setMissingName] = useState<string>();
-  const [checkingName, setCheckingName] = useState(initialReview === null &&
-    suggestion?.operation === "copy" ? suggestion.destination_alias : undefined);
+  const [checkingName, setCheckingName] = useState(initialReview === null ? suggestion?.destination_alias : undefined);
+  const [matches, setMatches] = useState<Awaited<ReturnType<typeof namedDestinations>>>([]);
   // A failed preview can also mean an existing disk is offline or full.
   // Offer first-time setup only if the active registry confirms the name is absent.
   useEffect(() => {
     if (!checkingName) return;
     let cancelled = false;
     namedDestinations(selection.serial).then(entries => {
-      if (!cancelled && !entries.some(entry => entry.name.toLowerCase() === checkingName.toLowerCase())) {
+      if (cancelled) return;
+      const candidates = entries.filter(entry => entry.name.toLowerCase() === checkingName.toLowerCase() ||
+        (kind && entry.kind === kind));
+      if (candidates.length > 1) {
+        setMatches(candidates);
+      } else if (!candidates.length && suggestion?.operation === "copy") {
         setMissingName(checkingName);
         setFailure(false);
       }
@@ -154,8 +168,9 @@ export function TransferActions({ language, selection, editing, suggestion, init
       if (!cancelled) setCheckingName(undefined);
     });
     return () => { cancelled = true; };
-  }, [selection.serial, checkingName]);
+  }, [selection.serial, checkingName, kind, suggestion?.operation]);
   const setup = mode === "copy" && missingName && (alias === missingName || folder) ? missingName : undefined;
+  const ambiguous = matches.length > 1 && alias === suggestion?.destination_alias;
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState<Progress>();
   const [running, setRunning] = useState(false);
@@ -176,6 +191,18 @@ export function TransferActions({ language, selection, editing, suggestion, init
   usePlanStage(onPlan, preview ? "review" : mode && !report ? (choosing ? "choosing" : "draft") : undefined);
   const stale = preview && alias && report.items.some(item => item.outcome !== "ready");
   if (plan && preview && plan.snapshot !== snapshot && !running) setPlan(undefined);
+  // Once the same plan has a fresh resume review, PendingTransfers owns
+  // its progress and outcome. Leave unrelated drafts alone.
+  if (report?.status === "paused" && report.plan === resumedPlan) {
+    setPlan(undefined);
+    setMode(undefined);
+  }
+  // Bulk edits or Undo can bring back uncertain images while a draft is open.
+  // Require another operation choice before reviewing the changed set.
+  if (!running && selection.needs_review?.length && (move || deleting)) {
+    setMode(undefined);
+    setDeleting(undefined);
+  }
 
   async function perform(task: () => Promise<void>) {
     setBusy(true);
@@ -190,8 +217,12 @@ export function TransferActions({ language, selection, editing, suggestion, init
     }
   }
 
-  function start(next: Mode | "delete", autoReview = false) {
+  async function start(next: Mode | "delete", autoReview = false) {
     setPlan(undefined);
+    if (next !== "copy" && selection.needs_review?.length) {
+      const eligible = await onRecheck?.();
+      if (!eligible?.count || eligible.needs_review?.length) return;
+    }
     setDeleting(next === "delete" ? (autoReview ? "review" : "draft") : undefined);
     if (next === "delete") {
       setMode(undefined);
@@ -208,7 +239,7 @@ export function TransferActions({ language, selection, editing, suggestion, init
     if (!suggestion || lastSuggestion.current === suggestion || running || busy || editing) return;
     lastSuggestion.current = suggestion;
     if (suggestion.target_bytes) setAmount(goalAmount(suggestion.target_bytes));
-    choose(undefined, suggestion.destination_alias);
+    choose(undefined, suggestion.destination_alias, suggestion.destination_kind);
     setSaved(undefined);
     start(suggestion.operation, !!suggestion.scope || !!suggestion.criteria);
   }, [suggestion, running, busy, editing]);
@@ -243,19 +274,19 @@ export function TransferActions({ language, selection, editing, suggestion, init
       {!report && <>
         <DestinationPicker serial={selection.serial} language={language} disabled={disabled}
           missing={setup && !folder ? setup : undefined} primary={(!!setup && !folder) || !destination || !!unavailable}
-          perform={perform} choice={choice} clearFailure={() => { setMissingName(undefined); setFailure(false); }} />
+          perform={perform} choice={choice} clearFailure={() => { setMissingName(undefined); setMatches([]); setFailure(false); }} />
         {suggestion && !destination && alias === undefined && <button disabled={disabled} onClick={() => perform(async () => {
           const result = await savedDestination(selection.serial);
           if (!result.destination) throw new Error("no_preference");
           setSaved(result);
         })}>{t.useSaved}</button>}
-        {onCombine && !suggestion?.target_bytes && <button disabled={disabled} onClick={() => onCombine(mode, folder, alias, archiveLabel)}>
+        {onCombine && !suggestion?.target_bytes && <button disabled={disabled} onClick={() => onCombine(mode, folder, alias, archiveLabel, kind)}>
           {language === "it" ? "Gestisci gli screenshot a parte" : "Review screenshots separately"}
         </button>}
         {destination && !(setup && !folder) && <><strong>{destination}</strong><small>{alias ? t.named : folder ? t.once : t.saved}</small></>}
         {unavailable && <small role="alert">{t.removedDisk}</small>}
         {folder && setup && !operator && <button disabled={disabled} onClick={() => perform(async () => {
-          await namedDestinations(selection.serial, { action: "register", name: setup, folder });
+          await namedDestinations(selection.serial, { action: "register", name: setup, folder, kind: suggestion?.destination_kind });
           setMissingName(undefined);
           choose(undefined, setup);
           const data = await review(selection, "copy", undefined, setup);
@@ -270,17 +301,24 @@ export function TransferActions({ language, selection, editing, suggestion, init
         })}>{t.forget}</button>}
       </>}
       <p ref={notice} className="transfer-explanation"><ShieldCheck />{move ? t.warning : t.keep}</p>
-      {failure && !checkingName && <small role="alert">{professional ? t.archiveFailure : alias ? t.aliasFailure : t.failed}</small>}
+      {!checkingName && (ambiguous ? <>
+        <small role="alert">{t.ambiguous}</small>
+        {matches.map(entry => <button key={entry.id} disabled={disabled || entry.status !== "ready"} onClick={() => {
+          choose(undefined, entry.name);
+          setFailure(false);
+          setMatches([]);
+        }}>{entry.name} · {entry.destination}</button>)}
+      </> : failure && <small role="alert">{professional ? t.archiveFailure : alias ? t.aliasFailure : t.failed}</small>)}
       {(busy || checkingName) && !running && <small role="status">{t.working}</small>}
-      {!report && (!setup || folder) && <button className={destination && !unavailable ? "primary" : undefined} disabled={disabled || !destination || !!unavailable || (!!suggestion?.target_bytes && !targetBytes(amount))}
+      {!report && !ambiguous && (!setup || folder) && <button className={destination && !unavailable ? "primary" : undefined} disabled={disabled || !destination || !!unavailable || (!!suggestion?.target_bytes && !targetBytes(amount))}
         onClick={() => perform(async () => {
-          const data = await review(selection, mode, folder, alias, archiveLabel);
+          const data = await review(selection, mode, folder, alias, archiveLabel, kind);
           setPlan({ data, snapshot });
         })}>
         {reviewLabel}
       </button>}
       {report && <>
-        <h3>{running ? t.progress : preview ? reviewLabel : report.status === "complete" ? t.complete : t.paused}</h3>
+        <h3>{running ? t.progress : preview ? reviewLabel : report.status === "paused" ? t.paused : t.complete}</h3>
         <TransferSummary report={report} language={language} running={running} progress={progress} />
         {preview && !running && <>
           {reviewScope && <small>{t.omitted} · {reviewScope.uncertain + reviewScope.excluded}
@@ -296,11 +334,13 @@ export function TransferActions({ language, selection, editing, suggestion, init
           }}>{t.edit}</button>
         </>}
       </>}
-      {!running && <button disabled={busy} onClick={() => {
+      {!running && <button disabled={busy || editing} onClick={() => {
+        if (report && !preview) onDismissResult?.(report);
         setPlan(undefined);
         setMode(undefined);
         setCheckingName(undefined);
         setMissingName(undefined);
+        setMatches([]);
         setFailure(false);
         choose();
       }}>{report && !preview ? t.close : t.cancel}</button>}
@@ -335,10 +375,13 @@ export function TransferSummary({ report, language, running, progress }: {
     {move && item.removal && item.removal !== item.outcome && <small>{t[item.removal]}</small>}
   </li>)}</ul>;
   return <>
-        <small>{report.alias ?? t.phone} · {report.serial} → {report.destination}</small>
+        <small>{report.destination_name ?? report.alias ?? t.phone} · {report.serial} → {report.destination}</small>
         <strong>{report.count.toLocaleString(language)} {report.count === 1 ? "file" : t.files} · {size(report.bytes, language)}</strong>
         {move && preview && <small>{t.estimate} · {size(report.estimate, language)}</small>}
+        {report.status !== "preview" && report.copied_bytes != null &&
+          <small>{t.copiedBytes} · {size(report.copied_bytes, language)}</small>}
         {!preview && <>
+          {report.status === "partial" && <small role="alert">{t.incomplete}</small>}
           <small>{t.freeAfter} · {report.phone_free_after === null ? t.unknown : size(report.phone_free_after, language)}</small>
           <small>{t.observed} · {report.measured_change_bytes === null ? t.unknown : size(report.measured_change_bytes, language)}</small>
         </>}
@@ -358,7 +401,9 @@ export function TransferSummary({ report, language, running, progress }: {
   </>;
 }
 
-export function PendingTransfers({ serial, language, refresh, editing, onApplying, reviewScope }: {
+export function PendingTransfers({ serial, language, refresh, editing, onApplying, reviewScope, onReviewed, onDismissResult }: {
+  onReviewed?: (plan: string) => void;
+  onDismissResult?: TransferProps["onDismissResult"];
   reviewScope?: TransferProps["reviewScope"];
   serial: string; language: Language; refresh?: number; editing?: boolean; onApplying?: (active: boolean) => void;
 }) {
@@ -385,7 +430,9 @@ export function PendingTransfers({ serial, language, refresh, editing, onApplyin
     setFailure(false);
     setChecking(true);
     try {
-      setReport(await reviewResume(serial, job));
+      const review = await reviewResume(serial, job);
+      onReviewed?.(review.plan);
+      setReport(review);
       setReviewedScope(reviewScope);
     } catch {
       setFailure(true);
@@ -412,17 +459,21 @@ export function PendingTransfers({ serial, language, refresh, editing, onApplyin
   }
 
   return <section className="transfer-actions" aria-label={t.interrupted}>
-    <h3>{report?.status === "complete" ? t.complete : t.interrupted}</h3>
+    <h3>{report?.status === "complete" || report?.status === "partial" ? t.complete : t.interrupted}</h3>
     {failure && <small role="alert">{t.failed}</small>}
     {report ? <>
       <strong>{t[report.mode]}</strong>
       <p className="transfer-explanation"><ShieldCheck />{report.mode === "move" ? t.warning : t.keep}</p>
       <TransferSummary report={report} language={language} running={running} progress={progress} />
       {report.status === "dry_run" && <button disabled={running || editing} className="primary" onClick={resume}>{t.confirmResume}</button>}
-      <button disabled={running} onClick={() => setReport(undefined)}>{report.status === "dry_run" ? t.cancel : t.close}</button>
+      <button disabled={running || editing} onClick={() => {
+        if (report.status !== "dry_run") onDismissResult?.(report);
+        setReport(undefined);
+      }}>{report.status === "dry_run" ? t.cancel : t.close}</button>
     </> : <>
       {jobs.map(job => <div key={job.plan}>
         <strong>{t[job.mode]} · {job.done}/{job.count} · {size(job.bytes, language)}</strong>
+        {job.copied_bytes != null && <small>{t.copiedBytes} · {size(job.copied_bytes, language)}</small>}
         <small>{job.destination}</small>
         {job.cause && <small>{t[job.cause]}</small>}
         {job.available ? <button disabled={checking || editing} onClick={() => check(job)}>{t.resume}</button> :

@@ -8,9 +8,12 @@ from mobopt.assistant import clarifications
 
 TOTAL = re.compile(
     r"(?:(?:e |and )?(?:quanto (?:spazio )?(?:pesa(?:no)?|occupa(?:no)?)|"
+    r"quanti (?:[kmgt]i?b|byte|gigabyte) (?:occupa(?:no)?|pesa(?:no)?)|"
     r"quant[ie](?: sono| file| byte)?|dimensione totale|peso totale|totale|"
+    r"how many (?:[kmgt]i?b|gigabytes|bytes) (?:do|does|will)|"
     r"how many(?: files| bytes)?(?: are there| are they)?|"
-    r"how (?:big|large) (?:are|is)|how much space (?:do|does)|"
+    r"how (?:big|large) (?:are|is)|"
+    r"how much (?:space|storage) (?:do|does|will(?= .+ (?:take up|use|occupy)\b))|"
     r"what(?:'s| is) (?:the |their )?(?:total )?size(?: of)?|total size|total))"
     r"(?: in totale?)?(?: (.+?))?(?: take up| use| occupy| are there| do i have| ci sono| ho)?"
     r"(?: in totale?| altogether)?(?: sul (?:mio )?telefono| on (?:my |the )?phone)?",

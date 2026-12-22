@@ -2,6 +2,7 @@
 
 import io
 import json
+import subprocess
 import sys
 from pathlib import Path
 
@@ -210,6 +211,8 @@ def test_partial_move_and_separate_trash_measured_delta(cli, plans, phone, monke
     assert (nas / "2023/01/IMG_20230101.jpg").read_bytes() == b"one"
     assert result["status"] == "paused" and result["cause"] == "unverified"
     assert result["measured_change_bytes"] == 4096
+    paused = cli("journal")["summary"]
+    assert paused["selected_bytes"] == 3 and paused["measured_change_bytes"] == 4096
     cli(*delete, "--confirm", "--allow-media", code=2)
     assert SCREEN in phone.files and len(runlog.read_journal()) == 1
     phone.corrupt_on_pull.clear()
@@ -224,6 +227,10 @@ def test_partial_move_and_separate_trash_measured_delta(cli, plans, phone, monke
     final = cli(*delete, "--confirm", "--allow-media")
     assert final["items"][0]["outcome"] == "trashed"
     assert final["phone_free_after"] - result["phone_free_before"] == 12288
+    assert final["measured_change_bytes"] == 4096
+    summary = cli("journal", "--summary")["summary"]
+    assert summary["selected_bytes"] == 11 and summary["measured_change_bytes"] == 12288
+    assert summary["measured_change_bytes_records"] == 2
     record = trash.load_record(phone.serial, final["items"][0]["record"])
     assert Path(record["path"]).read_bytes() == b"three"
     assert set(phone.files) == {OLD, SECOND}
@@ -289,6 +296,29 @@ def test_halt_before_further_changes(cli, plans, phone, monkeypatch, reason):
     assert result["phone_free_after"] is not None
     pending = cli("transfer", "pending")["jobs"]
     assert len(pending) == 1 and pending[0]["cause"] == cause
+    if reason in {"uncertain", "stopped"}:
+        # A separate CLI process can inspect both records without adb.
+        def reopen(*args):
+            script = Path(__file__).parents[1] / "scripts" / "mobile_optimizer.py"
+            output = subprocess.check_output(
+                [sys.executable, script, "--serial", phone.serial, "--json", *args]
+            )
+            return json.loads(output)["data"]
+
+        assert reopen("transfer", "pending")["jobs"] == pending
+        assert pending[0]["done"] == 0 and pending[0]["count"] == 2
+        assert pending[0]["copied_bytes"] == result["copied_bytes"] == 3
+        assert (nas / "2023/01/IMG_20230101.jpg").read_bytes() == b"one"
+        history = reopen("journal")
+        (entry,) = history["entries"]
+        assert entry["status"] == "partial" and entry["outcome"] == "copied"
+        assert entry["removal"] == result["items"][0]["removal"]
+        assert entry["selected_bytes"] == 3 and entry["measured_change_bytes"] == 0
+        assert not runlog.read_journal("OTHER")
+        answer = cli(
+            "assistant", "propose", request={"question": "What did I do today?"}
+        )
+        assert "partial 1" in answer["answer"]
     cli(*delete, "--confirm", "--allow-media", code=2)
     assert OTHER in phone.files and SCREEN in phone.files
     assert not list(trash.records(phone.serial))
@@ -304,8 +334,14 @@ def test_halt_before_further_changes(cli, plans, phone, monkeypatch, reason):
         assert partial["status"] == "paused" and OTHER in phone.files
         assert json.loads(runlog.read_journal()[0]["detail"])["removal"] == "missing"
         assert cli(*resume)["estimate"] == 3
-        assert cli(*resume, "--confirm")["status"] == "complete"
+        assert cli(*resume, "--confirm")["status"] == "partial"
         assert len(runlog.read_journal()) == 2
+        summary = cli("journal", "--summary")["summary"]
+        assert summary["partial"] == summary["complete"] == 1
+        assert (
+            summary["selected_bytes"] == 6
+            and summary["measured_change_bytes_records"] == 1
+        )
         cli(*delete, "--confirm", "--allow-media", code=2)
         assert sum("then echo removed" in c and PHOTO in c for c in phone.commands) == 1
         assert SCREEN in phone.files
@@ -322,3 +358,6 @@ def test_halt_before_further_changes(cli, plans, phone, monkeypatch, reason):
         phone.files[OTHER] = b"two"
         assert cli(*resume, "--confirm")["status"] == "complete"
         assert SCREEN in phone.files and len(runlog.read_journal()) == 2
+        summary = cli("journal", "--summary")["summary"]
+        assert summary["complete"] == 2 and summary["partial"] == 0
+        assert summary["selected_bytes"] == 6

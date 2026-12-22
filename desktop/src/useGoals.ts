@@ -18,26 +18,34 @@ interface Context {
   canUndo: boolean;
 }
 type FileProgress = "scanning" | "filtering" | "largest" | "largestVideos" | "latest" | "selecting" | "preparing";
+export class ScanFailure {
+  constructor(readonly cause: Scan["error"]) {}
+}
+
 interface Request {
   question?: string;
-  proposal: FileProposal;
+  proposal: FileProposal | { action: "edit"; criteria: Partial<Criteria> };
   revisit?: FileMeasurement["view"];
   rescan?: boolean;
-  done?: (error?: string, measurement?: FileMeasurement) => void;
+  done?: (error?: string | ScanFailure, measurement?: FileMeasurement) => void;
 }
 
 // The owner can keep editing while the provider answers. Snapshot identity
-// changes on edits, navigation, a new scan or leaving this phone's workspace.
-export function useGoals(view: View, show: (view: View) => void, filesOpened: boolean) {
+// changes on edits, a new scan or leaving this phone's workspace. Switching
+// tabs keeps the same results, manual marks and exclusions.
+export function useGoals(show: (view: View) => void, filesOpened: boolean) {
   const snapshot = useRef<Context>({ count: 0, busy: false, canUndo: false });
   const [request, dispatch] = useState<Request>();
   const [conversationRevision, setConversationRevision] = useState(0);
   const [fileRevision, setFileRevision] = useState(0);
-  const editedFiles = useCallback(() => setFileRevision(previous => previous + 1), []);
+  const [previousResults, setPreviousResults] = useState(false);
+  const editedFiles = useCallback(() => {
+    setPreviousResults(false);
+    setFileRevision(previous => previous + 1);
+  }, []);
   const [replacement, setReplacement] = useState<"ask" | "replace">();
   const [partial, setPartial] = useState<{ measurement: FileMeasurement; review: () => void; rescan: () => void }>();
   const [progress, setProgress] = useState<FileProgress>();
-  useLayoutEffect(() => () => { snapshot.current = { ...snapshot.current }; }, [view]);
 
   function accept(start: Context, question: string, proposal: Proposal, revisit?: FileMeasurement["view"], rescan = false) {
     if (revisit && proposal.action !== "show") throw "unrecoverable";
@@ -58,6 +66,8 @@ export function useGoals(view: View, show: (view: View) => void, filesOpened: bo
     } else if (proposal.action === "prepare") {
       if (proposal.destination_alias !== undefined && (proposal.operation === "delete" ||
           typeof proposal.destination_alias !== "string" || !proposal.destination_alias.trim())) throw "clarify";
+      if (proposal.destination_kind !== undefined && (!proposal.destination_alias ||
+          !["network", "computer"].includes(proposal.destination_kind))) throw "clarify";
       if (proposal.scope === "visible" && (!start.visibleCount || !proposal.criteria)) throw "clarify";
       if (proposal.scope === "marked" && (!start.count || proposal.criteria)) throw "clarify";
       if (proposal.delete_category !== undefined && (proposal.delete_category !== "screenshot" ||
@@ -80,16 +90,28 @@ export function useGoals(view: View, show: (view: View) => void, filesOpened: bo
     dispatch({ proposal: { action: "show", criteria } });
   }
 
+  function editFilters(criteria: Partial<Criteria>) {
+    if (!snapshot.current.busy && !request) dispatch({ proposal: { action: "edit", criteria } });
+  }
+
+  function retryScan() {
+    if (!request) return;
+    setPartial(undefined);
+    setProgress("scanning");
+    dispatch({ ...request, rescan: true });
+  }
+
   function requestUndo() {
     if (!snapshot.current.busy && !request) dispatch({ proposal: { action: "undo" } });
   }
 
-  function finish(error?: string, measurement?: FileMeasurement) {
+  function finish(error?: string | ScanFailure, measurement?: FileMeasurement) {
     if (!request) return;
     dispatch(undefined);
     setPartial(undefined);
     setProgress(undefined);
     setReplacement(undefined);
+    if (!error && request.proposal.action !== "total") setPreviousResults(false);
     if (request.proposal.action !== "total" && (!error || error === "stale")) show("files");
     request.done?.(error, measurement);
   }
@@ -104,8 +126,8 @@ export function useGoals(view: View, show: (view: View) => void, filesOpened: bo
     setConversationRevision(value => value + 1);
   }
 
-  return { snapshot, request, accept, browse, partial, setPartial, requestUndo, progress, setProgress, finish, revise, replacement, setReplacement,
-    conversationRevision, changeConversation, fileRevision, editedFiles, preview: !!request && !filesOpened, stop: () => finish("stopped") };
+  return { snapshot, request, accept, browse, editFilters, partial, setPartial, retryScan, requestUndo, progress, setProgress, finish, revise, replacement, setReplacement,
+    previousResults, setPreviousResults, conversationRevision, changeConversation, fileRevision, editedFiles, preview: !!request && !filesOpened, stop: () => finish("stopped") };
 }
 
 export type Goals = ReturnType<typeof useGoals>;
@@ -157,12 +179,12 @@ export function useFileGoals(goals: Goals | undefined, filters: Filters, selecti
   useLayoutEffect(() => {
     if (!ref) return;
     const ready = !filters.pending && !filters.failed && (status === "complete" || status === "partial");
-    const visible = active && ready ? filters.matching : [];
+    const visible = ready ? filters.matching : [];
     // File IDs are path-based. A rescan can find a changed file at the same path.
     const marks = new Map(current?.files.map(file => [file.id, file]));
     const sameSet = !!marks.size && marks.size === visible.length && visible.every(file => {
       const match = marks.get(file.id);
-      return match?.size === file.size && match.modified === file.modified;
+      return match?.path === file.path && match.size === file.size && match.modified === file.modified;
     });
     ref.current = { criteria: applied, count: marks.size, busy, visibleCount: visible.length, sameSet,
       visible: ready ? { scope: "visible", count: filters.matching.length, status, gaps, gap_reasons,
@@ -171,7 +193,7 @@ export function useFileGoals(goals: Goals | undefined, filters: Filters, selecti
         status: current.scope?.status ?? status } : undefined,
       canUndo: canUndo || !!current?.previous };
     return () => { ref.current = { count: 0, busy: false, canUndo: false }; };
-  }, [ref, applied, draft, current, busy, canUndo, plan, active, status, filters.matching, filters.pending, filters.failed]);
+  }, [ref, applied, draft, current, busy, canUndo, plan, status, filters.matching, filters.pending, filters.failed]);
 
   function undo() {
     if (busy) return;
@@ -187,7 +209,7 @@ export function useFileGoals(goals: Goals | undefined, filters: Filters, selecti
     describe({ text: before.question, criteria: before.criteria });
     suggest(before.suggestion);
     remember(undefined);
-    if (before.suggestion !== suggestion) resetReview(n => n + 1);
+    resetReview(n => n + 1);
   }
 
   const request = goals?.request;
@@ -215,6 +237,11 @@ export function useFileGoals(goals: Goals | undefined, filters: Filters, selecti
     if (!total && plan && !newCopy && (!refining || plan === "review") && goals.replacement !== "replace") {
       return goals.setReplacement("ask");
     }
+    if (proposal.action === "edit") {
+      // Opening the editor does not apply filters, mark a file or prepare a plan.
+      filters.edit(proposal.criteria);
+      return goals.finish();
+    }
     if (proposal.action === "undo" && canUndo) {
       undo();
       return goals.finish();
@@ -230,7 +257,7 @@ export function useFileGoals(goals: Goals | undefined, filters: Filters, selecti
       if (stale) return;
       const { status, gaps, gap_reasons } = snapshot;
       if (proposal.action !== "undo" && (status === "failed" || status === "cancelled")) {
-        return goals.finish(status === "cancelled" ? "scanCancelled" : "scanFailed");
+        return goals.finish(status === "cancelled" ? "scanCancelled" : new ScanFailure(snapshot.error));
       }
       if (proposal.action === "undo") {
         goals.setProgress("selecting");
@@ -263,6 +290,7 @@ export function useFileGoals(goals: Goals | undefined, filters: Filters, selecti
         if (!result) return goals.finish("clarify");
         return goals.finish(undefined, {
           scope: "visible", count: result.matching.length, bytes: result.bytes, status, gaps, gap_reasons,
+          measured_at: snapshot.measured_at,
           criteria: proposal.criteria, extensions: proposal.criteria.extensions, uncertain: result.uncertain.length,
         });
       }
@@ -284,10 +312,19 @@ export function useFileGoals(goals: Goals | undefined, filters: Filters, selecti
           visible && current?.count ? null : current);
         if (stale) return;
       }
+      // Recheck the frozen marks, including marks inherited from a copy.
+      // Never rerank the library to fill a vacated position.
+      const removal = proposal.action === "prepare" && proposal.operation !== "copy";
+      const setAside = removal ? after?.needs_review?.length ?? 0 : 0;
+      if (setAside) {
+        after = await selection.prepare({ action: "for-removal" }, after);
+        if (stale) return;
+      }
       // A prepared edit is only a local snapshot. Wait before committing
       // any marks or opening a draft from an incomplete search.
-      const uncertain = result?.uncertain.length ?? 0;
-      const excluded = result && after ? Math.max(0, result.matching.length - after.count) : 0;
+      const uncertain = (result?.uncertain.length ?? 0) + setAside;
+      const exclusions = new Set(after?.excluded);
+      const excluded = result?.matching.filter(file => exclusions.has(file.id)).length ?? 0;
       const autoReview = named || (proposal.action === "prepare" && proposal.operation === "delete");
       const incomplete = status === "partial" || (autoReview && after?.scope && after.scope.status !== "complete");
       // For a full, explicitly ranked copy, show coverage in Files and the
@@ -302,8 +339,15 @@ export function useFileGoals(goals: Goals | undefined, filters: Filters, selecti
           status: incomplete ? "partial" : status, gaps, gap_reasons, uncertain, excluded };
         await new Promise<void>(resolve => goals.setPartial({ measurement, review: resolve, rescan: () => {
           if (stale) return;
-          goals.finish();
-          refresh();
+          // A library query can be repeated against fresh files. A frozen
+          // set or manual selection must never silently expand on rescan.
+          if (criteria && !scope && (proposal.action === "select" ||
+              (proposal.action === "prepare" && !proposal.target_bytes))) {
+            goals.retryScan();
+          } else {
+            goals.finish("kept");
+            refresh();
+          }
         }}));
         if (stale) return;
         goals.setPartial(undefined);
@@ -313,7 +357,7 @@ export function useFileGoals(goals: Goals | undefined, filters: Filters, selecti
         goals.setProgress("preparing");
         // A missing or ambiguous name leaves an editable draft. Never
         // substitute the last saved folder or submit a confirmation here.
-        const preview = await review(after, proposal.operation, undefined, named).catch(() => null);
+        const preview = await review(after, proposal.operation, undefined, named, undefined, proposal.destination_kind).catch(() => null);
         if (stale) return;
         setInitialReview(preview);
       }
@@ -331,13 +375,15 @@ export function useFileGoals(goals: Goals | undefined, filters: Filters, selecti
         const keepGoal = proposal.operation !== "delete" && !criteria && suggestion?.target_bytes;
         suggest(keepGoal && !proposal.target_bytes ? { ...proposal, target_bytes: keepGoal } : proposal);
       }
-      goals.finish(undefined, result && criteria ? {
+      goals.finish(undefined, after && (setAside || (proposal.action === "prepare" && excluded)) ? {
+        scope: "marked", count: after.count, bytes: after.bytes, status, gaps, gap_reasons, uncertain, excluded,
+      } : result && criteria ? {
         scope: "visible", count: result.matching.length, bytes: result.bytes, status, gaps, gap_reasons,
         extensions: criteria.extensions, uncertain: result.uncertain.length, rankedCopy,
         view: { criteria, files: result.matching.map(({ id, size, modified }) => ({ id, size, modified })) },
       } : undefined);
     };
-    const ready = (fresh: Scan) => void prepare(fresh).catch(() => { if (!stale) goals.finish("invalid"); });
+    const ready = (fresh: Scan) => void prepare(fresh).catch(() => { if (!stale) goals.finish("fileFailed"); });
     if (request.rescan) {
       goals.setProgress("scanning");
       const cancel = scanner.stage(ready);

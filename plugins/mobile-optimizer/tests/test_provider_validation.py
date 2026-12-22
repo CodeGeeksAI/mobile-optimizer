@@ -70,7 +70,8 @@ def test_wrong_category_cannot_select_or_prepare(scripted, monkeypatch, capsys):
         replies.append(
             json.dumps(
                 {
-                    "action": "select",
+                    "version": 1,
+                    "kind": "criteria",
                     "criteria": {"category": category, "min_bytes": (1 << 30) + 1},
                 }
             )
@@ -113,7 +114,7 @@ def test_compound_evidence_cannot_add_drop_or_replace_filters(
         "exclude_month": 7,
         "largest": 5,
     }
-    valid = {"action": "show", "criteria": fields, "clauses": clauses}
+    valid = {"version": 1, "kind": "criteria", "criteria": fields}
     # These are plausible, well-typed proposals including altered source,
     # inclusive vs exclusive thresholds, changed date basis and omitted clauses.
     wrong = [
@@ -234,7 +235,7 @@ def test_refinement_preserves_exclusions_and_size_threshold(
     provider, calls, replies = scripted
     question = "Show only videos over 1 GB sorted by size, first five"
     fields = {"category": "video", "largest": 5, "min_bytes": (1 << 30) + 1}
-    narrow = {"action": "narrow", "criteria": fields}
+    narrow = {"version": 1, "kind": "criteria", "criteria": fields}
     state = {"provider": provider, "confirm": True, "selection_count": 3}
     for previous, action, accepted in (
         ({"exclude_month": 3}, "show", False),
@@ -242,7 +243,9 @@ def test_refinement_preserves_exclusions_and_size_threshold(
         ({"min_bytes": 2 << 30}, "narrow", False),
         ({"min_bytes": 1 << 20, "exclude_month": 3}, "narrow", True),
     ):
-        replies.append(json.dumps({**narrow, "action": action}))
+        replies.append(
+            json.dumps(narrow if action == "narrow" else {**narrow, "action": action})
+        )
         result = ask(monkeypatch, capsys, question, criteria=previous, **state)
         if accepted:
             assert result["proposal"]["action"] == "narrow"
@@ -269,7 +272,7 @@ def test_provider_must_preserve_explicit_date_basis(scripted, monkeypatch, capsy
             "latest": 5,
         }
         replies.append(
-            json.dumps({"action": "show", "clauses": clauses, "criteria": fields})
+            json.dumps({"version": 1, "kind": "criteria", "criteria": fields})
         )
         result = ask(
             monkeypatch, capsys, question, consent=preview["disclosure_id"], **state

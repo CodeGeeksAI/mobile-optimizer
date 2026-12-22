@@ -2,6 +2,7 @@ import { Channel, invoke } from "@tauri-apps/api/core";
 import type { FileIdentity, FileSelection } from "./useSelection";
 
 export type Mode = "copy" | "move";
+export type DestinationKind = "network" | "computer";
 export type Destination = { serial: string; destination: string | null; free_bytes: number | null };
 type Outcome = "ready" | "changed" | "missing" | "copied" | "archived" | "collision"
   | "unavailable" | "full" | "unverified" | "pending";
@@ -10,10 +11,11 @@ export type Item = FileIdentity & { target: string; outcome: Outcome; removal?: 
 export type Progress = { serial: string; plan: string; done: number; count: number; item: Item };
 export type Transfer = {
   serial: string; plan: string; mode: Mode; destination: string; estimate: number;
-  status: "preview" | "dry_run" | "complete" | "paused"; count: number; bytes: number;
+  status: "preview" | "dry_run" | "complete" | "partial" | "paused"; count: number; bytes: number; copied_bytes?: number;
   cause?: "stopped" | Outcome | Removal | null;
   free_bytes: number | null; items: Item[]; alias?: string | null; capacity_bytes?: number | null;
   archive_label?: string | null;
+  destination_kind?: DestinationKind | null; destination_name?: string | null;
   phone_free_before: number | null; phone_free_after: number | null; measured_change_bytes: number | null;
 };
 
@@ -29,11 +31,13 @@ export async function savedDestination(serial: string, change?: string | null) {
   return result;
 }
 
-export async function review(selection: FileSelection, mode: Mode, destination?: string, alias?: string, label?: string) {
+export async function review(selection: FileSelection, mode: Mode, destination?: string, alias?: string, label?: string, kind?: DestinationKind) {
   const { serial } = selection;
   if (alias !== undefined && (!alias.trim() || destination !== undefined)) throw new Error("invalid_destination");
-  const result = await invoke<Transfer>("transfer_plan", { serial, mode, selection, destination, alias, label });
+  if (kind && !alias) throw new Error("invalid_destination");
+  const result = await invoke<Transfer>("transfer_plan", { serial, mode, selection, destination, alias, label, kind });
   if ((result.alias ?? undefined) !== alias ||
+      (result.destination_kind ?? undefined) !== kind || (kind && !result.destination_name?.trim()) ||
       (label !== undefined && result.archive_label !== label.trim().normalize()) ||
       (alias !== undefined && (!result.capacity_bytes || result.free_bytes == null))) throw new Error("invalid_destination");
   if (result.status !== "preview" || result.serial !== serial || result.mode !== mode ||
@@ -55,13 +59,14 @@ export async function confirmTransfer(preview: Transfer, progress: (event: Progr
   const result = await invoke<Transfer>("transfer_run", { serial, plan, mode, resume: preview.status === "dry_run", confirm: true, events });
   if (result.serial !== serial || result.plan !== plan || result.mode !== mode ||
     result.destination !== preview.destination || result.alias !== preview.alias ||
-    !["complete", "paused"].includes(result.status)) throw new Error("invalid_report");
+    result.destination_kind !== preview.destination_kind || result.destination_name !== preview.destination_name ||
+    !["complete", "partial", "paused"].includes(result.status)) throw new Error("invalid_report");
   return result;
 }
 
 type Reference = Pick<Transfer, "mode" | "plan" | "count" | "bytes" | "destination" | "cause">;
 export type Job = Reference & {
-  done: number; available: boolean;
+  done: number; available: boolean; copied_bytes: number;
 };
 
 export async function pendingTransfers(serial: string) {

@@ -390,10 +390,12 @@ def main(argv: list[str] | None = None) -> int:
             report = sessions.report(arguments)
             print(to_json(report) if arguments.json else to_markdown(report))
             return 0
-        # Doctor binds the ready device chosen from the ADB inventory.
-        with sessions.lease(
-            None if arguments.command == "doctor" else arguments.serial
-        ):
+        # Doctor binds the ready device. A proposal validates its candidate
+        # before binding the selected phone to the active customer.
+        defer_phone = arguments.command == "doctor" or (
+            arguments.command == "assistant" and arguments.step == "propose"
+        )
+        with sessions.lease(None if defer_phone else arguments.serial):
             return execute(arguments)
     except OptimizerError as problem:
         print(f"error: {problem}", file=sys.stderr)

@@ -123,6 +123,7 @@ def scan(
     uncertain_count = 0
     totals = MatchTotals(criteria.extensions if criteria else ())
     limit = criteria.limit if criteria else None
+    initial = criteria.before_ranking() if criteria else None
     ranked = []
     completed = set()
     expected = {"/sdcard/"}
@@ -208,7 +209,7 @@ def scan(
             record["downloaded"], record["downloaded_ms"] = downloaded
         match = "match"
         if criteria is not None:
-            match, evidence = file_dates.evaluate(criteria, record, classified)
+            match, evidence = file_dates.evaluate(initial, record, classified)
             alternatives.consider(match, record, classified)
             if match == "excluded":
                 continue
@@ -233,8 +234,12 @@ def scan(
         raise AdbError("incomplete scan; reconnect the phone and retry")
     if limit:
         for record in sorted(ranked, key=criteria.rank)[:limit]:
-            files.append(record)
-            totals.add(record)
+            if initial is not criteria and "photo" in record["uncertain"]:
+                uncertain_count += 1
+                uncertain.append(record)
+            else:
+                files.append(record)
+                totals.add(record)
             if emit and len(files) + len(uncertain) == BATCH_SIZE:
                 send_batch()
                 files, uncertain = [], []

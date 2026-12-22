@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from pathlib import PurePosixPath
 
 from mobopt.android.file_dates import check_dates
@@ -239,6 +239,14 @@ class Criteria:
     @property
     def limit(self):
         return self.largest or self.latest
+
+    def before_ranking(self):
+        # "Move the two largest images" must review the very same two as
+        # "Copy the two largest images" then "Move them". Never fill a
+        # position vacated by an uncertain image with a different file.
+        if self.review_media and self.category == "image" and self.largest:
+            return replace(self, review_media=False)
+        return self
 
     def rank(self, file):
         if self.latest:

@@ -2,8 +2,26 @@
 
 import json
 
-from mobopt import profiles, runlog
+import pytest
+
+from mobopt import activity, profiles, runlog
 from mobopt.cli import main
+
+
+@pytest.mark.parametrize("action", ["move", "trash"])
+@pytest.mark.parametrize("removal", ["uncertain", "refused", "retained", "missing"])
+def test_incomplete_removals(action, removal):
+    row = activity.normalize(
+        dict(
+            time="2026-03-05 10:00:00",
+            action=action,
+            detail=json.dumps(
+                dict(outcome="copied", removal=removal, selected_bytes=12)
+            ),
+        )
+    )
+    assert row["status"] == "partial" and row["removal"] == removal
+    assert row["selected_bytes"] == 12 and row["measured_change_bytes"] is None
 
 
 def test_scoped_journal_and_summary(monkeypatch, capsys):

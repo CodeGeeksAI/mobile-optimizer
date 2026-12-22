@@ -5,6 +5,7 @@ import json
 import os
 import subprocess
 import sys
+from datetime import datetime
 
 import pytest
 
@@ -42,6 +43,8 @@ def test_progress_matches_standalone_report(ready, monkeypatch, capsys):
     assert main(args) == 0
     full = json.loads(capsys.readouterr().out)["data"]
     files = full.pop("files")
+    for data in (full, final["data"]):
+        assert datetime.fromisoformat(data.pop("measured_at")).tzinfo
     assert full == final["data"]
     assert files == [f for batch in events[:-1] for f in batch["data"]["files"]]
     assert len({f["id"] for f in files}) == 20000
@@ -321,6 +324,8 @@ def test_largest_videos_after_filter_keep_order_and_stream_totals(
     batch, final = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
     assert batch["data"]["files"] == files
     assert batch["data"]["uncertain"] == data.pop("uncertain") == []
+    for scan in (data, final["data"]):
+        assert datetime.fromisoformat(scan.pop("measured_at")).tzinfo
     assert final["data"] == data
 
 

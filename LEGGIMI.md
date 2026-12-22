@@ -342,10 +342,11 @@ l’etichetta del dispositivo se necessario. Alla conferma l’app crea una
 cartella separata che conserva la struttura originale. Se nel frattempo
 il nome è stato occupato, serve una nuova anteprima.
 
-Per riusare una richiesta apri **Chat temporanea → Scorciatoie
-professionali**. Scegli un nome neutro e inserisci una richiesta autonoma,
-per esempio «Mostrami i 5 video più grandi». Verifica il significato e
-scegli **Salva per tutti i clienti**. Usa solo destinazioni professionali.
+Per riutilizzare una richiesta con più clienti, apri **Scorciatoie
+professionali** in **Impostazioni** o **Chat temporanea**. Scegli un nome
+neutro e inserisci una richiesta autonoma, per esempio «Mostrami i 5 video
+più grandi». Verifica il significato e scegli **Salva per tutti i clienti**.
+Usa solo destinazioni professionali.
 La scorciatoia ripete la ricerca sul telefono attivo e richiede una nuova
 verifica prima di ogni operazione sui file.
 
@@ -389,6 +390,20 @@ sul Mac. Alla riapertura l’app esegue `assistant status --provider codex --bil
 in locale. OpenAI verifica l’accesso alla prossima richiesta. Scegli **Usa solo
 funzioni locali** per sospendere Codex anche dopo il riavvio.
 
+In Codex o Claude Code, il modello in uso può tradurre la domanda in una
+[richiesta strutturata](plugins/mobile-optimizer/skills/mobile-optimizer/requests.md).
+Il plugin la confronta con le tue parole e misura i file corrispondenti
+senza interrogare un secondo modello. La conversazione nel client può
+comunque consumare token. Nell’app desktop l’assistente collegato può
+aiutarti a interpretare i filtri di una frase nuova. L’elenco dei file e
+la destinazione del trasferimento restano sul computer.
+
+Se chiedi «Mi porti sul computer le foto di novembre?», scegli **Copia**
+o **Sposta** e indica l’anno se manca. Se i file selezionati non
+coincidono con i risultati, scegli quale dei due gruppi usare. Quando
+passi da **Copia** a **Sposta** o **Elimina**, le immagini di origine
+incerta selezionate in automatico perdono la spunta. Puoi controllarle e aggiungerle singolarmente.
+
 Con la matita nella barra laterale puoi salvare un nome sul Mac.
 In Panoramica trovi anche il modello originale. Salva il nome vuoto
 per tornare al modello.
@@ -407,18 +422,20 @@ screenshot chiedi tutte le immagini. Una nuova ricerca riuscita azzera le
 spunte precedenti. Puoi annullarla. Quando restringi una ricerca, le
 esclusioni manuali restano valide.
 
-Per le foto più recenti di tutte le origini, se manca la data di download
-l’app può usare quella di scatto. Se chiedi espressamente la data di
-download, i file privi del dato restano separati.
+Se cerchi foto o immagini in tutte le origini e manca la data di download,
+l’app può usare la data di scatto verificata. Se chiedi espressamente la
+data di download, i file privi di questa informazione restano separati.
 
 «Copia le 5 immagini più grandi» seleziona i file e attiva **Copia**.
 Puoi anche selezionare i file a mano e scrivere «Copia sul disco di rete».
 Se non hai selezionato o indicato i file, l’app ti chiede cosa vuoi copiare.
 
-«Copia gli ultimi 2 video registrati sul PC» usa i video della fotocamera con
-data di ripresa disponibile. L’anteprima si apre direttamente quando il nome
-corrisponde a una sola destinazione salvata. Metti tra virgolette i nomi più
-lunghi. Altrimenti scegli una cartella locale o un volume montato e premi
+«Copia sul PC gli ultimi 2 video registrati» usa i video della fotocamera
+con data di ripresa disponibile. In **Impostazioni**, apri **Destinazioni
+con nome**. Per la cartella salvata, scegli **Computer** o **Disco di rete**
+nel campo **Tipo di destinazione**. Se più cartelle corrispondono alla
+richiesta, scegli quale usare. Scrivi un nome tra virgolette per cercare solo
+quel nome. Puoi anche scegliere una cartella o un volume montato e premere
 **Rivedi copia**. Puoi salvare la destinazione per riutilizzarla in futuro.
 Solo **Conferma copia** avvia il trasferimento.
 
@@ -450,15 +467,18 @@ i file. Ogni conversazione conserva fino a 20 viste locali. Se i file
 sono cambiati o la vista non è disponibile, ripeti la ricerca.
 Le autorizzazioni precedenti non vengono ripristinate.
 
-In **Conversazioni → Frasi salvate** prova «pezzi grossi» con il
-significato «Mostrami i 5 video più grandi». Verifica il significato
-e salvalo esplicitamente. Ripeti la frase per rifare la ricerca sul
+Apri **Frasi salvate** in **Impostazioni** o **Conversazioni**. Prova
+«pezzi grossi» con il significato «Mostrami i 5 video più grandi».
+Verifica il significato e salvalo. Ripeti la frase per rifare la ricerca sul
 telefono in locale. Nello stesso pannello puoi modificare, disattivare
-o dimenticare la frase. Evita nomi e percorsi. Confermare un trasferimento
-non insegna frasi all’app. Una frase salvata può aprire l’anteprima,
+o dimenticare la frase. Evita nomi e percorsi. Se accetti un tipo di file
+suggerito, apri **Conversazioni** per verificare a parte i filtri prima
+di salvarli. Le parole sconosciute restano nascoste. Se una destinazione
+diventa ambigua, controlla le cartelle in **Impostazioni**. Confermare un
+trasferimento non insegna frasi all’app. Una frase salvata può aprire l’anteprima,
 ma la conferma spetta sempre a te.
 
-Per usare un NAS già montato sul Mac, registra la cartella con il nome NAS
+Per usare un NAS già montato sul Mac, salva la cartella come **Disco di rete**
 in Impostazioni. Scrivi «Spostami tutte le foto sulla NAS» e controlla
 telefono, destinazione e quantità. Lo spostamento rimuove ogni originale
 solo dopo averne verificato la copia. Scegli Copia per tenere gli originali.

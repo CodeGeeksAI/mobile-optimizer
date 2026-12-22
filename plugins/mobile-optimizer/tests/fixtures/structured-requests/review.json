@@ -1,0 +1,128 @@
+{
+  "november": {
+    "expected": {
+      "action": "prepare",
+      "operation": "copy",
+      "scope": "library",
+      "criteria": {
+        "category": "image",
+        "date_from": "2026-11-01",
+        "date_to": "2026-11-30",
+        "date_basis": "auto",
+        "review_media": true
+      },
+      "destination": "computer",
+      "order": "scan",
+      "files": [
+        "/sdcard/DCIM/Camera/IMG_20261101.jpg",
+        "/sdcard/DCIM/Camera/IMG_20261115.jpg",
+        "/sdcard/DCIM/Camera/IMG_20261130.jpg"
+      ],
+      "bytes": 134,
+      "uncertain": [
+        "/sdcard/Pictures/unknown.png"
+      ]
+    },
+    "it": [
+      "Copia le immagini di novembre 2026 sul PC",
+      "Copia sul PC le immagini di novembre 2026",
+      "Mi copi le immagini di novembre 2026 sul PC?",
+      "Copia le immagini del mese di novembre 2026 sul PC",
+      "Copia le immagini di novembre 2026 sul mio PC"
+    ],
+    "en": [
+      "Copy the images from November 2026 to the PC"
+    ]
+  },
+  "largest": {
+    "expected": {
+      "action": "show",
+      "scope": "library",
+      "criteria": {
+        "category": "video",
+        "largest": 5
+      },
+      "destination": null,
+      "order": "size-desc",
+      "files": [
+        "/sdcard/Download/VID_20261203.mp4",
+        "/sdcard/DCIM/Camera/VID_20260430.mp4",
+        "/sdcard/DCIM/Camera/VID_20240101.mp4",
+        "/sdcard/DCIM/Camera/VID_20240103.mp4",
+        "/sdcard/DCIM/Camera/VID_20261202.mp4"
+      ],
+      "bytes": 367,
+      "uncertain": []
+    },
+    "it": [
+      "Mostrami i 5 video più grandi",
+      "Quali sono i cinque video più grandi?",
+      "Fammi vedere i 5 video che occupano più spazio",
+      "Mostrami i cinque video più pesanti"
+    ],
+    "en": [
+      "Show the five largest videos",
+      "Show me the top 5 videos by size"
+    ]
+  },
+  "recorded": {
+    "expected": {
+      "action": "prepare",
+      "operation": "copy",
+      "scope": "library",
+      "criteria": {
+        "category": "video",
+        "source": "camera",
+        "latest": 2,
+        "date_basis": "capture"
+      },
+      "destination": "network",
+      "order": "capture-desc",
+      "files": [
+        "/sdcard/DCIM/Camera/VID_20260501.mp4",
+        "/sdcard/DCIM/Camera/VID_20260430.mp4"
+      ],
+      "bytes": 123,
+      "uncertain": []
+    },
+    "it": [
+      "Copia gli ultimi 2 video registrati sul disco di rete",
+      "Copia sul disco di rete gli ultimi 2 video registrati",
+      "Copia i due video registrati più di recente sul disco di rete",
+      "Copia gli ultimi due filmati registrati sul disco di rete"
+    ],
+    "en": [
+      "Copy the last 2 recorded videos to the network drive",
+      "Copy the two most recently recorded videos to the network drive"
+    ]
+  },
+  "pdf": {
+    "expected": {
+      "action": "show",
+      "scope": "library",
+      "criteria": {
+        "extensions": [
+          "pdf"
+        ]
+      },
+      "destination": null,
+      "order": "scan",
+      "files": [
+        "/sdcard/Telegram/Blue.PDF",
+        "/sdcard/Download/Red.pdf"
+      ],
+      "bytes": 200,
+      "uncertain": []
+    },
+    "it": [
+      "Ci sono dei PDF?",
+      "Mostrami i PDF",
+      "Mi fai vedere i documenti in formato PDF?",
+      "Vorrei vedere tutti i file PDF"
+    ],
+    "en": [
+      "Show me PDFs",
+      "Do I have any PDF files?"
+    ]
+  }
+}

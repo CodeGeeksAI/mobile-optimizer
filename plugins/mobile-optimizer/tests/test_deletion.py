@@ -144,6 +144,8 @@ def test_recovery_record_precedes_removal_even_when_reply_is_lost(
     def interrupt(command, **kwargs):
         if "then echo removed" in command:
             (record,) = trash.records(phone.serial)
+            (entry,) = runlog.read_journal(phone.serial)
+            assert json.loads(entry["detail"])["record"] == record["id"]
             assert (
                 Path(record["path"]).read_bytes() == phone.files[record["item"]["path"]]
             )
@@ -160,6 +162,13 @@ def test_recovery_record_precedes_removal_even_when_reply_is_lost(
     assert screenshot(1) in phone.files
     (record,) = trash.records(phone.serial)
     assert Path(record["path"]).read_bytes() == bytes([0])
+    from mobopt import activity
+
+    history = activity.report(phone.serial).data
+    assert history["summary"]["partial"] == 1
+    copied = next(row for row in history["entries"] if row["outcome"] == "copied")
+    assert copied["removal"] == "uncertain" and copied["recovery"] is True
+    assert copied["measured_change_bytes"] == result["measured_change_bytes"] == 0
 
 
 def test_permanent_has_no_fallback_and_needs_mode_device_and_both_confirmations(

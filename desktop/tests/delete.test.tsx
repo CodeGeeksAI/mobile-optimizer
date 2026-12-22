@@ -4,6 +4,7 @@ import { cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
 import { TransferActions } from "../src/Transfer";
+import { DeletionSummary } from "../src/DeleteActions";
 import type { FileSelection } from "../src/useSelection";
 
 afterEach(() => {
@@ -38,6 +39,17 @@ function deletion(free: number | null = 1024) {
   });
   return applied;
 }
+
+test("a missing original stays visible next to a verified trash copy", () => {
+  render(<DeletionSummary language="it" report={{
+    serial, mode: "trash", plan: "test", status: "partial", bytes: 7, count: 1, removed: 0, outstanding: 1,
+    destination: trash, retention_days: null, free_bytes: 4000, phone_free_before: 1024, phone_free_after: 1024,
+    measured_change_bytes: 0, items: [{ ...file, removal: "missing", outcome: "copied" }],
+  }} />);
+  expect(screen.getByText("Eliminazione incompleta")).toBeTruthy();
+  expect(screen.getByText("Assente")).toBeTruthy();
+  expect(screen.getByText("Variazione misurata dello spazio libero · 0 B")).toBeTruthy();
+});
 
 test("delete defaults to local trash and needs explicit media approval and confirmation", async () => {
   const applied = deletion();

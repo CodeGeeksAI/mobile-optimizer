@@ -2,7 +2,7 @@ import { size, type Language } from "./i18n";
 import { filterSummary, type Criteria } from "./fileFilters";
 import type { PhoneFile, Scan } from "./useFileScan";
 
-type Coverage = Pick<Scan, "status" | "gaps" | "gap_reasons">;
+type Coverage = Pick<Scan, "status" | "gaps" | "gap_reasons" | "measured_at">;
 export interface FileMeasurement extends Coverage {
   scope: "visible" | "marked";
   count: number;
@@ -46,7 +46,9 @@ export function fileAnswer(result: FileMeasurement, language: Language, preview 
     (it || one ? "file" : "files") + (suffix ? " ." + suffix.toLowerCase() : "");
   const files = number + " " + unit;
   let text: string;
-  if (preview || result.rankedCopy) {
+  if (!result.count && result.status === "partial") {
+    text = it ? "Nessuna corrispondenza nelle cartelle accessibili." : "Nothing matched in the folders I could check.";
+  } else if (preview || result.rankedCopy) {
     text = it ? `Puoi rivedere ${files} (${total}).` : `You can review ${files} (${total}).`;
     if (result.rankedCopy) return text;
   } else if (marked) {
@@ -74,6 +76,12 @@ export function fileAnswer(result: FileMeasurement, language: Language, preview 
   if (result.status !== "complete") {
     text += it ? " Scansione parziale. Verifica gli accessi e ripeti la scansione." :
       " Partial scan. Check access and scan again.";
+  }
+  if (result.measured_at) {
+    const time = new Date(result.measured_at);
+    if (Number.isFinite(time.valueOf())) {
+      text += (it ? " · Scansione del " : " · Scanned at ") + time.toLocaleString(language);
+    }
   }
   return text;
 }

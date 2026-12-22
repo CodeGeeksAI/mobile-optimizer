@@ -81,7 +81,9 @@ def test_only_the_reviewed_fields_reach_the_provider(
     assert not calls
     denied = send(consent=review["disclosure_id"])
     assert calls == [review["shared"]]
-    assert denied == {"provider": provider, "billing": "api", "status": "denied"}
+    assert denied["provider"] == provider and denied["billing"] == "api"
+    assert denied["status"] == "denied" and denied["shared"] == review["shared"]
+    assert denied["budget"]["calls"] == 1 and denied["usage"]["total_tokens"] is None
     assert send()["status"] == "preview"
     assert len(calls) == 1
 
@@ -143,7 +145,9 @@ def test_diagnostics_discard_an_unexpected_provider_error(monkeypatch, capsys):
 
     monkeypatch.setattr(codex, "explain", rejected)
     result = invoke(monkeypatch, capsys, "explain", "api", DATA, "--confirm")
-    assert result == {"provider": "codex", "billing": "api", "status": "rejected"}
+    assert result["provider"] == "codex" and result["billing"] == "api"
+    assert result["status"] == "rejected" and "failed to process" not in repr(result)
+    assert result["budget"]["calls"] == 1 and result["usage"]["total_tokens"] is None
 
 
 def test_instructions_in_a_name_are_only_a_local_filter(monkeypatch, capsys):

@@ -188,10 +188,8 @@ def publish(partial: Path, target: Path):
                 os.fsync(output.fileno())
 
 
-def archive(
-    device, item: dict, destination: dict, index, *, on_publish=None, publishing=None
-):
-    root = transfer_plan.validate(destination)
+def inspect_target(root, destination, item, *, publishing=None):
+    """Inspect an existing target without creating any of its parents."""
     target = root / item["target"]
     selection.require(target.is_relative_to(root) and ".." not in target.parts)
     parent = root
@@ -208,6 +206,33 @@ def archive(
         if not target.is_symlink() and verified(destination, target, item):
             return "archived", target
         return "collision", target
+    return "ready", target
+
+
+def collisions(destination, items):
+    """Include conflicts between two selected files mapped to the same name."""
+    root = transfer_plan.validate(destination)
+    targets = {}
+    conflicts = set()
+    for item in items:
+        if item["outcome"] != "ready":
+            continue
+        outcome, target = inspect_target(root, destination, item)
+        if outcome == "collision":
+            conflicts.add(item["id"])
+        previous = targets.setdefault(target, item)
+        if previous["digest"] != item["digest"]:
+            conflicts.update((previous["id"], item["id"]))
+    return conflicts
+
+
+def archive(
+    device, item: dict, destination: dict, index, *, on_publish=None, publishing=None
+):
+    root = transfer_plan.validate(destination)
+    outcome, target = inspect_target(root, destination, item, publishing=publishing)
+    if outcome != "ready":
+        return outcome, target
     for candidate in index[item["size"]]:
         if verified(destination, candidate, item):
             return "archived", candidate

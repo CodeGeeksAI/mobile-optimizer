@@ -21,6 +21,10 @@ GOAL = re.compile(
     r"(?:at least |almeno )?(\d{1,7}(?:[.,]\d{1,3})?)\s*gb"
     r"(?: of space| di spazio)?(?: (.+))?"
 )
+NEED = re.compile(
+    r"(?:ho bisogno di|mi servono|i need) (?:at least |almeno )?"
+    r"(\d{1,7}(?:[.,]\d{1,3})?)\s*gb(?: of space| di spazio)?(?: (.+))?"
+)
 EXCLUDE_PHOTOS = re.compile(
     r"(?:(?:without (?:losing|touching|moving|deleting)|excluding|except) "
     r"(?:(?:any|my|the) )?(?:photos|pictures|photographs)|"
@@ -39,6 +43,10 @@ def target_bytes(match):
 
 
 def propose(text, current, count):
+    # A need for space by itself does not imply a request to move files.
+    # The read-only estimate with explicit exclusions is resolved first.
+    if NEED.fullmatch(text):
+        return {"status": "clarify"}
     match = GOAL.fullmatch(text)
     if not match:
         return None

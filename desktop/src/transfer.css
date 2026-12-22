@@ -26,7 +26,7 @@
 .storage-goal small { margin-top: 5px; }
 .combined, .combined-step { grid-template-columns: minmax(0, 1fr); }
 .combined-step { display: grid; gap: 8px; border-top: 1px solid var(--border); padding-top: 12px; }
-.combined select {
+.combined select, .named-destinations select {
   display: block;
   width: 100%;
   margin-top: 5px;

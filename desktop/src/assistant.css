@@ -59,11 +59,11 @@
 
 .assistant-actions { flex-wrap: wrap; justify-content: flex-end; }
 .conversations { width: min(460px, 90%); }
-.conversations fieldset { display: grid; gap: 12px; min-width: 0; border: 0; padding: 0; margin: 0; }
+.conversations fieldset, .saved-phrases fieldset { display: grid; gap: 12px; min-width: 0; border: 0; padding: 0; margin: 0; }
 .conversations label, .conversations fieldset > div { display: flex; align-items: center; gap: 8px; }
 .conversations input { width: auto; }
-.conversations fieldset button { font-size: 13px; padding: 7px 10px; background: var(--sidebar); color: var(--accent); }
-.conversations article { background: var(--panel); padding: 12px; border-radius: 10px; overflow-wrap: anywhere; white-space: pre-wrap; }
+.conversations fieldset button, .saved-phrases button { font-size: 13px; padding: 7px 10px; background: var(--sidebar); color: var(--accent); }
+.conversations article, .saved-phrases article { background: var(--panel); padding: 12px; border-radius: 10px; overflow-wrap: anywhere; white-space: pre-wrap; }
 
 .assistant .goal .stop-request {
   border-radius: 10px;
@@ -77,12 +77,14 @@
   background: var(--panel); border-radius: 10px; font-size: 14px;
 }
 .assistant-disclosure summary { color: var(--accent); cursor: pointer; }
-.assistant-disclosure pre, .disclosure-question {
+.assistant-disclosure pre, .assistant-usage pre, .disclosure-question {
   max-height: 20vh; margin: 0; overflow: auto; overflow-wrap: anywhere;
   white-space: pre-wrap; padding: 8px; background: var(--canvas); border-radius: 6px;
 }
 
 .saved-phrases summary { color: var(--accent); cursor: pointer; }
+.settings .saved-phrases { margin: 20px 0; }
+.settings .saved-phrases input:not([type="checkbox"]) { padding: 8px; border: 1px solid var(--border); border-radius: 8px; }
 .saved-phrases fieldset { margin-top: 10px; }
 .saved-phrases label { flex-wrap: wrap; }
 .saved-phrases input:not([type="checkbox"]) { flex: 1; min-width: 12em; }

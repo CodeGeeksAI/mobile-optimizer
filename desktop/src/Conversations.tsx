@@ -3,7 +3,7 @@ import { useLayoutEffect, useRef, useState } from "react";
 import { MessagesSquare, X } from "lucide-react";
 import type { FileMeasurement } from "./fileTotals";
 import type { Language } from "./i18n";
-import { AssistantPhrases } from "./AssistantPhrases";
+import { AssistantPhrases, type PhraseDraft } from "./AssistantPhrases";
 import { useOperator } from "./OperatorSession";
 
 const copy = {
@@ -19,7 +19,6 @@ const copy = {
     example: "Try “What changed yesterday?” or “How much free space did I have on 2026-03-01?”",
     edit: "Suggested a view or selection change. No file operation approved.",
     local: "Local records", invalid: "Check the saved results and use dates in YYYY-MM-DD format.",
-    unavailable: "Ask about local activity or saved space. Connect the phone for a new measurement.",
   },
   it: {
     title: "Conversazioni", save: "Salva le conversazioni su questo Mac", off: "Cronologia disattivata",
@@ -33,7 +32,6 @@ const copy = {
     example: "Prova “Cosa è cambiato ieri?” o “Quanto spazio libero avevo il 2026-03-01?”",
     edit: "Proposta di modifica alla vista o alla selezione. Nessuna operazione sui file approvata.",
     local: "Dati locali", invalid: "Controlla i risultati salvati e usa date nel formato AAAA-MM-GG.",
-    unavailable: "Chiedi delle attività locali o dello spazio salvato. Collega il telefono per una nuova misura.",
   },
 };
 
@@ -142,7 +140,7 @@ export function ConversationButton({ state, toggle, disabled }: { state: Control
 
 export function Conversations({ state, close, language, reopen, serial, meaning }: {
   state: Controller; close: () => void; language: Language; reopen?: (question: string) => void;
-  serial?: string; meaning?: string;
+  serial?: string; meaning?: PhraseDraft;
 }) {
   const { chat, t, operator, change } = state;
   const [confirm, setConfirm] = useState(false);

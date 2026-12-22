@@ -1,0 +1,10 @@
+{
+  "question": "Show me the top 5 videos by size",
+  "candidate": {
+    "version": 1,
+    "kind": "request",
+    "action": "show",
+    "scope": "library",
+    "criteria": {"category": "video", "largest": 5}
+  }
+}

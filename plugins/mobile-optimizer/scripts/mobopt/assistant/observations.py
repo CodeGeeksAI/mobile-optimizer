@@ -3,7 +3,7 @@
 import json
 import re
 
-from mobopt.assistant import clarifications, validation
+from mobopt.assistant import candidates, clarifications
 from mobopt.render import human_size
 
 CATEGORIES = {
@@ -62,7 +62,7 @@ def for_provider(local):
 
 def focus(reply):
     try:
-        data = json.loads(reply, object_pairs_hook=validation.unique_keys)
+        data = json.loads(reply, object_pairs_hook=candidates.unique_keys)
         if isinstance(data, dict) and set(data) == {"focus"}:
             return data["focus"]
     except (ValueError, RecursionError):

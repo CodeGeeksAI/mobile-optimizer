@@ -232,3 +232,24 @@ test("Italian date controls use plugin evidence and keep uncertain dates out of 
   await user.click(screen.getByText("Applica filtri"));
   expect(await screen.findByText("Nessun file trovato")).toBeTruthy();
 });
+
+test("keyboard navigation keeps long names available across grid pages without marking", async () => {
+  const { channels } = fakeBridge();
+  const user = userEvent.setup();
+  const files = Array.from({ length: 61 }, (_, index) => ({
+    id: String(index), path: "/sdcard/" + "Example".repeat(30) + index + ".pdf",
+    size: 10, modified: 1700000000, category: "Documents",
+  }));
+  render(<Files language="it" serial="FAKE123" />);
+  act(() => channels[0].onmessage({ event: "batch", data: {
+    serial: "FAKE123", status: "scanning", count: files.length, files, bytes: 610, sources: [], gaps: [],
+  } }));
+  await user.click(screen.getByLabelText("Griglia"));
+  await user.click(screen.getByTitle(files[59].path));
+  await user.keyboard("{ArrowRight}");
+  expect(document.activeElement).toBe(screen.getByTitle(files[60].path));
+  expect(within(screen.getByRole("complementary")).getByText(files[60].path)).toBeTruthy();
+  await user.keyboard("{Home}");
+  expect(document.activeElement).toBe(screen.getByTitle(files[0].path));
+  expect(document.querySelector(".file-mark:checked")).toBeNull();
+});

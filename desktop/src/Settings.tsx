@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { clearThumbnails, keepThumbnails, setKeepThumbnails } from "./photoCache";
 import { NamedDestinations } from "./NamedDestinations";
+import { AssistantPhrases } from "./AssistantPhrases";
 import { SessionButton, useOperator } from "./OperatorSession";
 import { previewLabels } from "./PhotoPreview";
 import { labels, type Language } from "./i18n";
@@ -70,6 +71,7 @@ export function Settings({ language, locale, setLocale, theme, setTheme, serial 
       </select>
     </label>
     {serial && <NamedDestinations key={`destinations-${serial}`} serial={serial} language={language} />}
+    {serial && <AssistantPhrases key={`phrases-${serial}`} serial={serial} language={language} professional={operator} />}
     {!operator && serial && <ThumbnailSettings key={serial} serial={serial} language={language} />}
   </section>;
 }

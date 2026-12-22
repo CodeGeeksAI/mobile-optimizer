@@ -6,8 +6,13 @@ import sys
 
 import pytest
 
-from mobopt.android import browser
+from fakes import FakePhone
+from mobopt import combined, deletion, transfer
+from mobopt.android import browser, file_dates
+from mobopt.android.file_filters import Criteria
+from mobopt.assistant import proposals
 from mobopt.cli import main
+from mobopt.errors import OptimizerError
 
 
 @pytest.fixture
@@ -114,3 +119,118 @@ def test_selection_refuses_mismatched_phone_and_identity(scan, monkeypatch, caps
     assert "this phone's scan" in wrong
     wrong = run("show", monkeypatch, capsys, {"serial": "FAKE456", "files": []}, code=2)
     assert "active phone's selection" in wrong
+
+
+def test_removal_keeps_exact_manual_choices_and_exclusions(scan, monkeypatch, capsys):
+    a, b, c, _ = scan
+
+    def select(action, state=None, **extra):
+        return run(action, monkeypatch, capsys, state, **extra)
+
+    initial = select("select-matching", files=[a, b], scan_status="complete")
+    marked = select("mark", initial, files=[b], id=b["id"])
+    excluded = select("unmark", marked, id=a["id"])
+    copied = select("add-matching", excluded, files=scan[:3], scan_status="complete")
+    assert copied["needs_review"] == [c["id"]]
+    phone = FakePhone()
+    forged = dict(copied, needs_review=[])
+    with pytest.raises(OptimizerError, match="for-removal"):
+        transfer.preview(phone, forged, "move")
+    with pytest.raises(OptimizerError, match="for-removal"):
+        deletion.preview(phone, forged, None)
+    with pytest.raises(OptimizerError, match="for-removal"):
+        combined.combine(phone.serial, {"selection": forged}, "move", "screenshot")
+    assert not phone.commands
+    safe = select("for-removal", copied)
+    assert [file["id"] for file in safe["files"]] == safe["manual"] == [b["id"]]
+    assert safe["excluded"] == [a["id"]] and safe["set_aside"] == [c["id"]]
+    assert (safe["count"], safe["bytes"]) == (1, 20)
+    assert select("undo", safe)["needs_review"] == [c["id"]]
+    approved_file = select("mark", safe, files=[c], id=c["id"])
+    assert approved_file["set_aside"] == []
+    assert (approved_file["count"], approved_file["bytes"]) == (2, 50)
+    assert sorted(approved_file["manual"]) == sorted([b["id"], c["id"]])
+    assert not approved_file["needs_review"]
+    replacement = select(
+        "select-matching",
+        approved_file,
+        files=[dict(c, modified=c["modified"] + 1)],
+        scan_status="complete",
+    )
+    assert not replacement["manual"]
+    assert replacement["needs_review"] == [c["id"]]
+    assert select("for-removal", replacement)["count"] == 0
+
+
+def test_capture_evidence_survives_review_only_for_its_version(
+    scan, monkeypatch, capsys
+):
+    path = "/sdcard/DCIM/Camera/Other.jpg"
+    stamp = 1780272000000
+    image = dict(
+        scan[0],
+        id=browser.file_id("FAKE123", path),
+        path=path,
+        captured_ms=stamp,
+        captured=file_dates.local_day(stamp // 1000),
+    )
+    state = run(
+        "select-matching", monkeypatch, capsys, files=[image], scan_status="complete"
+    )
+    assert not state["needs_review"]
+    assert run("for-removal", monkeypatch, capsys, state)["count"] == 1
+    replacement = dict(image, modified=1, captured=None, captured_ms=None)
+    state = run(
+        "select-matching",
+        monkeypatch,
+        capsys,
+        state,
+        files=[replacement],
+        scan_status="complete",
+    )
+    assert state["needs_review"] == [image["id"]]
+
+
+@pytest.mark.parametrize("verb", ["Sposta", "Elimina"])
+def test_ranked_removal_does_not_substitute_lower_ranked_images(
+    verb, monkeypatch, capsys
+):
+    lines = [
+        "10\t1780272000\t/sdcard/DCIM/Camera/IMG_20260501.jpg",
+        "30\t1780272000\t/sdcard/Pictures/unknown.png",
+        "20\t1780272000\t/sdcard/DCIM/Camera/IMG_20260502.jpg",
+        "done:0:/sdcard/",
+    ]
+    monkeypatch.setattr(browser, "scan_lines", lambda _: iter(lines))
+    device = browser.Device("FAKE123")
+
+    def criteria(action):
+        proposal = proposals.local(f"{action} le 2 immagini più grandi", Criteria(), 0)
+        return Criteria(**proposal["proposal"]["criteria"])
+
+    copied = browser.scan(device, criteria=criteria("Copia")).data
+    unknown, safe = copied["files"]
+    assert copied["bytes"] == 50 and unknown["path"].endswith("unknown.png")
+    direct = browser.scan(device, criteria=criteria(verb)).data
+    assert direct["files"] == [safe] and direct["uncertain"] == [unknown]
+    request = dict(
+        serial=device.serial,
+        criteria=criteria(verb).report(),
+        files=browser.scan(device).data["files"],
+    )
+    monkeypatch.setattr(sys, "stdin", io.StringIO(json.dumps(request)))
+    assert main(["--serial", device.serial, "--json", "files", "filter"]) == 0
+    filtered = json.loads(capsys.readouterr().out)["data"]
+    assert filtered["matching"] == [safe["id"]]
+    assert filtered["uncertain"] == [unknown["id"]]
+    marked = run(
+        "select-matching",
+        monkeypatch,
+        capsys,
+        files=copied["files"],
+        scan_status="complete",
+    )
+    reviewed = run("for-removal", monkeypatch, capsys, marked)
+    assert [file["id"] for file in reviewed["files"]] == filtered["matching"]
+    assert reviewed["bytes"] == direct["bytes"] == filtered["bytes"] == 20
+    assert reviewed["count"] == direct["count"] == filtered["count"] == 1

@@ -41,7 +41,7 @@ def snapshot(phone):
         )
         for path, content in phone.files.items()
     ]
-    return selection.edit(
+    selected = selection.edit(
         dict(
             serial=phone.serial,
             action="select-matching",
@@ -49,6 +49,20 @@ def snapshot(phone):
             files=files,
         )
     )
+    # These transfer tests exercise an owner's exact, individually reviewed
+    # photos, including arbitrary filenames outside the Camera collection.
+    for file in files:
+        if file["path"].endswith(".jpg"):
+            selected = selection.edit(
+                dict(
+                    serial=phone.serial,
+                    action="mark",
+                    id=file["id"],
+                    files=[file],
+                    selection=selected,
+                )
+            )
+    return selected
 
 
 @pytest.fixture
@@ -241,6 +255,7 @@ def test_move_refused_mismatch_and_unavailable_reading(cli, phone, archive):
     phone.outputs["df -k /data"] = ""
     result = run(cli, plan(cli, phone, archive, "move"))
     assert outcomes(result) == ["unverified", "copied"]
+    assert result["status"] == "partial"
     assert [item["removal"] for item in result["items"]] == ["retained", "refused"]
     assert (
         result["measured_change_bytes"] is None and result["phone_free_after"] is None
@@ -382,7 +397,13 @@ def test_resume_usb_and_nas_rechecks_endpoints_without_double_removal(
         (DOCUMENT in phone.files) == (point != "reply")
     )
     assert not list(archive.glob(".mobopt-*"))
-    assert len(runlog.read_journal()) == 1
+    published = point in {"remove", "reply"}
+    assert len(runlog.read_journal()) == (2 if published else 1)
+    if published:
+        detail = json.loads(runlog.read_journal()[-1]["detail"])
+        assert detail["removal"] == "uncertain" and detail["outcome"] == "copied"
+        assert Path(detail["target"]).read_bytes() == b"notes"
+    assert paused["copied_bytes"] == (12 if published else 7)
     assert cli("pending", serial="FAKE456")["jobs"] == []
     assert cli("pending")["jobs"][0]["done"] == 1
     run(cli, preview, code=2)
@@ -399,7 +420,8 @@ def test_resume_usb_and_nas_rechecks_endpoints_without_double_removal(
     verified_photo.write_bytes(b"picture")
     assert resume(cli, preview, False)["status"] == "dry_run"
     final = resume(cli, preview)
-    assert final["status"] == "complete" and not phone.files
+    assert final["status"] == ("partial" if point == "reply" else "complete")
+    assert not phone.files
     assert outcomes(final) == ["copied", "copied"]
     assert final["items"][-1]["removal"] == (
         "missing" if point == "reply" else "removed"
@@ -409,6 +431,29 @@ def test_resume_usb_and_nas_rechecks_endpoints_without_double_removal(
     assert len(runlog.read_journal()) == 2
     assert cli("pending")["jobs"] == []
     resume(cli, preview, code=2)
+
+
+def test_restart_after_journal_flush_before_cursor_advance(
+    cli, phone, archive, monkeypatch
+):
+    preview = plan(cli, phone, archive, "move")
+    with monkeypatch.context() as patch:
+
+        def exit_before_checkpoint(job, row):
+            raise SystemExit
+
+        patch.setattr("mobopt.transfer_job.Job.finish_item", exit_before_checkpoint)
+        with pytest.raises(SystemExit):
+            run(cli, preview)
+    runlog.run_directory.cache_clear()
+    assert PHOTO not in phone.files and DOCUMENT in phone.files
+    assert cli("pending")["jobs"][0]["done"] == 1
+    review = resume(cli, preview, False)
+    assert review["items"][0]["removal"] == "removed"
+    assert review["copied_bytes"] == 7 and len(runlog.read_journal()) == 1
+    assert resume(cli, preview)["status"] == "complete"
+    assert len(runlog.read_journal()) == 2
+    assert sum("then echo removed" in c and PHOTO in c for c in phone.commands) == 1
 
 
 def test_resume_refuses_changed_plan_and_preserves_replacement(
@@ -536,6 +581,7 @@ def test_named_move_requires_confirmation_and_preserves_a_collision(
     (archive / "different name").write_bytes(b"picture")
     (archive / "Notes.txt").write_bytes(b"other")
     preview = named_plan(cli, phone)
+    assert outcomes(preview) == ["ready", "collision"]
     assert (
         cli("run", "--mode", "move", "--plan", preview["plan"])["status"] == "dry_run"
     )
@@ -547,6 +593,109 @@ def test_named_move_requires_confirmation_and_preserves_a_collision(
     assert (archive / "Notes.txt").read_bytes() == b"other"
     assert result["phone_free_after"] is not None
     run(cli, preview, code=2)
+
+
+@pytest.mark.parametrize("kind,word", [("network", "NAS"), ("computer", "PC")])
+def test_generic_destination_uses_only_one_registration(
+    cli, phone, archive, tmp_path, kind, word
+):
+    other = tmp_path / "Other"
+    other.mkdir()
+    cli("destination", "--remember", other, "--confirm")
+
+    def draft(*args, code=0):
+        return cli(
+            "plan",
+            "--mode",
+            "copy",
+            "--kind",
+            kind,
+            *args,
+            request=snapshot(phone),
+            code=code,
+        )
+
+    draft(code=2)
+    first = cli(
+        "aliases",
+        "--register",
+        "Workspace",
+        "--dest",
+        archive,
+        "--kind",
+        kind,
+        "--confirm",
+    )["aliases"][0]
+    assert first["kind"] == kind
+    preview = draft("--alias", word)
+    assert (
+        preview["destination_name"] == "Workspace"
+        and preview["destination_kind"] == kind
+    )
+    assert draft()["destination"] == preview["destination"] == str(archive.resolve())
+    draft("--alias", "Unrelated", code=2)
+    draft("--dest", other, code=2)
+    cli("aliases", "--rename", first["id"], "--name", "New name", "--confirm")
+    run(cli, preview, code=2)
+    changed = draft("--alias", word)
+    assert changed["destination_name"] == "New name"
+    assert changed["plan"] != preview["plan"]
+    cli("aliases", "--register", word, "--dest", other, "--kind", kind, "--confirm")
+    draft("--alias", word, code=2)
+    run(cli, changed, code=2)
+    # An explicit name remains usable even with two registrations of a kind.
+    assert named_plan(cli, phone, word)["destination"] == str(other.resolve())
+    other.rename(tmp_path / "Disconnected")
+    draft(code=2)
+    assert not list(archive.iterdir()) and len(phone.files) == 2
+
+
+def test_new_conflict_stops_a_named_move_before_the_first_write(cli, phone, archive):
+    register(cli, archive)
+    preview = named_plan(cli, phone)
+    (archive / "Notes.txt").write_bytes(b"different")
+    assert "conflicts" in run(cli, preview, code=2)
+    assert len(phone.files) == 2 and not runlog.read_journal()
+    assert not (archive / "2022").exists()
+    assert (archive / "Notes.txt").read_bytes() == b"different"
+
+
+def test_removing_a_kind_invalidates_preview_even_with_same_exact_name(
+    cli, phone, archive
+):
+    registration = cli(
+        "aliases",
+        "--register",
+        "NAS",
+        "--kind",
+        "network",
+        "--dest",
+        archive,
+        "--confirm",
+    )["aliases"][0]
+    preview = cli(
+        "plan",
+        "--mode",
+        "move",
+        "--kind",
+        "network",
+        "--alias",
+        "NAS",
+        request=snapshot(phone),
+    )
+    cli(
+        "aliases",
+        "--rename",
+        registration["id"],
+        "--name",
+        "NAS",
+        "--kind",
+        "alias",
+        "--confirm",
+    )
+    run(cli, preview, code=2)
+    cli("plan", "--mode", "move", "--kind", "network", request=snapshot(phone), code=2)
+    assert len(phone.files) == 2 and not list(archive.iterdir())
 
 
 def test_named_folders_are_explicit_unique_and_per_phone(cli, phone, archive):

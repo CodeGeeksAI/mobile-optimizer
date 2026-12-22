@@ -143,6 +143,7 @@ function bytes(value: string, unit: keyof typeof units, round: (bytes: number) =
 
 export function useFileFilters(serial: string, files: PhoneFile[], scanning: boolean, onEdit?: () => void) {
   const [draft, setDraft] = useState(empty);
+  const [openEditor, open] = useState(0);
   const [applied, setApplied] = useState<Criteria>();
   const [within, setWithin] = useState<PhoneFile[]>();
   const [invalid, setInvalid] = useState(false);
@@ -227,21 +228,31 @@ export function useFileFilters(serial: string, files: PhoneFile[], scanning: boo
     };
   }
 
-  function show(criteria?: Criteria, prepared?: typeof result, scope?: PhoneFile[]) {
-    if (!criteria) return clear();
-    if (!prepared) onEdit?.();
-    const updated = {
+  function edit(criteria: Partial<Criteria>) {
+    setDraft(draftFor(criteria));
+    setInvalid(false);
+    open(n => n + 1);
+  }
+
+  function draftFor(criteria: Partial<Criteria>) {
+    return {
       order: criteria.latest ? "latest" : criteria.largest ? "largest" : "",
       count: (criteria.latest ?? criteria.largest)?.toString() ?? "",
       source: criteria.source ?? "", category: criteria.category ?? "",
       extensions: criteria.extensions?.join(", ") ?? "",
-      name: criteria.name, exact: criteria.exact_name,
+      name: criteria.name ?? "", exact: criteria.exact_name ?? false,
       from: criteria.date_from ?? "", to: criteria.date_to ?? "",
       excludeYear: criteria.exclude_year?.toString() ?? "",
-      basis: criteria.date_basis, exclude: criteria.exclude_month?.toString() ?? "",
+      basis: criteria.date_basis ?? "auto", exclude: criteria.exclude_month?.toString() ?? "",
       min: criteria.min_bytes?.toString() ?? "", max: criteria.max_bytes?.toString() ?? "",
       unit: criteria.min_bytes != null || criteria.max_bytes != null ? "B" : "MB",
     };
+  }
+
+  function show(criteria?: Criteria, prepared?: typeof result, scope?: PhoneFile[]) {
+    if (!criteria) return clear();
+    if (!prepared) onEdit?.();
+    const updated = draftFor(criteria);
     setInvalid(false);
     if (prepared) setResult(prepared);
     setWithin(scope);
@@ -268,7 +279,7 @@ export function useFileFilters(serial: string, files: PhoneFile[], scanning: boo
 
   const matches = applied && result?.criteria === applied ? result : undefined;
   return {
-    draft, setDraft, apply, clear, applied, show, prepare, within, result: matches,
+    draft, setDraft, apply, clear, applied, show, edit, openEditor, prepare, within, result: matches,
     matching: applied ? matches?.matching ?? noFiles : files,
     formats: matches?.formats,
     uncertain: matches?.uncertain ?? noFiles,
@@ -278,12 +289,12 @@ export function useFileFilters(serial: string, files: PhoneFile[], scanning: boo
   };
 }
 
-export function filterSummary(applied: Criteria, language: Language, within?: number) {
+export function filterSummary(applied: Partial<Criteria>, language: Language, within?: number) {
   const t = labels[language];
   const month = new Intl.DateTimeFormat(language, { month: "long" });
   return [
     within !== undefined && [t.within, within.toLocaleString(language)].join(" · "),
-    applied.date_basis !== "auto" && t.bases[applied.date_basis],
+    applied.date_basis && applied.date_basis !== "auto" && t.bases[applied.date_basis],
     (applied.date_from || applied.date_to) && [applied.date_from ?? "…", "–", applied.date_to ?? "…"].join(" "),
     applied.exclude_year && [t.excludeYear, applied.exclude_year].join(" · "),
     applied.exclude_month && [t.exclude, month.format(new Date(2024, applied.exclude_month - 1, 1))].join(" · "),
@@ -294,8 +305,8 @@ export function filterSummary(applied: Criteria, language: Language, within?: nu
     applied.largest && [t.largest, applied.largest].join(" · "),
     applied.latest && [t.latest, applied.latest].join(" · "),
     applied.name && (applied.exact_name ? `${t.exact} “${applied.name}”` : `“${applied.name}”`),
-    applied.min_bytes !== null && `${t.atLeast} ${applied.min_bytes.toLocaleString(language)} B`,
-    applied.max_bytes !== null && `${t.atMost} ${applied.max_bytes.toLocaleString(language)} B`,
+    applied.min_bytes != null && `${t.atLeast} ${applied.min_bytes.toLocaleString(language)} B`,
+    applied.max_bytes != null && `${t.atMost} ${applied.max_bytes.toLocaleString(language)} B`,
   ].filter(Boolean);
 }
 
@@ -314,6 +325,9 @@ export function FileFilters({ filters, language, completed }: {
     setSection(undefined);
     setLimit(12);
   }, [applied]);
+  useEffect(() => {
+    if (editor.current && filters.openEditor) editor.current.open = true;
+  }, [filters.openEditor]);
   function update<Key extends keyof typeof empty>(key: Key, value: (typeof empty)[Key]) {
     setDraft(previous => ({ ...previous, [key]: value }));
   }

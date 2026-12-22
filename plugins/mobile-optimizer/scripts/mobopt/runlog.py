@@ -101,6 +101,36 @@ def record(
         os.fsync(journal.fileno())
 
 
+def _reconcile(entries):
+    """Keep the audit trail append-only, but count a plan's file only once."""
+    items = {}
+    measurements = {}
+    for index, entry in enumerate(entries):
+        if entry.get("action") not in {"copy", "move", "trash"}:
+            continue
+        try:
+            detail = json.loads(entry["detail"])
+            plan = entry["serial"], entry["action"], detail["plan"]
+            key = (*plan, detail["path"])
+            previous = items.get(key)
+        except (KeyError, TypeError, ValueError):
+            # Older, unstructured records still stand on their own.
+            continue
+        if previous is not None:
+            entries[previous] = None
+        items[key] = index
+        # A transfer measurement is cumulative from the original start, even
+        # across resumes. Only the latest observation contributes to totals.
+        if "measured_change_bytes" in detail:
+            prior = measurements.get(plan)
+            if prior is not None and entries[prior] is not None:
+                old = json.loads(entries[prior]["detail"])
+                del old["measured_change_bytes"]
+                entries[prior]["detail"] = json.dumps(old)
+            measurements[plan] = index
+    return [entry for entry in entries if entry is not None]
+
+
 def read_journal(
     serial: str | None = None, date_from: str | None = None, date_to: str | None = None
 ) -> list[dict]:
@@ -116,12 +146,15 @@ def read_journal(
                     entry = json.loads(line)
                     if serial is not None and entry.get("serial") != serial:
                         continue
-                    day = entry["time"][:10]
-                    if (date_from and day < date_from) or (date_to and day > date_to):
-                        continue
                     entries.append(entry)
+        # Apply the date filter after resolving updates from a later run.
+        return [
+            entry
+            for entry in _reconcile(entries)
+            if (not date_from or entry["time"][:10] >= date_from)
+            and (not date_to or entry["time"][:10] <= date_to)
+        ]
     except (OSError, ValueError, TypeError, KeyError, AttributeError) as exc:
         raise OptimizerError(
             "cannot read the local journal; check the optimizer home folder"
         ) from exc
-    return entries

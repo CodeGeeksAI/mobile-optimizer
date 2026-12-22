@@ -8,6 +8,7 @@ export interface Disclosure {
   measurement: string;
   snapshot?: Goals["snapshot"]["current"];
   question: string;
+  previous?: string;
   shared: NonNullable<AssistantResult["shared"]>;
 }
 

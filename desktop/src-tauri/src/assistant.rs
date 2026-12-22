@@ -1,12 +1,19 @@
 //! Only a sign-in, model catalog or explicitly submitted question uses the provider.
+mod search;
+
+pub(crate) use self::search::search_filters;
+use self::search::{checked_search, search_input};
 use crate::engine::Engine;
 use crate::file_filters::Criteria;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::future::Future;
+use std::process::Stdio;
 use std::sync::Mutex;
 use tauri::{AppHandle, Manager, State};
+use tokio::io::AsyncReadExt;
+use tokio::process::Command;
 use tokio::task::AbortHandle;
 
 #[derive(Default)]
@@ -47,6 +54,72 @@ impl AssistantTasks {
             }
         }
     }
+
+    // Keep the private dispatch receipt outside the abortable child. A
+    // cancelled local lookup or preview has no receipt and incurs no call.
+    async fn question(
+        &self,
+        id: String,
+        mut command: Command,
+        step: &'static str,
+        provider: &'static str,
+        billing: &'static str,
+        input: Value,
+    ) -> Result<Value, String> {
+        let (sender, pipe) = std::sync::mpsc::channel();
+        let response = self
+            .run(id, async move {
+                let args = [
+                    "assistant",
+                    step,
+                    "--provider",
+                    provider,
+                    "--billing",
+                    billing,
+                    "--confirm",
+                ];
+                command
+                    .env("MOBILE_OPTIMIZER_DISPATCH_PIPE", "1")
+                    .stderr(Stdio::piped());
+                let mut child = Engine::spawn_with_input(command, &args, &input).await?;
+                if let Some(stderr) = child.stderr.take() {
+                    let _ = sender.send(stderr);
+                }
+                let output = child
+                    .wait_with_output()
+                    .await
+                    .map_err(|_| "engine_failed")?;
+                let data = crate::engine::decode(&args, output)?;
+                if step == "explain" && data.get("proposal").is_some() {
+                    return Err("clarify".into());
+                }
+                checked(data)
+            })
+            .await;
+        if matches!(&response, Err(e) if e == "cancelled") {
+            if let Ok(stderr) = pipe.try_recv() {
+                let mut bytes = vec![];
+                if stderr.take(16_384).read_to_end(&mut bytes).await.is_ok() {
+                    if let Ok(receipt) = serde_json::from_slice::<Dispatch>(&bytes) {
+                        return Ok(json!({
+                            "status":"cancelled", "provider":provider, "billing":billing,
+                            "budget":receipt.budget, "requested_model":receipt.requested_model,
+                            "shared":receipt.shared
+                        }));
+                    }
+                }
+            }
+        }
+        response
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Dispatch {
+    budget: Budget,
+    requested_model: String,
+    shared: Value,
 }
 
 #[derive(Deserialize)]
@@ -103,10 +176,15 @@ pub struct Budget {
 }
 
 #[derive(Deserialize)]
-#[serde(tag = "action", rename_all = "lowercase")]
+#[serde(tag = "action", rename_all = "lowercase", deny_unknown_fields)]
 pub enum Request {
     Connect,
     Models,
+    Candidate {
+        serial: String,
+        question: String,
+        candidate: String,
+    },
     Explain {
         model: Option<String>,
         consent: Option<String>,
@@ -128,7 +206,38 @@ pub enum Request {
         visible_count: Option<u64>,
         same_set: Option<bool>,
         previous_question: Option<String>,
+        interpretation: Option<Interpretation>,
+        verified_filters: Option<VerifiedFilters>,
     },
+}
+
+// Only re-submit public filters to the offline engine. It independently
+// checks the binding against the original question, phone and customer.
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct VerifiedFilters {
+    #[serde(deserialize_with = "search_filters")]
+    criteria: serde_json::Map<String, Value>,
+    binding: String,
+}
+
+// A meaning choice is never a draft. The local engine rechecks the
+// original words, context and review digest before issuing a proposal.
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Interpretation {
+    action: FilterAction,
+    #[serde(deserialize_with = "search_filters")]
+    criteria: serde_json::Map<String, Value>,
+    review: String,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum FilterAction {
+    Show,
+    Select,
+    Narrow,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -195,6 +304,8 @@ enum Proposal {
         #[serde(skip_serializing_if = "Option::is_none")]
         destination_alias: Option<String>,
         #[serde(skip_serializing_if = "Option::is_none")]
+        destination_kind: Option<crate::destinations::Kind>,
+        #[serde(skip_serializing_if = "Option::is_none")]
         scope: Option<Scope>,
         #[serde(skip_serializing_if = "Option::is_none")]
         delete_category: Option<DeleteCategory>,
@@ -221,6 +332,55 @@ fn checked(mut data: Value) -> Result<Value, String> {
             || (data["status"] != "investigated" && data["limit_reason"] != "consultations"))
     {
         return Err("clarify".into());
+    }
+    if let Some(value) = data.get("editable_filters") {
+        search_filters(value.clone()).map_err(|_| "clarify")?;
+        if data.get("proposal").is_some() || data.get("verified_filters").is_some() {
+            return Err("clarify".into());
+        }
+    }
+    if data["status"] == "filters" || data.get("verified_filters").is_some() {
+        let filters: VerifiedFilters =
+            serde_json::from_value(data["verified_filters"].clone()).map_err(|_| "clarify")?;
+        if data["status"] != "filters"
+            || data["shared"].as_object().is_none_or(|map| map.len() != 1)
+            || !data["shared"]["question"].is_string()
+            || filters.binding.len() != 64
+            || !filters.binding.bytes().all(|c| c.is_ascii_hexdigit())
+            || data.as_object().is_none_or(|map| {
+                map.keys().any(|key| {
+                    !matches!(
+                        key.as_str(),
+                        "status"
+                            | "provider"
+                            | "billing"
+                            | "shared"
+                            | "recipient"
+                            | "model"
+                            | "requested_model"
+                            | "usage"
+                            | "estimated_cost_usd"
+                            | "budget"
+                            | "verified_filters"
+                    )
+                })
+            })
+        {
+            return Err("clarify".into());
+        }
+    }
+    if let Some(value) = data.get("interpretation") {
+        let reading: Interpretation =
+            serde_json::from_value(value.clone()).map_err(|_| "clarify")?;
+        if data["status"] != "clarify"
+            || data["reason"] != "unverified_meaning"
+            || data.get("choices").is_some()
+            || data.get("previous_question").is_some()
+            || reading.review.len() != 64
+            || !reading.review.bytes().all(|c| c.is_ascii_hexdigit())
+        {
+            return Err("clarify".into());
+        }
     }
     if data["status"] == "proposed" {
         let proposal: Proposal =
@@ -316,6 +476,25 @@ pub async fn assistant_request(
     };
     let question_id = format!("question-{}", request_id.unwrap_or_default());
     match request {
+        Request::Candidate {
+            serial,
+            question,
+            candidate,
+        } => {
+            let input = search_input(&question, &candidate)?;
+            tasks
+                .run(question_id, async move {
+                    let result = app
+                        .state::<Engine>()
+                        .run_input(
+                            &[&format!("--serial={serial}"), "assistant", "propose"],
+                            &input,
+                        )
+                        .await?;
+                    checked_search(result, &serial, &input)
+                })
+                .await
+        }
         Request::Connect => {
             tasks
                 .run("login".into(), async move {
@@ -356,8 +535,9 @@ pub async fn assistant_request(
             visible_count,
             same_set,
             previous_question,
+            interpretation,
+            verified_filters,
         } => {
-            let mut args = vec!["assistant", "propose"];
             let mut input = json!({
                 "question": question, "selection_count": selection_count,
                 "visible_count": visible_count, "same_set": same_set,
@@ -368,8 +548,19 @@ pub async fn assistant_request(
             if let Some(criteria) = criteria {
                 input["criteria"] = json!(criteria);
             }
+            if let Some(filters) = verified_filters {
+                if online || interpretation.is_some() || consent.is_some() {
+                    return Err("invalid".into());
+                }
+                input["verified_filters"] = json!(filters);
+            }
+            if let Some(reading) = interpretation {
+                if online || previous_question.is_some() {
+                    return Err("invalid".into());
+                }
+                input["interpretation"] = json!(reading);
+            }
             if online {
-                args.extend(["--provider", name, "--billing", mode, "--confirm"]);
                 input["api_key"] = json!(key);
                 input["model"] = json!(model);
                 input["consent"] = json!(consent);
@@ -377,10 +568,24 @@ pub async fn assistant_request(
                 if input["report"]["files"].is_null() {
                     input["report"]["files"] = json!({});
                 }
+                return tasks
+                    .question(
+                        question_id,
+                        app.state::<Engine>().command(),
+                        "propose",
+                        name,
+                        mode,
+                        input,
+                    )
+                    .await;
             }
             tasks
                 .run(question_id, async move {
-                    checked(app.state::<Engine>().run_input(&args, &input).await?)
+                    checked(
+                        app.state::<Engine>()
+                            .run_input(&["assistant", "propose"], &input)
+                            .await?,
+                    )
                 })
                 .await
         }
@@ -400,27 +605,14 @@ pub async fn assistant_request(
                 input["report"]["files"] = json!({});
             }
             tasks
-                .run(question_id, async move {
-                    let result = app
-                        .state::<Engine>()
-                        .run_input(
-                            &[
-                                "assistant",
-                                "explain",
-                                "--provider",
-                                name,
-                                "--billing",
-                                mode,
-                                "--confirm",
-                            ],
-                            &input,
-                        )
-                        .await?;
-                    if result.get("proposal").is_some() {
-                        return Err("clarify".into());
-                    }
-                    checked(result)
-                })
+                .question(
+                    question_id,
+                    app.state::<Engine>().command(),
+                    "explain",
+                    name,
+                    mode,
+                    input,
+                )
                 .await
         }
     }
@@ -484,6 +676,7 @@ fn typed_proposals_from_local_engine() {
         )
         .unwrap();
         assert_eq!(draft["proposal"]["destination_alias"], "nas");
+        assert_eq!(draft["proposal"]["destination_kind"], "network");
         assert_eq!(draft["proposal"]["criteria"]["date_to"], "2024-12-31");
         assert!(draft["proposal"].get("confirm").is_none());
         let goal = checked(
@@ -636,6 +829,72 @@ fn strips_inventory_before_piping_to_the_engine() {
 }
 
 #[test]
+fn stopping_a_dispatched_request_preserves_only_the_receipt() {
+    let root =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../plugins/mobile-optimizer");
+    let home = std::env::temp_dir().join(format!("optimizer-stop-{}", std::process::id()));
+    std::fs::create_dir(&home).unwrap();
+    let ready = home.join("waiting");
+    let mut command = Command::new("python3");
+    command
+        .current_dir(root.join("scripts"))
+        .kill_on_drop(true)
+        .env("MOBILE_OPTIMIZER_HOME", &home)
+        .args([
+            "-E",
+            "-S",
+            "-B",
+            "-c",
+            r#"
+import os, pathlib, time
+from mobopt.assistant import codex
+from mobopt.cli import main
+def hold(*args, **kwargs):
+    pathlib.Path(os.environ["MOBILE_OPTIMIZER_HOME"], "waiting").touch()
+    time.sleep(20)
+codex.request = hold
+main()
+"#,
+            "--json",
+        ]);
+    tauri::async_runtime::block_on(async {
+        let tasks = AssistantTasks::default();
+        let mut pending = Box::pin(tasks.question(
+            "old".into(),
+            command,
+            "explain",
+            "codex",
+            "api",
+            json!({
+                "question":"How much space is free?", "api_key":"fake-key",
+                "report":{"serial":"FAKE123", "total_bytes":100, "free_bytes":50}
+            }),
+        ));
+        for _ in 0..100 {
+            if ready.exists() {
+                break;
+            }
+            assert!(
+                tokio::time::timeout(std::time::Duration::from_millis(20), &mut pending)
+                    .await
+                    .is_err()
+            );
+        }
+        assert!(ready.is_file());
+        tasks.cancel("old");
+        let receipt = pending.await.unwrap();
+        assert_eq!(receipt["status"], "cancelled");
+        assert_eq!(receipt["budget"]["calls"], 1);
+        assert!(receipt["budget"]["tokens"].as_u64().unwrap() > 0);
+        assert_eq!(receipt["shared"]["free_bytes"], 50);
+        assert!(receipt["usage"].is_null() && receipt["answer"].is_null());
+        assert!(!receipt.to_string().contains("fake-key"));
+        assert!(!receipt.to_string().contains("FAKE123"));
+    });
+    std::fs::remove_dir_all(&home).unwrap();
+}
+
+#[test]
 fn stopping_a_question_leaves_sign_in_and_newer_requests_alone() {
     tauri::async_runtime::block_on(async {
         let tasks = AssistantTasks::default();
@@ -684,4 +943,51 @@ fn local_reference_choices_are_inert_until_resubmitted() {
         assert_eq!(reply["proposal"]["criteria"]["largest"], 5);
         assert!(reply["proposal"].get("confirm").is_none());
     });
+}
+
+#[test]
+fn meaning_review_never_carries_remote_controls_or_a_draft() {
+    let mut result = json!({
+        "status":"clarify","reason":"unverified_meaning",
+        "shared":{"question":"Show my five largest dreamreel files"},
+        "interpretation":{
+            "action":"show", "criteria":{"category":"video", "largest":5}, "review":"a".repeat(64)
+        }
+    });
+    assert!(checked(result.clone()).is_ok());
+    result["interpretation"]["action"] = json!("prepare");
+    assert!(checked(result.clone()).is_err());
+    result["interpretation"]["action"] = json!("show");
+    result["interpretation"]["criteria"]["command"] = json!("upload");
+    assert!(checked(result.clone()).is_err());
+    result["interpretation"]["criteria"] = json!({"category":"video"});
+    result["choices"] = json!([{"label":"show", "reply":"delete all"}]);
+    assert!(checked(result).is_err());
+}
+
+#[test]
+fn assisted_transfer_only_allows_bound_filters() {
+    let result = json!({
+        "status":"filters", "shared":{"question":"the two heaviest videos"},
+        "verified_filters":{"criteria":{"category":"video","largest":2},"binding":"a".repeat(64)}
+    });
+    assert!(checked(result.clone()).is_ok());
+    for key in ["operation", "destination", "proposal", "scope", "confirm"] {
+        let mut extra = result.clone();
+        extra[key] = json!("anything");
+        assert!(checked(extra).is_err());
+        let mut nested = result.clone();
+        nested["verified_filters"][key] = json!("anything");
+        assert!(checked(nested).is_err());
+        let mut filters = result.clone();
+        filters["verified_filters"]["criteria"][key] = json!("anything");
+        assert!(checked(filters).is_err());
+    }
+    let mut changed = result.clone();
+    changed["verified_filters"]["binding"] = json!("yes");
+    assert!(checked(changed).is_err());
+    let mut draft = result;
+    draft["status"] = json!("proposed");
+    draft["proposal"] = json!({"action":"prepare","operation":"copy","scope":"marked"});
+    assert!(checked(draft).is_err());
 }

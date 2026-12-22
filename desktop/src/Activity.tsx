@@ -18,7 +18,7 @@ const labels = {
       phone_unavailable: "Phone unavailable", folder_unavailable: "Original folder unavailable",
       copied: "Copied", archived: "Already archived", collision: "Name conflict", full: "Disk full",
       missing: "Missing", refused: "Removal refused", retained: "Kept", removed: "Removed",
-      uncertain: "Uncertain", changed: "Changed", unavailable: "Unavailable", unverified: "Unverified" },
+      uncertain: "Uncertain", changed: "Changed", unavailable: "Unavailable", unverified: "Unverified", pending: "Pending" },
   },
   it: {
     all: "Tutte le date", from: "Dal giorno", to: "Al giorno", apply: "Mostra attività", invalid: "Controlla le date.",
@@ -34,7 +34,7 @@ const labels = {
       phone_unavailable: "Telefono non disponibile", folder_unavailable: "Cartella originale non disponibile",
       copied: "Copiato", archived: "Già archiviato", collision: "Nome in conflitto", full: "Disco pieno",
       missing: "Mancante", refused: "Rimozione rifiutata", retained: "Conservato", removed: "Rimosso",
-      uncertain: "Incerto", changed: "Modificato", unavailable: "Non disponibile", unverified: "Non verificato" },
+      uncertain: "Incerto", changed: "Modificato", unavailable: "Non disponibile", unverified: "Non verificato", pending: "In attesa" },
   },
 };
 

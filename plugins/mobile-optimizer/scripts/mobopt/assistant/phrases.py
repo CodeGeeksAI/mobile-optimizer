@@ -5,14 +5,17 @@ from __future__ import annotations
 import json
 import re
 import secrets
+from collections import Counter
 
 from mobopt import destinations, runlog, sessions, transfer_plan
 from mobopt.android.file_filters import Criteria
 from mobopt.android.files import CATEGORY_BY_EXTENSION
 from mobopt.assistant import (
+    candidates,
     capabilities,
     clarifications,
     disclosure,
+    meaning,
     proposals,
     validation,
 )
@@ -36,20 +39,10 @@ PROFESSIONAL = (
     "revisione quotidiana",
 )
 ACTIONS = {"show", "select", "total", *proposals.OPERATIONS}
-FIELDS = {
-    "source",
-    "category",
-    "extensions",
-    "min_bytes",
-    "max_bytes",
-    "largest",
-    "latest",
-    "date_from",
-    "date_to",
-    "date_basis",
-    "exclude_month",
-    "exclude_year",
-}
+UNAVAILABLE = (
+    "I couldn't verify this saved phrase. Check the destination in Settings "
+    "or forget the shortcut and review its meaning again."
+)
 # These neutral words can also form standalone nicknames. An unfamiliar
 # verb instead needs a fully checkable object (e.g. “raduna i filmati”).
 LABELS = frozenset(
@@ -78,7 +71,7 @@ def registry(serial):
 def read(serial):
     try:
         entries = json.loads(
-            registry(serial).read_bytes(), object_pairs_hook=validation.unique_keys
+            registry(serial).read_bytes(), object_pairs_hook=candidates.unique_keys
         )
     except FileNotFoundError:
         return {}
@@ -88,33 +81,31 @@ def read(serial):
     return entries
 
 
-def filters(text):
-    # Reconstruct the same evidence used for provider proposals, including
-    # ordering. Do not retain the question, returned clauses or supplied JSON.
-    fields = validation.segment(text)
-    if not fields and ", " in text:
-        parts = re.split(r", (?!first |prim[ie] )", text)
-        fields = validation.evidence(
-            text,
-            [
-                part + ("," if i + 1 < len(parts) else "")
-                for i, part in enumerate(parts)
-            ],
-        )
-    return fields
-
-
 def interpretation(serial, text):
+    # A reviewed novel category can be offered as typed search filters.
+    # Never carry a review token, old view, operation or personal name over.
+    if isinstance(text, dict):
+        require(not sessions.current() and set(text) == {"criteria"}, INVALID)
+        candidates.criteria(text["criteria"])
+        return dict(action="show", params=text["criteria"], destination=None)
     require(isinstance(text, str) and 0 < len(text) <= 320, INVALID)
     action, body = proposals.verb(proposals.sentence(text))
     body, target = proposals.transfer_target(action, body)
     require(action in ACTIONS and not validation.ONLY.search(body.casefold()), INVALID)
-    fields = filters(proposals.search_scope(body).casefold())
+    fields = meaning.filters(body)
     require(fields, INVALID)
-    ref = None
+    intent = dict(action=action, params=fields, destination=None)
     if target:
-        ref = destinations.binding(serial, target["destination_alias"])["registration"]
-    return dict(action=action, params=fields, destination=ref)
+        alias = target["destination_alias"]
+        kind = target.get("destination_kind")
+        intent["destination"] = destinations.binding(serial, alias, kind)[
+            "registration"
+        ]
+        if kind:
+            # Retain only public vocabulary, so a second registration of
+            # the same kind becomes ambiguous on the next use.
+            intent["generic"] = alias.casefold()
+    return intent
 
 
 MASK = "…"
@@ -136,6 +127,26 @@ def match_key(serial, pattern):
     return transfer_plan.fingerprint({"phone": serial, "trigger": pattern})
 
 
+def masked_category(body, intent):
+    """Keep the original bounds, hiding the single word taught as a file type."""
+    evidence = meaning.inspect(body)
+    if not evidence or len(evidence[1]) != 1 or "category" in evidence[0]:
+        return None
+    word = evidence[1][0]
+    fields = intent["params"]
+    require(
+        intent["action"] == "show"
+        and "category" in fields
+        and word not in RESERVED
+        and re.fullmatch(r"[a-zàèéìòù]{3,24}", word)
+        and re.search(rf"\b(?:{word} files?|file {word})\b", body)
+        and not validation.ONLY.search(body)
+        and meaning.check(body, fields) == "review",
+        INVALID,
+    )
+    return word
+
+
 def safe_pattern(serial, pattern, intent):
     if sessions.current():
         require(pattern in PROFESSIONAL and serial.casefold() not in pattern, INVALID)
@@ -153,14 +164,28 @@ def safe_pattern(serial, pattern, intent):
     word, _, body = pattern.partition(" ")
     if word in LABELS:
         return pattern
-    if proposals.verb(pattern)[1] != pattern or filters(pattern):
-        require(interpretation(serial, pattern) == intent, INVALID)
+    action, description = proposals.verb(proposals.sentence(pattern))
+    if action == "show" and description != pattern:
+        if unknown := masked_category(description, intent):
+            return re.sub(rf"\b{unknown}\b", MASK, pattern)
+    if description != pattern or meaning.filters(pattern):
+        _, target = proposals.transfer_target(action, description)
+        require(not target or "destination_kind" in target, INVALID)
+        parsed = interpretation(serial, pattern)
+        if "generic" not in intent:  # Older v1 bindings kept only the registration.
+            parsed.pop("generic", None)
+        require(parsed == intent, INVALID)
         return pattern
     require(re.fullmatch("[a-zàèéìòù]{3,24}", word) and body, INVALID)
     require(
-        word not in RESERVED | disclosure.ROUTINE and not proposals.RANK.search(word),
+        word not in RESERVED | disclosure.ROUTINE
+        and not meaning.CONFLICT.search(word)
+        and not proposals.EXCLUDE.match(pattern)
+        and not proposals.RANK.search(word),
         INVALID,
     )
+    if clarifications.TRANSFER.fullmatch(pattern):
+        require(intent["action"] in {"copy", "move"}, INVALID)
     return MASK + " " + body
 
 
@@ -173,10 +198,19 @@ def check_pattern(serial, pattern, intent):
             body = body.rsplit(" ", 2)[0]
         body, target = proposals.transfer_target(intent["action"], body)
         if target:
-            ref = destinations.binding(serial, target["destination_alias"])[
-                "registration"
-            ]
+            require("destination_kind" in target, INVALID)
+            ref = destinations.binding(
+                serial, target["destination_alias"], target.get("destination_kind")
+            )["registration"]
             require(ref == intent["destination"], INVALID)
+    elif MASK in pattern:
+        # A masked term is never a wildcard. Lookup verifies the fingerprint
+        # and rechecks the real word. Edits must retain every remaining bound.
+        require(pattern.count(MASK) == 1, INVALID)
+        category = intent["params"]["category"]
+        sample = pattern.replace(MASK, proposals.CATEGORIES_BY_WORD[category][0])
+        require(safe_pattern(serial, sample, intent) == sample, INVALID)
+        return
     else:
         require(safe_pattern(serial, pattern, intent) == pattern, INVALID)
         words = pattern.split()
@@ -190,7 +224,7 @@ def check_pattern(serial, pattern, intent):
             return
         body = " ".join(words[index:])
     require(not validation.ONLY.search(body), INVALID)
-    explicit = filters(body)
+    explicit = meaning.filters(body)
     require(explicit and explicit.items() <= intent["params"].items(), INVALID)
 
 
@@ -201,22 +235,17 @@ def proposal(serial, rule):
     require(type(rule["version"]) is int and rule["version"] == 1, INVALID)
     require(type(rule["enabled"]) is bool, INVALID)
     intent = rule["intent"]
-    require(set(intent) == {"action", "params", "destination"}, INVALID)
+    require(set(intent) - {"generic"} == {"action", "params", "destination"}, INVALID)
     action, fields, ref = intent["action"], intent["params"], intent["destination"]
-    require(action in ACTIONS and fields and fields.keys() <= FIELDS, INVALID)
-    criteria = Criteria(**fields)
-    require(all(v is not None and v != [] for v in fields.values()), INVALID)
+    require(action in ACTIONS, INVALID)
+    criteria = candidates.criteria(fields)
     require(
         not criteria.category or criteria.category in proposals.CATEGORIES_BY_WORD,
         INVALID,
     )
     require(set(criteria.extensions) <= CATEGORY_BY_EXTENSION.keys(), INVALID)
-    require(all(type(v) is not int or v < 2**53 for v in fields.values()), INVALID)
     require(
-        any(
-            key in fields
-            for key in FIELDS - {"date_basis", "exclude_month", "exclude_year"}
-        ),
+        fields.keys() - {"date_basis", "exclude_month", "exclude_year"},
         INVALID,
     )
     if sessions.current():
@@ -229,6 +258,8 @@ def proposal(serial, rule):
         require(criteria.limit is None or criteria.limit <= 100, INVALID)
     else:
         check_pattern(serial, rule["pattern"], intent)
+        if MASK not in rule["pattern"]:
+            require(rule["match"] == match_key(serial, rule["pattern"]), INVALID)
     tools = capabilities.catalog(connected=True, profile=True)
     name = "prepare" if action in proposals.OPERATIONS else action
     tool = tools[name]
@@ -241,12 +272,18 @@ def proposal(serial, rule):
     if action in proposals.OPERATIONS:
         require("operation" in tool["inputs"], INVALID)
     target = {}
-    if ref is not None:
+    if ref is not None or "generic" in intent:
         require(action in {"copy", "move"} and ID.fullmatch(ref), INVALID)
         require("destination_alias" in tool["inputs"], INVALID)
         alias = destinations.read(serial)[ref]["name"]
-        require(destinations.binding(serial, alias)["registration"] == ref, INVALID)
-        target = {"destination_alias": alias}
+        kind = None
+        if "generic" in intent:
+            require("destination_kind" in tool["inputs"], INVALID)
+            alias = intent["generic"]
+            kind = destinations.LABELS[alias]
+        binding = destinations.resolve(serial, alias, kind)
+        require(binding["registration"] == ref, INVALID)
+        target = {"destination_alias": binding["name"]}
     return proposals.edit(action, fields, Criteria(), destination=target)["proposal"]
 
 
@@ -257,22 +294,33 @@ ERRORS = (
     AttributeError,
     KeyError,
     IndexError,
+    RecursionError,
     OptimizerError,
 )
 
 
-def check_local(local, result):
+def check_local(serial, local, result):
     """A new built-in interpretation cannot silently replace an older one."""
     if local and local.get("status") != "clarify":
         built_in = local.get("proposal", {})
         if "destination_alias" in result and "destination_alias" in built_in:
-            require(
-                result["destination_alias"].casefold()
-                == built_in["destination_alias"].casefold(),
-                INVALID,
+            built_in = built_in.copy()
+            target = destinations.binding(
+                serial,
+                built_in["destination_alias"],
+                built_in.pop("destination_kind", None),
             )
-            built_in = {**built_in, "destination_alias": result["destination_alias"]}
+            require(target["name"] == result["destination_alias"], INVALID)
+            built_in["destination_alias"] = target["name"]
         require(built_in == result, INVALID)
+
+
+def active_match(rule):
+    if isinstance(rule, dict) and rule.get("enabled") is not False:
+        key = rule.get("match")
+        if isinstance(key, str):
+            return key
+    return None
 
 
 def lookup(serial, question, local):
@@ -282,9 +330,7 @@ def lookup(serial, question, local):
     match = match_key(serial, pattern)
     try:
         matches = [
-            rule
-            for rule in read(serial).values()
-            if rule["match"] == match and rule["enabled"] is not False
+            rule for rule in read(serial).values() if active_match(rule) == match
         ]
         if not matches:
             return None
@@ -294,16 +340,24 @@ def lookup(serial, question, local):
             safe_pattern(serial, pattern, rule["intent"]) == rule["pattern"], INVALID
         )
         result = proposal(serial, rule)
-        check_local(local, result)
+        check_local(serial, local, result)
         return {"status": "proposed", "learned": True, "proposal": result}
     except ERRORS:
-        return {"status": "clarify"}
+        answer = (
+            "Non riesco a verificare la frase salvata. Controlla la destinazione nelle "
+            "impostazioni o dimentica la scorciatoia e verificane di nuovo il significato."
+            if clarifications.italian(question)
+            else UNAVAILABLE
+        )
+        return {"status": "clarify", "reason": "unverified_meaning", "answer": answer}
 
 
 def listing(serial, entries):
     rules = []
+    matches = Counter(active_match(rule) for rule in entries.values())
     for key, rule in entries.items():
         try:
+            require(matches[rule["match"]] <= 1, INVALID)
             display = proposal(serial, rule)
             rules.append(
                 dict(
@@ -315,7 +369,7 @@ def listing(serial, entries):
             )
         except ERRORS:
             # Even an obsolete entry must be removable. Never echo corrupted data.
-            rules.append(dict(id=key, enabled=False, proposal=None))
+            rules.append(dict(id=key, enabled=False, proposal=None, reason=UNAVAILABLE))
     result = {"status": "phrases", "rules": rules}
     if sessions.current():
         result["patterns"] = PROFESSIONAL
@@ -338,6 +392,10 @@ def manage(serial, payload, confirm):
         require(
             payload.keys() <= {"action", "id", "pattern", "meaning", "review"}, INVALID
         )
+        require(
+            isinstance(payload["pattern"], str) and payload["pattern"].isprintable(),
+            INVALID,
+        )
         pattern = clarifications.clean(payload["pattern"])
         intent = (
             interpretation(serial, payload["meaning"])
@@ -352,7 +410,11 @@ def manage(serial, payload, confirm):
                 match_key(serial, pattern),
             )
         require(
-            all(k == key or r["match"] != match for k, r in entries.items()), INVALID
+            all(
+                k == key or not isinstance(r, dict) or r.get("match") != match
+                for k, r in entries.items()
+            ),
+            INVALID,
         )
         rule = dict(
             version=1,
@@ -362,8 +424,8 @@ def manage(serial, payload, confirm):
             intent=intent,
         )
         display = proposal(serial, rule)
-        if not pattern.startswith(MASK):
-            check_local(proposals.local(pattern, Criteria(), 0), display)
+        if MASK not in pattern:
+            check_local(serial, proposals.local(pattern, Criteria(), 0), display)
         digest = transfer_plan.fingerprint(
             {
                 "serial": serial,

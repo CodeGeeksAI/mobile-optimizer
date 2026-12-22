@@ -52,7 +52,7 @@ def preview(device, request, folder, permanent=False, after_transfer=None):
     selection.require(
         isinstance(request, dict) and request.get("serial") == device.serial
     )
-    files = selection.snapshot(device.serial, request)["files"]
+    files = selection.snapshot(device.serial, request, removal=True)["files"]
     selection.require(files, "select at least one file")
     if request.get("sequence") is not None or after_transfer is not None:
         selection.require(
@@ -132,6 +132,9 @@ def result(plan, status, rows, free, before=None, after=None):
         outstanding=len(rows) - completed,
         phone_free_before=before,
         phone_free_after=after,
+        measured_change_bytes=after - before
+        if before is not None and after is not None
+        else None,
         **totals,
     )
     report = Report("Delete selected files", data=data)
@@ -167,6 +170,12 @@ def result(plan, status, rows, free, before=None, after=None):
         report.notes.append(
             f"Removed {completed}. Outstanding {len(rows) - completed}."
         )
+        change = data["measured_change_bytes"]
+        report.notes.append(
+            f"Measured change: {change:+d} bytes"
+            if change is not None
+            else "Measured change unavailable."
+        )
         if status == "partial":
             report.notes.append(
                 "Check uncertain removals on the phone and in activity. "
@@ -197,6 +206,22 @@ def result(plan, status, rows, free, before=None, after=None):
     return report
 
 
+def journal(plan, row, change=None):
+    detail = dict(
+        plan=plan["plan"],
+        path=row["path"],
+        outcome=row["outcome"],
+        removal=row["removal"],
+        selected_bytes=row["size"],
+        record=row.get("record"),
+        recovery=bool(row.get("record")),
+    )
+    if change is not None:
+        detail["measured_change_bytes"] = change
+    action = "delete" if plan["mode"] == "permanent" else "trash"
+    runlog.record(plan["serial"], action, json.dumps(detail), None)
+
+
 def process(device, plan, item):
     row = {**item, "removal": "retained"}
     if row["outcome"] == "ready":
@@ -219,15 +244,17 @@ def process(device, plan, item):
     outcome, path = android.archive(device, item, destination, {item["size"]: []})
     if outcome != "copied":
         return {**row, "outcome": "collision" if outcome == "archived" else outcome}
-    row.update(outcome="copied", record=trash.store(plan, item, path))
+    row.update(
+        outcome="copied", record=trash.store(plan, item, path), removal="uncertain"
+    )
+    # Keep recovery available even if the process exits during removal.
+    journal(plan, row)
     try:
         row["removal"] = android.remove_verified(device, item, destination, path)
         if row["removal"] == "removed":
             row["outcome"] = "trashed"
-    except AdbError:
-        row["removal"] = "uncertain"
     except (OptimizerError, OSError):
-        row["outcome"] = "unavailable"
+        pass
     return row
 
 
@@ -246,6 +273,7 @@ def execute(device, job, free):
     job.start(before)
     rows = []
     blocked = None
+    after = None
     if plan["mode"] == "trash":
         if free is None:
             blocked = "unavailable"
@@ -258,6 +286,7 @@ def execute(device, job, free):
                 for i in plan["items"][len(rows) :]
             )
             break
+        was_pending = blocked == "pending"
         if blocked:
             row = {**item, "outcome": blocked, "removal": "retained"}
         else:
@@ -278,20 +307,15 @@ def execute(device, job, free):
         ):
             blocked = "pending"
         rows.append(row)
-        detail = dict(
-            plan=plan["plan"],
-            path=item["path"],
-            outcome=row["outcome"],
-            removal=row["removal"],
-            selected_bytes=item["size"],
-            record=row.get("record"),
-            recovery=bool(row.get("record")),
-        )
-        action = "delete" if plan["mode"] == "permanent" else "trash"
-        runlog.record(device.serial, action, json.dumps(detail), None)
+        change = None
+        if not was_pending and (blocked or len(rows) == len(plan["items"])):
+            after = phone_space(device)
+            if before is not None and after is not None:
+                change = after - before
+        journal(plan, row, change)
     status = "partial" if any(r["removal"] != "removed" for r in rows) else "complete"
     job.save(status=status)
-    return result(plan, status, rows, free, before, phone_space(device))
+    return result(plan, status, rows, free, before, after)
 
 
 def report(args):

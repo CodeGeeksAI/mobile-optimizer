@@ -5,7 +5,7 @@ use std::process::{Output, Stdio};
 use std::sync::Mutex;
 use std::time::Duration;
 use tokio::io::AsyncWriteExt;
-use tokio::process::Command;
+use tokio::process::{Child, Command};
 
 pub struct Engine {
     root: PathBuf,
@@ -103,23 +103,39 @@ impl Engine {
     /// Structured data can contain private text and exceed the OS argument limit.
     /// Use a pipe and never include the payload or process output in errors.
     pub async fn run_input(&self, args: &[&str], input: &Value) -> Result<Value, String> {
-        let bytes = serde_json::to_vec(input).map_err(|_| "invalid_request")?;
-        let mut child = self
-            .command()
-            .args(args)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::null())
-            .spawn()
-            .map_err(|_| "engine_unavailable")?;
-        let mut pipe = child.stdin.take().ok_or("engine_unavailable")?;
-        pipe.write_all(&bytes).await.map_err(|_| "engine_failed")?;
-        drop(pipe);
+        Self::run_with_input(self.command(), args, input).await
+    }
+
+    pub(crate) async fn run_with_input(
+        mut command: Command,
+        args: &[&str],
+        input: &Value,
+    ) -> Result<Value, String> {
+        command.stderr(Stdio::null());
+        let child = Self::spawn_with_input(command, args, input).await?;
         let result = child
             .wait_with_output()
             .await
             .map_err(|_| "engine_failed")?;
         decode(args, result)
+    }
+
+    pub(crate) async fn spawn_with_input(
+        mut command: Command,
+        args: &[&str],
+        input: &Value,
+    ) -> Result<Child, String> {
+        let bytes = serde_json::to_vec(input).map_err(|_| "invalid_request")?;
+        let mut child = command
+            .args(args)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .map_err(|_| "engine_unavailable")?;
+        let mut pipe = child.stdin.take().ok_or("engine_unavailable")?;
+        pipe.write_all(&bytes).await.map_err(|_| "engine_failed")?;
+        drop(pipe);
+        Ok(child)
     }
 }
 
@@ -142,7 +158,7 @@ async fn execute(mut command: Command, args: &[&str]) -> Result<Value, String> {
     decode(args, result)
 }
 
-fn decode(args: &[&str], result: Output) -> Result<Value, String> {
+pub(crate) fn decode(args: &[&str], result: Output) -> Result<Value, String> {
     // Doctor and setup can return a structured recovery state with exit code 2.
     let recovery =
         result.status.code() == Some(2) && (is_doctor(args) || args.starts_with(&["setup", "adb"]));

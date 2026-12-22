@@ -105,6 +105,7 @@ def test_whatsapp_follow_up_and_undo(monkeypatch, capsys):
     assert proposal("Move these to the NAS", selection_count=2) == {
         "action": "prepare",
         "destination_alias": "NAS",
+        "destination_kind": "network",
         "operation": "move",
     }
     assert proposal("Annulla") == proposal("undo") == {"action": "undo"}
@@ -168,6 +169,14 @@ def test_preparation_only(monkeypatch, capsys):
     assert set(proposal) == {"action", "operation", "criteria"}
     assert proposal["action"] == "prepare" and proposal["operation"] == "delete"
     assert proposal["criteria"]["category"] == "screenshot"
+    for phrase in (
+        "Mostrami gli screenshot e cancellali",
+        "Show screenshots and delete them",
+    ):
+        assert ask(monkeypatch, capsys, phrase)["proposal"] == proposal
+    assert "proposal" not in ask(
+        monkeypatch, capsys, "Do I have screenshots and delete them?"
+    )
     assert ask(monkeypatch, capsys, "Move those")["status"] == "clarify"
 
 
@@ -222,7 +231,7 @@ def test_confirmed_metadata_proposal_minimizes_context(monkeypatch, capsys):
     def translate(prompt, *args):
         shared.append(json.loads(prompt.splitlines()[-1]))
         return {
-            "answer": '{"action":"select","criteria":{"category":"video","min_bytes":1073741825,"largest":5}}',
+            "answer": '{"version":1,"kind":"criteria","criteria":{"category":"video","min_bytes":1073741825,"largest":5}}',
             "model": "sample",
             "usage": {"input_tokens": 10, "output_tokens": 5, "total_tokens": 15},
         }
@@ -283,7 +292,11 @@ def test_largest_from_provider_is_bounded(monkeypatch, capsys, limit):
     def answer(*args):
         return {
             "answer": json.dumps(
-                {"action": "show", "criteria": {"category": "video", "largest": limit}}
+                {
+                    "version": 1,
+                    "kind": "criteria",
+                    "criteria": {"category": "video", "largest": limit},
+                }
             )
         }
 

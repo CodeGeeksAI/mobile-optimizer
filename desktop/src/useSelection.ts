@@ -7,11 +7,15 @@ export type FileIdentity = Pick<PhoneFile, "id" | "path" | "modified" | "size">;
 
 interface SelectionSnapshot {
   files: FileIdentity[];
+  manual?: string[];
+  set_aside?: string[];
+  captured_ms?: Record<string, number>;
   excluded: string[];
   scope: { count: number; status: ScanStatus } | null;
 }
 
 export interface FileSelection extends SelectionSnapshot {
+  needs_review?: string[];
   serial: string;
   count: number;
   bytes: number;
@@ -22,7 +26,7 @@ type SelectionEdit =
   | { action: "mark"; id: string; files: FileIdentity[] }
   | { action: "unmark"; id: string }
   | { action: "select-matching" | "add-matching" | "narrow"; files: FileIdentity[]; scan_status: ScanStatus }
-  | { action: "clear" | "undo" };
+  | { action: "clear" | "undo" | "for-removal" };
 
 export function useSelection(serial: string, onEdit?: () => void) {
   const [selection, setSelection] = useState<FileSelection>();

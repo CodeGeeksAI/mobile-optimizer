@@ -328,9 +328,10 @@ In **Professional destinations**, use a folder pattern such as
 device label if needed. Confirmation creates a separate folder that
 preserves the source hierarchy. A new collision requires another review.
 
-To reuse a routine across customers open **Temporary chat → Professional
-shortcuts**. Choose a neutral label and enter a fresh request, for example
-“Show the 5 largest videos”. Review it and choose **Save for all customers**.
+To reuse a request across customers, open **Professional shortcuts** in
+**Settings** or **Temporary chat**. Choose a neutral label and enter a
+standalone request such as “Show the 5 largest videos”. Review it and
+choose **Save for all customers**.
 Only use professional destinations. A shortcut reruns the request on the
 current phone and always needs a new review for file operations.
 
@@ -372,6 +373,20 @@ locally. Reopening the app checks `assistant status --provider codex --billing p
 without contacting OpenAI. Access is confirmed on the next provider request.
 Choose **Use local features only** to pause Codex across restarts.
 
+In Codex or Claude Code, the current host can translate your words into a
+[structured request](plugins/mobile-optimizer/skills/mobile-optimizer/requests.md).
+The plugin checks that suggestion against your question and measures the
+matching files without asking another model. Your host may still use tokens.
+In the desktop app, the connected assistant can help identify filters
+when you use unfamiliar wording. The file list and transfer destination
+stay on your computer.
+
+If you ask “Bring November photos to the computer”, choose **Copy** or
+**Move** and specify the year if needed. If the selected files differ
+from the search results, choose which set to use. Switching from Copy to Move or
+Delete sets aside automatically selected images of uncertain origin.
+Review each of those images individually before including it.
+
 Choose the pencil in the sidebar to save a local phone name. Overview
 shows it alongside the reported model. Save an empty name to reset it.
 
@@ -387,19 +402,21 @@ largest first, without selecting files or sending a question to the provider.
 source and keeps uncertain dates separate. Ask for images to include
 screenshots. A successful new search clears previous marks. Use Undo to
 go back. A refinement keeps manual exclusions.
-For recent photos across all sources, the app can use the capture time
-when Android has no download date. A request for a download date alone
-keeps those items separate.
+
+For photo and image searches across all sources, the app can use a
+verified capture date when Android has no download date. If you ask
+specifically for the download date, the app keeps those files separate.
 
 “Copy the 5 largest images” selects the files and activates **Copy**.
 You can also select files by hand and say “Copy to the network drive”.
 With no files selected or specified, the app asks what to copy.
 
 “Copy the last 2 recorded videos to the PC” uses camera videos with a known
-capture date. A destination must match a unique saved name to open the
-preview directly. Put longer names in quotes. Otherwise, choose a local
-folder or a mounted volume and click **Review copy**. Saving the folder
-for future use is optional. Only **Confirm copy** starts the transfer.
+capture date. In **Settings**, open **Named destinations**. For the saved
+folder, set **Destination type** to **Computer** or **Network drive**.
+If several folders match, choose one. Put a name in quotes to match only
+that name. You can also choose a folder or a mounted volume and click
+**Review copy**. Saving the folder for future use is optional. Only **Confirm copy** starts the transfer.
 
 Use **Filters** to adjust the category, source, order or count. Open file
 name, dates or size for more options. **Accessible folders only** explains
@@ -426,14 +443,17 @@ again. A conversation keeps up to 20 local views. If the files have
 changed or the view is unavailable, repeat the search. No earlier
 operation approval carries over.
 
-In **Conversations → Saved phrases**, try “heavy rotation” with the
-meaning “Show the 5 largest videos”. Review the meaning and explicitly
-save it. Repeat the phrase to search the current phone locally. Edit,
+Open **Saved phrases** in **Settings** or **Conversations**. Try
+“heavy rotation” with the meaning “Show the 5 largest videos”. Review
+the meaning and save it. Repeat the phrase to search the current phone locally. Edit,
 disable or forget it in the same panel. Use neutral phrases without
 names or paths. Running a transfer never teaches the app a phrase.
+After accepting a suggested file type, use **Conversations** to review
+the filters separately before saving. Unknown words are masked. If a
+destination becomes ambiguous, check the folders in **Settings**.
 A saved phrase can open a review but cannot confirm it.
 
-For a mounted NAS, register a folder as NAS in Settings. Then ask
+For a mounted NAS, save its folder as a **Network drive**. Then ask
 “Move all photos to the NAS”. Review the phone, destination and counts.
 A move removes each original only after verifying a matching copy.
 Choose Copy to keep the originals. If the share is missing, reconnect

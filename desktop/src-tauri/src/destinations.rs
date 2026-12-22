@@ -3,17 +3,35 @@ use crate::engine::Engine;
 use serde::{Deserialize, Serialize};
 use tauri::State;
 
+#[derive(Deserialize, Serialize, Clone, Copy, PartialEq)]
+#[serde(rename_all = "lowercase")]
+pub enum Kind {
+    Computer,
+    Network,
+}
+
+impl Kind {
+    pub fn arg(self) -> &'static str {
+        match self {
+            Self::Computer => "computer",
+            Self::Network => "network",
+        }
+    }
+}
+
 #[derive(Deserialize)]
 #[serde(tag = "action", rename_all = "lowercase", deny_unknown_fields)]
 pub enum Change {
     Register {
         name: String,
         folder: String,
+        kind: Option<String>,
         template: Option<String>,
     },
     Rename {
         id: String,
         name: String,
+        kind: Option<String>,
         template: Option<String>,
     },
     Forget {
@@ -33,6 +51,7 @@ enum Availability {
 struct Entry {
     id: String,
     name: String,
+    kind: String,
     destination: String,
     template: Option<String>,
     status: Availability,
@@ -55,22 +74,33 @@ pub async fn named_destinations(
 ) -> Result<Registry, String> {
     let identity = format!("--serial={serial}");
     let mut args = vec![identity.as_str(), "transfer", "aliases"];
-    let (mut options, template) = match change {
+    let (mut options, template, kind) = match change {
         Some(Change::Register {
             name,
             folder,
+            kind,
             template,
         }) => (
             vec![format!("--register={name}"), format!("--dest={folder}")],
             template,
+            kind,
         ),
-        Some(Change::Rename { id, name, template }) => (
+        Some(Change::Rename {
+            id,
+            name,
+            template,
+            kind,
+        }) => (
             vec![format!("--rename={id}"), format!("--name={name}")],
             template,
+            kind,
         ),
-        Some(Change::Forget { id }) => (vec![format!("--forget={id}")], None),
-        None => (vec![], None),
+        Some(Change::Forget { id }) => (vec![format!("--forget={id}")], None, None),
+        None => (vec![], None, None),
     };
+    if let Some(value) = kind {
+        options.push(format!("--kind={value}"));
+    }
     if let Some(value) = template {
         options.push(format!("--template={value}"));
     }

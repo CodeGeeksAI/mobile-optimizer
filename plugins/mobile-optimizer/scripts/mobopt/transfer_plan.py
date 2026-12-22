@@ -145,11 +145,8 @@ def identify(folder: str, *, mounted=False, managed_trash=False) -> dict:
 def validate(destination: dict) -> Path:
     path = Path(destination["path"])
     current = identify(str(path), mounted="volume" in destination, managed_trash=True)
-    identity = {
-        k: v
-        for k, v in destination.items()
-        if k not in {"alias", "registration", "name", "template"}
-    }
+    labels = {"alias", "registration", "name", "template", "kind", "registered_kind"}
+    identity = {k: v for k, v in destination.items() if k not in labels}
     selection.require(identity == current, RECONNECT)
     return path
 
@@ -186,17 +183,20 @@ def preference(serial: str) -> dict | None:
 
 def choose(serial: str, folder: str | None) -> dict:
     if folder:
-        return identify(folder)
+        return identify(folder, mounted=True)
     destination = preference(serial)
     selection.require(destination, "choose a destination folder with --dest")
-    validate(destination)
+    path = validate(destination)
+    # Older saved preferences predate volume IDs. Bind the fresh plan too.
+    if "volume" not in destination:
+        destination["volume"] = volume_identity(path)
     return destination
 
 
 def settings(serial: str, remember: str | None, forget: bool, confirm: bool):
     path = directory(serial) / "destination.json"
     if remember:
-        destination = identify(remember)
+        destination = identify(remember, mounted=True)
         if confirm:
             write_json(path, destination)
     elif forget:

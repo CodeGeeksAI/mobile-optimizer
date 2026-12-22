@@ -5,7 +5,9 @@ from __future__ import annotations
 import json
 import re
 from contextlib import contextmanager
-from http.client import HTTPSConnection
+from http.client import HTTPException, HTTPSConnection
+
+from mobopt.assistant import candidates
 
 
 class Failure(Exception):
@@ -20,9 +22,13 @@ def request(host, path, *, headers=None, body=None):
         response = connection.getresponse()
         if response.status in (401, 403):
             raise Failure("denied")
-        if response.status in (402, 429):
+        if response.status == 429:
+            raise Failure("rate_limit")
+        if response.status == 402:
             raise Failure("limit")
-        if response.status in (400, 404):
+        if response.status == 404:
+            raise Failure("model_unavailable")
+        if response.status == 400:
             raise Failure("rejected")
         if response.status != 200:
             raise Failure("network")
@@ -45,7 +51,27 @@ def valid_model(value):
 def events(stream):
     for line in stream:
         if line.startswith(b"data:") and line[5:].strip() != b"[DONE]":
-            yield json.loads(line[5:])
+            event = json.loads(line[5:], object_pairs_hook=candidates.unique_keys)
+            if not isinstance(event, dict) or not isinstance(event.get("type"), str):
+                raise Failure("malformed")
+            yield event
+    raise Failure("disconnect")
+
+
+@contextmanager
+def receiving():
+    """Keep model and cumulative counts even when a stream ends abnormally."""
+    receipt = {}
+    try:
+        yield receipt
+    except Failure as error:
+        receipt["failure"] = str(error)
+    except TimeoutError:
+        receipt["failure"] = "timeout"
+    except (OSError, HTTPException):
+        receipt["failure"] = "disconnect"
+    except (TypeError, ValueError, AttributeError, KeyError, RecursionError):
+        receipt["failure"] = "malformed"
 
 
 def tokens(value):

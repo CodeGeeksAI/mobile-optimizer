@@ -2,6 +2,7 @@
 use crate::engine::Engine;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use std::collections::BTreeMap;
 use tauri::State;
 
 #[derive(Deserialize, Serialize)]
@@ -31,6 +32,12 @@ struct Scope {
 #[derive(Deserialize, Serialize)]
 struct Snapshot {
     files: Vec<FileIdentity>,
+    #[serde(default)]
+    manual: Vec<String>,
+    #[serde(default)]
+    set_aside: Vec<String>,
+    #[serde(default)]
+    captured_ms: BTreeMap<String, u64>,
     excluded: Vec<String>,
     scope: Option<Scope>,
 }
@@ -42,6 +49,8 @@ pub struct Selection {
     sequence: Option<String>,
     #[serde(flatten)]
     snapshot: Snapshot,
+    #[serde(default)]
+    needs_review: Vec<String>,
     previous: Option<Snapshot>,
     count: usize,
     bytes: u64,
@@ -55,6 +64,7 @@ enum Action {
     SelectMatching,
     AddMatching,
     Narrow,
+    ForRemoval,
     Clear,
     Undo,
 }
@@ -64,7 +74,7 @@ pub struct Edit {
     serial: String,
     action: Action,
     #[serde(skip_serializing_if = "Option::is_none")]
-    files: Option<Vec<FileIdentity>>,
+    files: Option<Vec<crate::file_filters::Candidate>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     scan_status: Option<ScanStatus>,
     id: Option<String>,
@@ -153,6 +163,25 @@ mod tests {
                 selected.snapshot.excluded,
                 [files[0]["id"].as_str().unwrap()]
             );
+            let mark = json!({"serial": "FAKE123", "action": "mark",
+                "files": [files[1]], "id": files[1]["id"], "selection": selected});
+            let data = engine.run_input(&args, &mark).await.unwrap();
+            let marked = decode(data, "FAKE123").unwrap();
+            let edit: Edit = serde_json::from_value(json!({"serial": "FAKE123",
+                "action": "for-removal", "selection": marked}))
+            .unwrap();
+            let data = engine
+                .run_input(&args, &serde_json::to_value(edit).unwrap())
+                .await
+                .unwrap();
+            let reviewed = decode(data, "FAKE123").unwrap();
+            assert_eq!(reviewed.snapshot.manual, [files[1]["id"].as_str().unwrap()]);
+            assert_eq!(
+                reviewed.snapshot.excluded,
+                [files[0]["id"].as_str().unwrap()]
+            );
+            assert!(reviewed.needs_review.is_empty());
+            assert_eq!((reviewed.count, reviewed.bytes), (1, 10));
         });
     }
 }

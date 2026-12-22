@@ -1,5 +1,7 @@
 .file-request { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; overflow-wrap: anywhere; }
 .file-request small { color: var(--muted); }
+.file-request strong { color: var(--accent); font-size: 13px; }
+.file-request q { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .file-filters { position: relative; font-size: 13px; }
 .filter-editor { border: 1px solid var(--border); border-radius: 12px; }
 .filter-editor > summary, .filter-editor > summary span, .filter-options {
@@ -11,6 +13,9 @@
 .filter-editor[open] > summary > span:first-child { color: var(--accent); }
 .filter-editor[open] > summary svg:last-child { transform: rotate(180deg); }
 .filter-chips { flex-wrap: wrap; padding-right: 110px; min-width: 0; }
+.filter-editor:not([open]) .filter-chips small {
+  max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
 .filter-chips small {
   color: var(--accent); background: var(--sidebar); font-size: 12px; font-weight: 500;
   border-radius: 6px; padding: 3px 8px; overflow-wrap: anywhere;

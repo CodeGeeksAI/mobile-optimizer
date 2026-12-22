@@ -9,6 +9,7 @@ import pytest
 
 from mobopt import cli, profiles, runlog, storage_history
 from mobopt.render import Report
+from test_proposals import ask as propose
 
 
 @pytest.fixture
@@ -223,3 +224,52 @@ def test_temporary_lookup_does_not_open_history(call, optimizer_home):
 def test_filename_does_not_trigger_activity(call, question):
     result = call("FAKE123", "ask", "--connected", data={"question": question})
     assert result == {"status": "unhandled"}
+
+
+@pytest.mark.parametrize(
+    "question, action, criteria",
+    [
+        (
+            "Quanto spazio occupano i video dal 2024-01-01 al 2024-01-02?",
+            "total",
+            {"category": "video", "date_from": "2024-01-01", "date_to": "2024-01-02"},
+        ),
+        (
+            "How much space do the last 5 videos occupy?",
+            "total",
+            {"category": "video", "latest": 5},
+        ),
+        ("How much free space do I have today?", "explain", {}),
+    ],
+)
+def test_current_results_leave_history(
+    call, monkeypatch, capsys, question, action, criteria
+):
+    def unexpected(*args, **kwargs):
+        pytest.fail("A file date or rank must not trigger a history lookup")
+
+    monkeypatch.setattr(storage_history, "latest", unexpected)
+    result = call("FAKE123", "ask", "--connected", data={"question": question})
+    assert result["status"] == "unhandled"
+    proposal = propose(monkeypatch, capsys, question)["proposal"]
+    assert proposal["action"] == action
+    assert criteria.items() <= proposal.get("criteria", {}).items()
+
+
+@pytest.mark.parametrize(
+    "question, message",
+    [
+        ("Quanto spazio libero avevo ieri?", "Nessuna misura salvata."),
+        ("What changed yesterday?", "No activity recorded for this phone."),
+    ],
+)
+def test_connected_history_uses_local_records(
+    call, monkeypatch, capsys, question, message
+):
+    result = call("FAKE123", "ask", "--connected", data={"question": question})
+    direct = propose(monkeypatch, capsys, question, provider="codex")
+    assert result["status"] == direct["status"] == "answered"
+    assert result["answer"] == direct["answer"]
+    assert message in result["answer"]
+    assert "Ricollega" not in result["answer"] and "Reconnect" not in result["answer"]
+    assert "shared" not in direct and "proposal" not in direct

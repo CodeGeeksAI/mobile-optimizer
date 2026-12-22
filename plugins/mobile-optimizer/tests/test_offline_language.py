@@ -90,6 +90,11 @@ def offline(request, monkeypatch, capsys):
             "show",
             {"extensions": ["pdf"], "source": "whatsapp"},
         ),
+        (
+            "Which three photos use the most storage?",
+            "show",
+            {"category": "photo", "largest": 3},
+        ),
         ("Quanti PDF ho sul telefono?", "total", {"extensions": ["pdf"]}),
         ("Quanto spazio occupa WhatsApp?", "total", {"source": "whatsapp"}),
         (
@@ -225,7 +230,16 @@ def test_no_implicit_destination_or_approval(
     assert proposal["action"] == "prepare" and proposal["operation"] == operation
     assert proposal.get("destination_alias") == alias
     assert fields.items() <= proposal["criteria"].items()
-    assert set(proposal) <= {"action", "operation", "criteria", "destination_alias"}
+    assert proposal.get("destination_kind") == (
+        "network" if alias in ("NAS", "nas") else None
+    )
+    assert set(proposal) <= {
+        "action",
+        "operation",
+        "criteria",
+        "destination_alias",
+        "destination_kind",
+    }
 
 
 @pytest.mark.parametrize(
@@ -272,6 +286,7 @@ def test_pronouns_keep_an_explicit_destination_through_clarification(offline):
         "operation": "move",
         "scope": "marked",
         "destination_alias": "NAS",
+        "destination_kind": "network",
     }
 
 
@@ -358,7 +373,7 @@ def test_copy_recorded_videos_to_nas_replaces_image_criteria(offline):
 
 
 @pytest.mark.parametrize(
-    "destination", ["PC", "disco di rete", "Archivio Blu", "Portatile-2"]
+    "destination", ["PC", "disco di rete", "Archivio Blu", "Portatile-2", "NAS Studio"]
 )
 def test_copy_destination_is_an_unverified_label(offline, destination):
     request = f"Copia le 2 immagini più grandi sul {destination}"
@@ -367,6 +382,19 @@ def test_copy_destination_is_an_unverified_label(offline, destination):
     assert draft["destination_alias"] == destination
     assert draft["criteria"]["largest"] == 2
     assert draft["criteria"]["category"] == "image"
+
+
+def test_quoted_generic_label_selects_a_name_instead_of_a_kind(offline):
+    draft = offline('Copy the videos to "NAS"')["proposal"]
+    assert draft["destination_alias"] == "NAS" and "destination_kind" not in draft
+    assert (
+        offline("Copy the videos to my network share")["proposal"]["destination_kind"]
+        == "network"
+    )
+    assert (
+        offline("Copia i video sulla mia unità di rete")["proposal"]["destination_kind"]
+        == "network"
+    )
 
 
 def test_copy_to_folder_needs_files_and_never_uses_the_entire_view(offline):
@@ -380,10 +408,36 @@ def test_copy_to_folder_needs_files_and_never_uses_the_entire_view(offline):
         assert offline(result["choices"][0]["reply"], previous_question=text)[
             "proposal"
         ] == {"action": "navigate", "view": "files"}
-        draft = offline(text, selection_count=2, visible_count=100)["proposal"]
+        draft = offline(text, selection_count=2, visible_count=2, same_set=True)[
+            "proposal"
+        ]
         assert draft == dict(
-            action="prepare", operation="copy", scope="marked", destination_alias=name
+            action="prepare",
+            operation="copy",
+            scope="marked",
+            destination_alias=name,
+            destination_kind="computer" if name == "PC" else "network",
         )
+
+
+@pytest.mark.parametrize("text", ["Copia sul PC", "Copia questi sul PC"])
+@pytest.mark.parametrize("count", [2, 3])
+def test_implicit_copy_compares_file_versions_and_keeps_destination(
+    offline, text, count
+):
+    state = dict(selection_count=count, visible_count=2, same_set=False)
+    prompt = offline(text, **state)
+    assert prompt["status"] == "clarify"
+    assert [choice["label"] for choice in prompt["choices"]] == [
+        "Visibili (2)",
+        f"Selezionati ({count})",
+    ]
+    for choice, scope in zip(prompt["choices"], ("visible", "marked")):
+        result = offline(choice["reply"], previous_question=text, **state)["proposal"]
+        assert result["scope"] == scope
+        assert result["operation"] == "copy"
+        assert result["destination_alias"] == "PC"
+    assert "proposal" not in offline(text, selection_count=count, visible_count=0)
 
 
 @pytest.mark.parametrize(
@@ -442,3 +496,111 @@ def test_media_month_without_year_never_widens_a_copy(offline):
     ):
         result = offline(text)
         assert result["status"] == "clarify" and "proposal" not in result
+
+
+@pytest.mark.parametrize(
+    "question, alias, fields",
+    [
+        (
+            "Sul PC, puoi copiarmi le cinque immagini più grandi di marzo 2024?",
+            "PC",
+            {"category": "image", "largest": 5, "date_to": "2024-03-31"},
+        ),
+        (
+            "Could you copy to my computer the five biggest images from March 2024?",
+            "computer",
+            {"category": "image", "largest": 5, "date_from": "2024-03-01"},
+        ),
+        (
+            "Copia sul disco di rete i tre filmati registrati più di recente oltre 5 MB",
+            "disco di rete",
+            {
+                "category": "video",
+                "latest": 3,
+                "source": "camera",
+                "date_basis": "capture",
+                "min_bytes": (5 << 20) + 1,
+            },
+        ),
+        (
+            "Copy to the network drive the two most recently recorded videos",
+            "network drive",
+            {
+                "category": "video",
+                "latest": 2,
+                "source": "camera",
+                "date_basis": "capture",
+            },
+        ),
+        (
+            "Mi copi sul mio PC i PDF di Telegram del 2024 tranne luglio?",
+            "PC",
+            {
+                "extensions": ["pdf"],
+                "source": "telegram",
+                "date_from": "2024-01-01",
+                "date_to": "2024-12-31",
+                "exclude_month": 7,
+            },
+        ),
+    ],
+)
+def test_transfers_compose_independent_slots(offline, question, alias, fields):
+    proposal = offline(question)["proposal"]
+    assert proposal["action"] == "prepare" and proposal["operation"] == "copy"
+    assert proposal["destination_alias"] == alias
+    assert fields.items() <= proposal["criteria"].items()
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "Quali sono i quattro video che si mangiano più memoria?",
+        "Show me the four videos taking up the most space",
+        "Show the top four videos by size",
+    ],
+)
+def test_file_ranking_is_not_capacity(offline, question):
+    proposal = offline(question)["proposal"]
+    assert proposal["action"] == "show"
+    assert proposal["criteria"]["largest"] == 4
+
+
+@pytest.mark.parametrize(
+    "question, reason",
+    [
+        ("Copia sul PC le foto di agosto", "incomplete"),
+        ("Show the largest videos", "incomplete"),
+        ("Which files occupy the most space?", "incomplete"),
+        ("Show videos over 3 MB and over 9 MB", "incompatible"),
+        ("Copia i due video più grandi 4", "incompatible"),
+        ("Show the three largest and two latest videos", "incompatible"),
+        ("Mostra le foto del mare", "unsupported"),
+        ("Copia le immagini spettacolari", "unfamiliar"),
+        ("Tell me a joke", "unrelated"),
+    ],
+)
+def test_reason_keeps_questions_distinct(offline, question, reason):
+    result = offline(question)
+    assert result["reason"] == reason
+    assert "proposal" not in result
+
+
+def test_destination_words_inside_a_literal_are_not_a_target(offline):
+    draft = offline('Copy files named "flight to PC in May.pdf"')["proposal"]
+    assert "destination_alias" not in draft
+    assert draft["criteria"]["name"] == "flight to PC in May.pdf"
+
+
+def test_inclusive_dates_and_strict_size_hold_together(offline):
+    proposal = offline(
+        "Copy to the PC the two largest videos between 2024-01-01 and 2024-01-02 over 8 bytes"
+    )["proposal"]
+    assert proposal["destination_alias"] == "PC"
+    assert {
+        "category": "video",
+        "largest": 2,
+        "date_from": "2024-01-01",
+        "date_to": "2024-01-02",
+        "min_bytes": 9,
+    }.items() <= proposal["criteria"].items()

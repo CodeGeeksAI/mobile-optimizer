@@ -48,6 +48,7 @@ enum Status {
 pub struct Data {
     status: Status,
     serial: String,
+    measured_at: Option<String>,
     #[serde(default)]
     files: Vec<File>,
     #[serde(default)]
@@ -190,6 +191,7 @@ mod tests {
             panic!()
         };
         assert_eq!((data.count, data.bytes), (20000, 200000));
+        assert!(data.measured_at.unwrap().ends_with("+00:00"));
         assert!(matches!(data.status, Status::Partial));
         assert_eq!(data.gaps, ["/sdcard/Restricted"]);
         assert_eq!(data.gap_reasons["/sdcard/Restricted"], "permission");

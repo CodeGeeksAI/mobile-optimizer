@@ -135,6 +135,33 @@ test("stop targets only the active plan and waits for the engine to pause", asyn
   expect(calls).toEqual(["transfer_run", "transfer_stop"]);
 });
 
+test("reopen a verified move and report a missing original without claiming success", async () => {
+  const user = userEvent.setup();
+  const move = { ...preview, mode: "move", cause: "uncertain", copied_bytes: 7 };
+  const items = [{ ...file, target: preview.items[0].target, outcome: "copied", removal: "missing" }];
+  const applied = vi.fn();
+  mockIPC((command, data) => {
+    if (command === "transfer_pending") return { serial, jobs: [{ ...move, done: 0, available: true }] };
+    if (command === "review_resume") return { ...move, status: "dry_run", items };
+    if (command === "transfer_run") {
+      applied(data);
+      return { ...move, status: "partial", items, measured_change_bytes: 4096 };
+    }
+    throw new Error(command);
+  });
+  render(<PendingTransfers serial={serial} language="en" />);
+  expect(await screen.findByText("Verified new copies · 7 B")).toBeTruthy();
+  expect(screen.getByText("Removal unconfirmed")).toBeTruthy();
+  await user.click(screen.getByText("Resume"));
+  expect(await screen.findByText("Missing")).toBeTruthy();
+  expect(applied).not.toHaveBeenCalled();
+  await user.click(screen.getByText("Confirm resume"));
+  expect(await screen.findByText("Transfer incomplete")).toBeTruthy();
+  expect(screen.getByText("Measured change · 4.0 KB")).toBeTruthy();
+  expect(screen.getByText("Missing")).toBeTruthy();
+  expect(applied).toHaveBeenCalledOnce();
+});
+
 test("reopen a paused transfer, reconnect the disk, review before resuming the same job", async () => {
   const user = userEvent.setup();
   let connected = false;
@@ -210,13 +237,14 @@ test("settings explicitly register, inspect, rename and forget a mounted folder 
       changes.push(payload.change);
       name = payload.change.name ?? "";
     }
-    return { serial, aliases: name ? [{ id: "local", name, destination: folder,
+    return { serial, aliases: name ? [{ id: "local", name, destination: folder, kind: "network",
       status: "ready", capacity_bytes: 8192, free_bytes: 4096 }] : [] };
   });
   render(<Settings language="it" locale="it" setLocale={() => {}} theme="system" setTheme={() => {}} serial={serial} />);
   await user.click(screen.getByText("Destinazioni con nome"));
   const field = await screen.findByLabelText("Nome destinazione");
   await user.type(field, "NAS");
+  await user.selectOptions(screen.getByLabelText("Tipo di destinazione"), "network");
   await user.click(screen.getByText("Scegli cartella montata"));
   await screen.findByText(folder);
   expect(changes).toEqual([]);
@@ -229,8 +257,8 @@ test("settings explicitly register, inspect, rename and forget a mounted folder 
   await user.click(await screen.findByText("Dimentica nome Archivio"));
   expect(screen.queryByText(folder)).toBeNull();
   expect(changes).toEqual([
-    { action: "register", name: "NAS", folder },
-    { action: "rename", id: "local", name: "Archivio" },
+    { action: "register", name: "NAS", folder, kind: "network" },
+    { action: "rename", id: "local", name: "Archivio", kind: "network" },
     { action: "forget", id: "local" },
   ]);
 });
@@ -259,4 +287,50 @@ test("an unresolved suggestion waits for a choice, and a named transfer never fa
   await screen.findByText(/Check this name in Settings/);
   expect(screen.queryByText("Confirm move")).toBeNull();
   expect(calls).toEqual(["named_destinations", "transfer_plan"]);
+});
+
+test("resuming the same move replaces the paused summary and refreshes removed files on Done", async () => {
+  const { Files } = await import("../src/Files");
+  const user = userEvent.setup();
+  const move = { ...preview, mode: "move" };
+  let paused = false;
+  let moved = false;
+  mockIPC((command, data) => {
+    if (command === "scan_files") {
+      const { events } = data as { events: Channel<unknown> };
+      const files = moved ? [] : [{ ...file, category: "Images" }];
+      const batch = { serial, status: "complete", count: files.length, bytes: moved ? 0 : file.size, sources: [], gaps: [] };
+      events.onmessage({ event: "batch", data: { ...batch, files } });
+      events.onmessage({ event: "final", data: batch });
+      return 1;
+    }
+    if (command === "transfer_pending") return { serial, jobs: paused && !moved ? [{ ...move, done: 0, available: true }] : [] };
+    if (command === "edit_selection") return selected;
+    if (command === "transfer_destination") return { serial, destination: folder, free_bytes: 4096 };
+    if (command === "transfer_plan") return move;
+    if (command === "review_resume") return { ...move, status: "dry_run" };
+    if (command === "transfer_run") {
+      if (!paused) {
+        paused = true;
+        return { ...move, status: "paused", cause: "stopped" };
+      }
+      moved = true;
+      return { ...move, status: "complete", items: [{ ...move.items[0], outcome: "copied", removal: "removed" }] };
+    }
+    throw Error(command);
+  });
+  render(<Files serial={serial} language="en" />);
+  await user.click(await screen.findByLabelText(/Select IMG_/));
+  await user.click(await screen.findByText("Move"));
+  await user.click(await screen.findByText("Review move"));
+  await user.click(await screen.findByText("Confirm move"));
+  await screen.findByText("Transfer paused");
+  await user.click(await screen.findByText("Resume"));
+  await user.click(await screen.findByText("Confirm resume"));
+  await screen.findByText("Transfer results");
+  expect(screen.queryByText("Transfer paused")).toBeNull();
+  await user.click(screen.getByText("Done"));
+  await screen.findByText("0 files selected");
+  expect(screen.queryByLabelText(/Select IMG_/)).toBeNull();
+  expect(screen.queryByText("Resume")).toBeNull();
 });

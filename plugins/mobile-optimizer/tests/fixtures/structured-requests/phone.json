@@ -1,0 +1,32 @@
+{
+  "serial": "FAKE123",
+  "files": [
+    {"path": "/sdcard/DCIM/Camera/IMG_20261031.jpg", "size": 28},
+    {"path": "/sdcard/DCIM/Camera/IMG_20261101.jpg", "size": 55},
+    {"path": "/sdcard/DCIM/Camera/IMG_20261108.jpg", "size": 51, "captured": "2026-10-28"},
+    {"path": "/sdcard/DCIM/Camera/IMG_20261115.jpg", "size": 32},
+    {"path": "/sdcard/DCIM/Camera/IMG_20261130.jpg", "size": 47},
+    {"path": "/sdcard/DCIM/Camera/IMG_20261201.jpg", "size": 39},
+    {"path": "/sdcard/Pictures/unknown.png", "size": 81},
+    {"path": "/sdcard/DCIM/Camera/VID_20240101.mp4", "size": 77},
+    {"path": "/sdcard/DCIM/Camera/VID_20240102.mp4", "size": 24},
+    {"path": "/sdcard/DCIM/Camera/VID_20240103.mp4", "size": 63},
+    {"path": "/sdcard/DCIM/Camera/VID_20260430.mp4", "size": 86},
+    {"path": "/sdcard/DCIM/Camera/VID_20260501.mp4", "size": 37},
+    {"path": "/sdcard/DCIM/Camera/VID_20261202.mp4", "size": 49, "captured": "2024-01-04"},
+    {"path": "/sdcard/Download/VID_20261203.mp4", "size": 92, "captured": "2026-12-03"},
+    {"path": "/sdcard/Telegram/Blue.PDF", "size": 120},
+    {"path": "/sdcard/Download/Red.pdf", "size": 80},
+    {"path": "/sdcard/Telegram/Blue.pdf.jpg", "size": 18}
+  ],
+  "hidden_marks": [
+    "/sdcard/DCIM/Camera/IMG_20261031.jpg",
+    "/sdcard/DCIM/Camera/IMG_20261201.jpg",
+    "/sdcard/Pictures/unknown.png"
+  ],
+  "gap": "/sdcard/Restricted",
+  "destinations": [
+    {"kind": "network", "name": "North"},
+    {"kind": "network", "name": "South"}
+  ]
+}

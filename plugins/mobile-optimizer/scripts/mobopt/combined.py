@@ -37,7 +37,7 @@ def combine(serial, request, mode, category):
         and request["selection"].get("serial") == serial,
         "provide this phone's exact selection and overlap choices",
     )
-    current = selection.snapshot(serial, request["selection"])
+    current = selection.snapshot(serial, request["selection"], removal=mode == "move")
     files = current["files"]
     # Reclassify from paths. Never trust the caller's category or uncertain hints.
     criteria = Criteria(category=category)
@@ -72,9 +72,14 @@ def combine(serial, request, mode, category):
         if unresolved:
             return None
         subset = assigned[key]
+        ids = {file["id"] for file in subset}
         return dict(
             serial=serial,
             files=subset,
+            manual=[key for key in current["manual"] if key in ids],
+            captured_ms={
+                key: ms for key, ms in current["captured_ms"].items() if key in ids
+            },
             excluded=current["excluded"],
             scope=current["scope"],
             previous=None,

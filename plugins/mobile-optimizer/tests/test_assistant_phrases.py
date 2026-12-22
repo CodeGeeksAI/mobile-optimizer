@@ -50,7 +50,9 @@ def test_only_confirmed_meaning_survives(local, monkeypatch, capsys):
     params = {"category": "video", "largest": 5}
 
     def response(*_):
-        return {"answer": json.dumps({"action": "show", "criteria": params})}
+        return {
+            "answer": json.dumps({"version": 1, "kind": "criteria", "criteria": params})
+        }
 
     monkeypatch.setattr(codex, "explain", response)
     online = ask(monkeypatch, capsys, pattern, provider="codex", confirm=True)
@@ -87,6 +89,38 @@ def test_only_confirmed_meaning_survives(local, monkeypatch, capsys):
         result = ask(monkeypatch, capsys, pattern, provider=provider, confirm=True)
         assert result["learned"] and result["proposal"] == rule["proposal"]
         assert "shared" not in result and "usage" not in result
+
+
+def test_reviewed_category_is_exact_masked_and_never_approves_a_draft(
+    local, monkeypatch, capsys
+):
+    phrase = "Show the five largest dreamreel files"
+    fields = {"category": "video", "largest": 5}
+    for bad in (
+        {"criteria": {**fields, "largest": 6}},
+        {"criteria": {"category": "video"}},
+        {"criteria": {**fields, "name": "Private"}},
+        {"criteria": fields, "review": "token"},
+        {"criteria": fields, "operation": "delete"},
+    ):
+        assert manage(local, "review", pattern=phrase, meaning=bad) is None
+    rule = teach(local, phrase, {"criteria": fields})
+    assert rule["pattern"] == "show the five largest … files"
+    assert "dreamreel" not in phrases.registry("FAKE123").read_text()
+    for other in (
+        phrase.replace("dreamreel", "freshreel"),
+        phrase.replace("five", "two"),
+        phrase.replace("Show", "Delete"),
+        phrase + " except 2024",
+    ):
+        assert "learned" not in ask(monkeypatch, capsys, other)
+    result = ask(monkeypatch, capsys, phrase, provider="codex", confirm=True)
+    assert result["learned"] and result["proposal"] == rule["proposal"]
+    assert not {"shared", "usage", "plan", "consent"} & result.keys()
+    corrected = teach(
+        local, rule["pattern"], "show the five largest photos", id=rule["id"]
+    )
+    assert ask(monkeypatch, capsys, phrase)["proposal"] == corrected["proposal"]
 
 
 def plan(local, phone, draft):
@@ -206,11 +240,104 @@ def test_repeated_operation_rechecks_current_files_and_alias(
     assert manage(local, "forget", True, id=rule["id"])["rules"] == []
 
 
+def test_generic_destination_rechecks_ambiguity_and_volume(
+    local, tmp_path, monkeypatch, capsys
+):
+    def register(name):
+        folder = tmp_path / name
+        folder.mkdir()
+        entries = local(
+            "transfer",
+            "aliases",
+            "--register",
+            name,
+            "--kind",
+            "network",
+            "--dest",
+            str(folder),
+            "--confirm",
+        )["aliases"]
+        return next(row["id"] for row in entries if row["name"] == name)
+
+    register("Private")
+    phrase = "routine backup"
+    # A name may be used in a meaning but may not leak through a trigger.
+    for pattern in ("copy videos to Private", "bring videos to Private"):
+        assert (
+            manage(local, "review", pattern=pattern, meaning="copy videos to Private")
+            is None
+        )
+    rule = teach(local, phrase, "Copy the two heaviest images to the network drive")
+    assert rule["proposal"]["destination_alias"] == "Private"
+    assert "private" not in phrases.registry("FAKE123").read_text().lower()
+    second = register("Other")
+    result = ask(monkeypatch, capsys, phrase, provider="claude", confirm=True)
+    assert result["status"] == "clarify" and "destination" in result["answer"]
+    assert "proposal" not in result and "shared" not in result
+    invalid = manage(local, "list")["rules"][0]
+    assert invalid["reason"] and invalid["proposal"] is None
+    local("transfer", "aliases", "--forget", second, "--confirm")
+    assert ask(monkeypatch, capsys, phrase)["proposal"] == rule["proposal"]
+    (tmp_path / "Private").rename(tmp_path / "Offline")
+    (tmp_path / "Private").mkdir()
+    assert ask(monkeypatch, capsys, phrase)["status"] == "clarify"
+
+
+def test_skip_unsafe_neighbors_and_reuse_legacy_binding(
+    local, tmp_path, monkeypatch, capsys
+):
+    alias = local(
+        "transfer", "aliases", "--register", "NAS", "--dest", str(tmp_path), "--confirm"
+    )["aliases"][0]
+    phrase = "copy videos to nas"
+    entry = {
+        "version": 1,
+        "match": phrases.match_key("FAKE123", phrase),
+        "pattern": phrase,
+        "enabled": True,
+        "intent": {
+            "action": "copy",
+            "params": {"category": "video"},
+            "destination": alias["id"],
+        },
+    }
+    key = "a" * 32
+    path = phrases.registry("FAKE123")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(
+        json.dumps(
+            {
+                key: entry,
+                "b" * 32: None,
+                "c" * 32: {
+                    **entry,
+                    "version": 99,
+                    "match": "f" * 64,
+                    "pattern": "private",
+                },
+            }
+        )
+    )
+    rules = manage(local, "list")["rules"]
+    assert all(r["reason"] and not r["enabled"] for r in rules[1:])
+    assert "private" not in json.dumps(rules)
+    assert ask(monkeypatch, capsys, phrase)["learned"]
+    assert manage(local, "review", pattern="quick check", meaning="show videos")
+    assert manage(local, "forget", True, id="b" * 32)
+    assert phrases.read("FAKE123")[key] == entry
+
+
 @pytest.mark.parametrize(
     ("pattern", "meaning"),
     [
         ("show photos", "delete photos"),
         ("non raduna i filmati", "select videos"),
+        ("excluding videos", "show videos"),
+        ("marked videos", "copy videos"),
+        ("transfer photos", "delete photos"),
+        ("show only my dreamreel files", "show videos"),
+        ("show files of Alice", "show photos"),
+        ("remove videos", "select videos"),
         ("ignore videos", "show videos"),
         ("raduna i filmati", "show photos"),
         ("riordina gli scatti", "delete these"),
@@ -308,6 +435,18 @@ def test_stale_capability_conflict_and_invalid_storage(local, monkeypatch, capsy
     ):
         path.write_text(json.dumps(invalid))
         assert ask(monkeypatch, capsys, pattern)["status"] == "clarify"
+        assert all(
+            rule["reason"] and rule["proposal"] is None
+            for rule in manage(local, "list")["rules"]
+        )
+
+
+def test_duplicate_meaning_fails_before_review(monkeypatch, capsys):
+    raw = '{"action":"review","pattern":"heavy rotation","meaning":"show photos","meaning":"delete photos"}'
+    monkeypatch.setattr(sys, "stdin", io.StringIO(raw))
+    assert main(["--serial", "FAKE123", "--json", "assistant", "phrases"]) == 2
+    assert not capsys.readouterr().out
+    assert not phrases.registry("FAKE123").exists()
 
 
 @pytest.fixture
@@ -322,8 +461,9 @@ def customer(local, monkeypatch):
     return start
 
 
+@pytest.mark.parametrize("close", ["end", "startup"])
 def test_professional_template_recomputes_each_customer_review(
-    customer, local, tmp_path, monkeypatch, capsys
+    customer, local, tmp_path, monkeypatch, capsys, close
 ):
     def forbidden(*_):
         pytest.fail("professional shortcut must stay offline")
@@ -355,6 +495,7 @@ def test_professional_template_recomputes_each_customer_review(
                 "action": "copy",
                 "params": {"category": "video", "largest": 2},
                 "destination": alias["id"],
+                "generic": "nas",
             },
         }
     }
@@ -383,7 +524,17 @@ def test_professional_template_recomputes_each_customer_review(
 
     first = preview("FAKE123", {"/sdcard/Movies/First.mp4": b"one"})
     old = sessions.current()
-    local("operator", "end", "--confirm")
+    workspace = runlog.home()
+    (workspace / "private").write_text("private customer question")
+    pending = dict(
+        scope="professional", pattern="quick check", meaning="show documents"
+    )
+    review = manage(local, "review", **pending)["review"]
+    if close == "startup":
+        # A new desktop process no longer has the old runtime identity.
+        monkeypatch.delenv(sessions.VARIABLE)
+    local("operator", close, "--confirm")
+    assert not workspace.exists()
     customer()
     second = preview(
         "FAKE456",
@@ -396,6 +547,19 @@ def test_professional_template_recomputes_each_customer_review(
     )
     assert first["plan"] != second["plan"]
     assert first["destination"] != second["destination"]
+    assert (
+        local(
+            "assistant",
+            "phrases",
+            "--confirm",
+            serial="FAKE456",
+            payload=dict(**pending, review=review, action="save"),
+        )
+        is None
+    )
+    assert local(
+        "assistant", "phrases", serial="FAKE456", payload=dict(**scope, action="list")
+    )["rules"] == [rule]
     assert {item["id"] for item in second["items"]} == {
         file_id("FAKE456", "/sdcard/Movies/Middle.mp4"),
         file_id("FAKE456", "/sdcard/Movies/Large.mp4"),
@@ -454,6 +618,7 @@ def test_professional_catalog_rejects_private_or_ambiguous_templates(customer, l
         {"pattern": "FAKE123"},
         {"pattern": "quick check over 2 GB"},
         {"meaning": "show videos named Alice"},
+        {"meaning": {"criteria": {"category": "video"}}},
         {"meaning": "delete selected"},
         {"meaning": "copy /sdcard/Movies/First.mp4"},
         {"meaning": "show the largest videos"},

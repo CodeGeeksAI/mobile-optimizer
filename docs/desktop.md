@@ -5,8 +5,8 @@ engine as the plugin. This guide describes the intended experience.
 Check the [implementation tickets](features/mobile-optimizer-desktop/spec.md#implementation-tickets)
 for progress and [release acceptance](features/mobile-optimizer-desktop/issues/31-release-acceptance.md)
 for outstanding verification.
-The interactive mockups demonstrate the design with sample data. They do
-not connect to a phone or an AI account.
+The original interactive prototypes, including mock D, are archived in
+Git at `943e630:generated_images/`. Use the running app to verify behavior.
 
 ## Where AI helps
 
@@ -124,8 +124,8 @@ fresh destination for a new plan if needed. Never overwrite an existing file.
 
 ## One workspace for text and direct actions
 
-Use mock D as the design baseline. Keep the conversation in context across
-sections for the current session. A follow-up refers to the current phone,
+Keep the conversation in context across sections for the current session.
+A follow-up refers to the current phone,
 filters, operation and selection, including the owner’s latest manual edits.
 Keep this session context separate from explicitly saved preferences.
 
@@ -195,6 +195,14 @@ match and “named exactly Mare” can match the name without its extension.
 The assistant can propose structured criteria. The engine validates and
 applies them locally.
 
+For a copy or move, keep the operation, file scope and destination on this
+computer. For example, “Copy the two heaviest images to NAS” may need help
+with “the two heaviest images”. Review just that description before sending
+it. If it contains a private or unrecognized term, keep it local. Declining
+leaves the request available for editing. **Edit filters** opens the local
+editor without applying a search or changing the selection. Only a separate
+local check of the returned filters can produce a draft for review.
+
 Explain once during setup that the remote assistant may receive the
 request text and necessary aggregates. Names typed into a request can be
 personal. Where possible replace recognized literals with local references.
@@ -234,9 +242,7 @@ partial counts clear. Opening a preview never changes the selection.
 
 On request let the owner zoom and navigate images, play video or audio,
 read PDFs and inspect file details. If a preview is unavailable, keep the
-file details accessible. The mock uses invented records, still frames for
-videos and example document details. Full playback and PDF viewing are
-planned capabilities.
+file details accessible.
 
 Keep preview thumbnails on the computer for the session by default.
 Allow the owner to retain them between sessions and to clear them from
@@ -334,10 +340,13 @@ discards pending filter and selection changes. Transfers retain their own
 interruption and recovery controls. A partial scan identifies missing
 sources when known. Review only the verified files or scan again.
 
-Name an already mounted folder in Settings. A request to move photos to
-the NAS must resolve that name on the active phone. The preview checks
-the registered folder, volume and available space. If the mount or the
-registration changes, reconnect or choose the destination again.
+In **Settings**, open **Named destinations**. Under **Destination type**,
+choose **Computer**, **Network drive** or **By name only** for a saved folder.
+A request to copy to the NAS can use a network folder with any name. Quote a name to choose it
+explicitly. If several folders match, choose one without losing your
+selection or operation. Disconnected folders still count as matches.
+Review the registered name and path. If the registration, mount or file
+conflicts change, check the destination and review the plan again.
 
 ## Assistant access and usage
 
@@ -371,7 +380,6 @@ See [ChatGPT plan usage](https://developers.openai.com/siwc/token-sharing-open-s
 [Codex App Server](https://learn.chatgpt.com/docs/app-server),
 [Claude Code integration terms](https://code.claude.com/docs/en/legal-and-compliance)
 and [Claude usage reporting](https://code.claude.com/docs/en/agent-sdk/cost-tracking).
-The mock uses simulated data and makes no live provider calls.
 
 ## Shared releases
 

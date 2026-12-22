@@ -101,7 +101,7 @@ def routine(text):
     )
 
 
-def preview(args, payload, shared, prompt, recipient):
+def preview(args, payload, shared, prompt, recipient, *, schema=None):
     """Rebuild the exact request on every submission, including a retry."""
     question = payload["question"]
     model = payload.get("model")
@@ -125,6 +125,8 @@ def preview(args, payload, shared, prompt, recipient):
         payload["report"].get("serial"),
         question,
         prompt,
+        schema,
+        payload.get("token_limit"),
         payload.get("budget"),
         payload.get("api_key") if args.billing == "api" else None,
     ]

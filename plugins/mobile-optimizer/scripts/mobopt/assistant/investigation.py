@@ -19,7 +19,7 @@ LABELS = {
 
 def storage(device):
     total, free = disk.data_partition(device)
-    if not 0 < total < 2**53:
+    if not 0 < total < 2**53 or not 0 <= free <= total:
         raise ValueError
     return dict(total_bytes=total, free_bytes=free, method="df -k /data")
 
@@ -27,7 +27,7 @@ def storage(device):
 def memory(device):
     info = performance.read_memory(device)
     available, total = info["MemAvailable"], info["MemTotal"]
-    if not 0 < total < 2**53 or available > total:
+    if not 0 < total < 2**53 or not 0 <= available <= total:
         raise ValueError
     return dict(total_bytes=total, available_bytes=available, method="/proc/meminfo")
 
@@ -41,6 +41,8 @@ def temperature(device):
 
 def cpu(device):
     busy, capacity = performance.cpu_sample(device)
+    if not 0 <= busy <= capacity or capacity <= 0:
+        raise ValueError
     return dict(busy_percent=round(100 * busy / capacity, 1), method="top · 2 s")
 
 
@@ -171,7 +173,7 @@ def request(question):
     text = " ".join(question.casefold().split()).strip(" ?!.")
     if capabilities.SLOW_PHONE.fullmatch(text):
         return "slowness", None
-    match = space_goal.GOAL.fullmatch(text)
+    match = space_goal.GOAL.fullmatch(text) or space_goal.NEED.fullmatch(text)
     if match and space_goal.EXCLUDE_PHOTOS.fullmatch(match[2] or ""):
         return "reclaim", space_goal.target_bytes(match)
 
@@ -180,6 +182,10 @@ def investigate(question, serial, connected, payload):
     goal = request(question)
     if not goal:
         return None
+    return run(goal, question, serial, connected, payload)
+
+
+def run(goal, question, serial, connected, payload):
     kind, target = goal
     if kind == "slowness":
         tools = dict(storage=storage, memory=memory, temperature=temperature, cpu=cpu)
@@ -199,8 +205,11 @@ def investigate(question, serial, connected, payload):
         budget.consult()
         device = adb.select_device(serial)
         for name, read in tools.items():
-            if name in {"files", "storage"} and not catalog.get(name, {}).get(
-                "available"
+            if (
+                kind == "slowness" and name not in catalog[kind].get("outputs", [])
+            ) or (
+                name in {"files", "storage"}
+                and not catalog.get(name, {}).get("available")
             ):
                 checks[name] = {"status": "unavailable"}
                 continue

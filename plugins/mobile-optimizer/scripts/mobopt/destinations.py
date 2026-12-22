@@ -15,6 +15,17 @@ from mobopt.selection import require
 
 CHOOSE = "choose a unique destination name or register it in transfer aliases"
 USAGE = "register a name with --dest, rename an ID with --name, or forget an ID"
+KINDS = {
+    "computer": ("computer", "pc"),
+    "network": (
+        "network drive",
+        "disco di rete",
+        "nas",
+        "network share",
+        "unità di rete",
+    ),
+}
+LABELS = {label: kind for kind, labels in KINDS.items() for label in labels}
 
 
 def arguments(actions):
@@ -25,6 +36,9 @@ def arguments(actions):
     change.add_argument("--forget", metavar="ID")
     command.add_argument("--dest", metavar="FOLDER")
     command.add_argument("--name", metavar="NAME")
+    command.add_argument(
+        "--kind", choices=[*KINDS, "alias"], help="optional use for generic requests"
+    )
     command.add_argument("--template", help=operator_archive.TEMPLATE)
     command.add_argument("--confirm", action="store_true")
 
@@ -55,7 +69,10 @@ def read(serial):
     require(isinstance(entries, dict), CHOOSE)
     for entry in entries.values():
         require(
-            isinstance(entry, dict) and isinstance(entry.get("folder"), dict), CHOOSE
+            isinstance(entry, dict)
+            and isinstance(entry.get("folder"), dict)
+            and entry.get("kind", "alias") in (*KINDS, "alias"),
+            CHOOSE,
         )
         clean(entry.get("name"))
     return entries
@@ -68,15 +85,33 @@ def matching(entries, name):
     ]
 
 
-def binding(serial, alias):
+def binding(serial, alias, kind=None):
     entries = read(serial)
-    matches = matching(entries, alias)
+    matches = set(matching(entries, alias)) if alias is not None else set()
+    if kind is not None:
+        require(kind in KINDS, CHOOSE)
+        if alias is not None:
+            require(LABELS.get(clean(alias).casefold()) == kind, CHOOSE)
+        # A legacy, name-only registration retains its exact spelling. Never
+        # infer a kind from a path, or break a tie by availability or recency.
+        require(
+            all(
+                entries[ref].get("kind", "alias") in (kind, "alias") for ref in matches
+            ),
+            CHOOSE,
+        )
+        matches.update(ref for ref, row in entries.items() if row.get("kind") == kind)
     require(len(matches) == 1, CHOOSE)
-    ref = matches[0]
+    (ref,) = matches
     entry = entries[ref]
+    require(len(matching(entries, entry["name"])) == 1, CHOOSE)
     folder = entry["folder"]
     require("volume" in folder, transfer_plan.RECONNECT)
     result = dict(**folder, alias=alias, registration=ref, name=entry["name"])
+    if entry.get("kind", "alias") != "alias":
+        result["registered_kind"] = entry["kind"]
+    if kind:
+        result["kind"] = kind
     if sessions.current():
         result["template"] = operator_archive.template(
             entry.get("template", operator_archive.DEFAULT)
@@ -84,8 +119,8 @@ def binding(serial, alias):
     return result
 
 
-def resolve(serial, alias):
-    destination = binding(serial, alias)
+def resolve(serial, alias, kind=None):
+    destination = binding(serial, alias, kind)
     transfer_plan.capacity(destination)
     return destination
 
@@ -93,10 +128,12 @@ def resolve(serial, alias):
 def check(plan, remaining):
     """Refuse stale names, registrations or storage before any transfer starts."""
     destination = plan["destination"]
-    require(
-        binding(plan["serial"], destination["alias"]) == destination,
-        "the named destination changed; review again",
-    )
+    if "alias" in destination:
+        require(
+            binding(plan["serial"], destination["alias"], destination.get("kind"))
+            == destination,
+            "the named destination changed; review again",
+        )
     usage = transfer_plan.capacity(destination)
     ready = [item for item in remaining if item["outcome"] == "ready"]
     required = sum(item["size"] for item in ready)
@@ -119,6 +156,7 @@ def inspect(ref, entry, entries):
     row = dict(
         id=ref,
         name=name,
+        kind=entry.get("kind", "alias"),
         destination=folder["path"],
         capacity_bytes=None,
         free_bytes=None,
@@ -142,6 +180,7 @@ def report(args):
     entries = read(serial)
     require((args.register is None) == (args.dest is None), USAGE)
     require((args.rename is None) == (args.name is None), USAGE)
+    require(not args.kind or args.register or args.rename, USAGE)
     if args.template is not None:
         require(
             sessions.current() and (args.register or args.rename),
@@ -159,7 +198,7 @@ def report(args):
             not in [p.casefold() for p in Path(folder["path"]).parts],
             "choose an archive outside managed trash",
         )
-        entry = dict(name=name, folder=folder)
+        entry = dict(name=name, folder=folder, kind=args.kind or "alias")
         if sessions.current():
             entry["template"] = args.template or operator_archive.DEFAULT
         entries[secrets.token_hex(16)] = entry
@@ -169,6 +208,8 @@ def report(args):
         name = clean(args.name)
         require(not set(matching(entries, name)) - {args.rename}, CHOOSE)
         entries[args.rename]["name"] = name
+        if args.kind:
+            entries[args.rename]["kind"] = args.kind
         if args.template is not None:
             entries[args.rename]["template"] = args.template
         changed = True
@@ -188,6 +229,7 @@ def report(args):
             [
                 Column("ID"),
                 Column("Name"),
+                Column("Kind"),
                 Column("Folder"),
                 Column("Status"),
                 Column("Capacity", BYTES),
@@ -197,6 +239,7 @@ def report(args):
                 [
                     r["id"],
                     r["name"],
+                    r["kind"],
                     r["destination"],
                     r["status"],
                     r["capacity_bytes"],

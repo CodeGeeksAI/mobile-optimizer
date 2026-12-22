@@ -25,6 +25,9 @@ export function SelectionSummary({ language, selection }: Props) {
       <strong>{size(selection?.bytes ?? 0, language)}</strong>
       <small>{number} {count === 1 ? t.oneFile : t.files} {count === 1 ? t.oneSelected : t.selected}</small>
       {scope && scope.status !== "complete" && <small>{t.scope} ({scope.count.toLocaleString(language)})</small>}
+      {!!selection?.set_aside?.length && <small>{language === "it"
+        ? `Immagini incerte escluse (${selection.set_aside.length}). Verificale e selezionale singolarmente per includerle.`
+        : `Uncertain images set aside (${selection.set_aside.length}). Review and mark each one to include it.`}</small>}
     </div>
     {page && page.length > 0 && <details>
       <summary>{t.summary}</summary>

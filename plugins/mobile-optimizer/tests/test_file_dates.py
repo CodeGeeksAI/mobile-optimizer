@@ -123,3 +123,27 @@ def test_latest_photos_can_use_capture_if_download_record_is_absent(cli, monkeyp
     )
     explicit = cli(*args, "--date-basis", "download")
     assert path in {item["path"] for item in explicit["uncertain"]}
+
+
+def test_calendar_images_use_verified_capture_without_inventing_download_date(
+    cli, monkeypatch
+):
+    monkeypatch.setenv("FAKE_SCAN", "photos")
+    args = (
+        "scan",
+        "--category",
+        "image",
+        "--date-from",
+        "2023-11-01",
+        "--date-to",
+        "2023-11-30",
+    )
+    path = "/sdcard/Download/PXL_20231110.jpg"
+    result = cli(*args)
+    assert any(
+        item["path"] == path and item["date"]["source"] == "capture"
+        for item in result["files"]
+    )
+    for option in (("--date-basis", "download"), ("--source", "downloads")):
+        specific = cli(*args, *option)
+        assert path in {item["path"] for item in specific["uncertain"]}

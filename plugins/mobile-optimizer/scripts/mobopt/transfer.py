@@ -44,6 +44,11 @@ def arguments(commands):
     target.add_argument(
         "--alias", help="registered name, never falls back to a preference"
     )
+    plan.add_argument(
+        "--kind",
+        choices=destinations.KINDS,
+        help="unique registered destination of this kind",
+    )
     plan.add_argument("--label", help="device label for this professional archive only")
     actions.add_parser("pending", help="list interrupted transfers for this phone")
     for step in ("run", "resume", "stop"):
@@ -65,6 +70,7 @@ def pending_report(serial):
                 Column("Destination"),
                 Column("Available"),
                 Column("Finished"),
+                Column("Copied", BYTES),
                 Column("Cause"),
             ],
             [
@@ -74,6 +80,7 @@ def pending_report(serial):
                     j["destination"],
                     j["available"],
                     f"{j['done']}/{j['count']}",
+                    j["copied_bytes"],
                     j["cause"] or "interrupted",
                 ]
                 for j in jobs
@@ -87,7 +94,9 @@ def stop_report(args):
     # Do not wait on the execution lock or require a working USB connection.
     plan = transfer_plan.load(args.serial, args.mode, args.plan)
     job = transfer_job.Job(plan)
-    selection.require(job.state.get("status") != "complete", "transfer already ended")
+    selection.require(
+        job.state.get("status") not in {"complete", "partial"}, "transfer already ended"
+    )
     report = Report(
         "Stop transfer",
         data=dict(
@@ -122,16 +131,17 @@ def preview(
     folder: str | None = None,
     *,
     alias=None,
+    kind=None,
     label=None,
 ):
     selection.require(
         isinstance(request, dict) and request.get("serial") == device.serial
     )
-    files = selection.snapshot(device.serial, request)["files"]
+    files = selection.snapshot(device.serial, request, removal=mode == "move")["files"]
     selection.require(files, "select at least one file")
-    if alias is not None:
+    if alias is not None or kind is not None:
         selection.require(folder is None, destinations.CHOOSE)
-        destination = destinations.resolve(device.serial, alias)
+        destination = destinations.resolve(device.serial, alias, kind)
     else:
         destination = transfer_plan.choose(device.serial, folder)
     selection.require(
@@ -150,6 +160,11 @@ def preview(
         android.preview(device, file, preserve_paths=archive is not None)
         for file in files
     ]
+    if archive is None:
+        conflicts = android.collisions(destination, items)
+        for item in items:
+            if item["id"] in conflicts:
+                item["outcome"] = "collision"
     return transfer_plan.save(
         device.serial,
         mode,
@@ -178,7 +193,9 @@ def result(
     data = dict(
         serial=serial,
         destination=folder,
-        alias=plan["destination"].get("alias"),
+        alias=plan["destination"].get("alias") or plan["destination"].get("name"),
+        destination_kind=plan["destination"].get("kind"),
+        destination_name=plan["destination"].get("name"),
         archive_label=plan.get("archive", {}).get("label"),
         capacity_bytes=capacity,
         mode=plan["mode"],
@@ -186,6 +203,11 @@ def result(
         cause=cause,
         plan=plan["plan"],
         items=items,
+        copied_bytes=sum(
+            i["size"]
+            for i in items
+            if i.get("archive_outcome", i["outcome"]) == "copied"
+        ),
         **totals,
         free_bytes=space,
         estimate=estimate,
@@ -203,7 +225,7 @@ def result(
         ]
     )
     if data["alias"]:
-        report.notes.append(f"Named destination: {data['alias']}")
+        report.notes.append(f"Named destination: {data['destination_name']}")
     if status == "paused":
         report.notes.append(
             f"Paused ({cause}). Reconnect the phone and storage, review transfer resume "
@@ -213,6 +235,8 @@ def result(
         report.notes.append(
             f"Available: {human_size(space)} of {human_size(capacity)}."
         )
+    if data["copied_bytes"] or status not in {"preview", "dry_run"}:
+        report.notes.append(f"Verified new copies: {human_size(data['copied_bytes'])}.")
     if status in {"preview", "dry_run"}:
         report.notes.append(
             f"Move may free {human_size(estimate)}. Verified originals may leave the phone even when an identical copy already exists."
@@ -256,6 +280,20 @@ def result(
     return report
 
 
+def remove_original(device, job, item, row):
+    # Persist the verified archive before dispatching a removal. A process
+    # exit during USB I/O cannot imply either success or permission to skip it.
+    row["removal"] = "uncertain"
+    journal(job.plan, row, pending=True)
+    try:
+        row["removal"] = android.remove_verified(
+            device, item, job.destination, Path(row["target"]), stopping=job.stopping
+        )
+    except (OSError, OptimizerError):
+        pass
+    return row
+
+
 def process(device, job, item, index):
     plan = job.plan
     current = job.state["current"]
@@ -274,15 +312,12 @@ def process(device, job, item, index):
             selection.require(
                 android.verified(job.destination, path, item), transfer_job.RECHECK
             )
-            removal = android.remove_verified(
-                device, item, job.destination, path, stopping=job.stopping
+            return remove_original(
+                device,
+                job,
+                item,
+                {**item, "target": str(path), "outcome": current["outcome"]},
             )
-            return {
-                **item,
-                "target": str(path),
-                "outcome": current["outcome"],
-                "removal": removal,
-            }
 
     row = {**item, "removal": "retained"}
     if item["outcome"] == "ready":
@@ -315,16 +350,11 @@ def process(device, job, item, index):
     row.update(target=str(path), outcome=outcome)
     if plan["mode"] == "move" and outcome in {"archived", "copied"}:
         job.intent(row, "removing")
-        try:
-            row["removal"] = android.remove_verified(
-                device, item, job.destination, path, stopping=job.stopping
-            )
-        except AdbError:
-            row["removal"] = "uncertain"
+        return remove_original(device, job, item, row)
     return row
 
 
-def journal(plan, row, change=None):
+def journal(plan, row, change=None, *, pending=False):
     detail = dict(
         plan=plan["plan"],
         path=row["path"],
@@ -335,6 +365,8 @@ def journal(plan, row, change=None):
     )
     if change is not None:
         detail["measured_change_bytes"] = change
+    if pending:
+        detail["pending"] = True
     runlog.record(plan["serial"], plan["mode"], json.dumps(detail), None)
 
 
@@ -361,15 +393,15 @@ def pause_reason(job, row):
     return None
 
 
-def execute(device, job, progress, resume):
+def execute(device, job, progress, recorded):
     plan = job.plan
     serial = device.serial
-    if not resume:
+    if recorded is None:
         job.start(phone_space(device))
+        recorded = {}
     destination = job.destination
     before = job.state["before"]
     items = job.completed()
-    recorded = job.journaled() if resume else {}
     cause = None
     after = None
     index = None
@@ -378,7 +410,7 @@ def execute(device, job, progress, resume):
             cause = "stopped"
             break
         previous = recorded.get(item["path"])
-        if previous:
+        if previous and not previous.get("pending"):
             row = {**item, **previous}
             if row["outcome"] in {"copied", "archived"}:
                 selection.require(
@@ -409,19 +441,19 @@ def execute(device, job, progress, resume):
         cause = pause_reason(job, row)
         if cause or len(items) == len(plan["items"]):
             after = phone_space(device)
-        # A verified archive with an absent original needs no further removal.
-        # Record the absence once. It still blocks the dependent deletion.
-        if not cause or (
-            cause == "missing" and row["outcome"] in {"copied", "archived"}
-        ):
-            if not previous:
-                journal(
-                    plan,
-                    row,
-                    after - before
-                    if before is not None and after is not None
-                    else None,
-                )
+        # A missing original needs no further removal, but still blocks the
+        # dependent deletion. Other interrupted removals must keep the cursor.
+        verified = row["outcome"] in {"copied", "archived"}
+        finished = not cause or (cause == "missing" and verified)
+        change = after - before if before is not None and after is not None else None
+        if finished or verified:
+            if not previous or previous.get("pending"):
+                journal(plan, row, change, pending=not finished)
+        elif len(items) > 1 and change is not None:
+            # The next file failed before publication. Keep the observation
+            # with the last completed item, without counting the pending file.
+            journal(plan, items[-2], change)
+        if finished:
             job.finish_item(row)
             if job.state["done"] == len(plan["items"]):
                 cause = None
@@ -443,23 +475,41 @@ def execute(device, job, progress, resume):
     if after is None:
         after = phone_space(device)
     status = "paused" if cause else "complete"
+    if not cause and any(
+        i["outcome"] not in {"copied", "archived"}
+        or (plan["mode"] == "move" and i["removal"] != "removed")
+        for i in items
+    ):
+        status = "partial"
     job.save(status=status, cause=cause)
     job.stop_file.unlink(missing_ok=True)
     return result(plan, status, items, None, before, after, cause=cause)
 
 
 def plan_space(plan, done=0):
-    if "alias" in plan["destination"]:
-        usage = destinations.check(plan, plan["items"][done:])
-        return usage.free, usage.total
-    return transfer_plan.available(plan["destination"]), None
+    usage = destinations.check(plan, plan["items"][done:])
+    return usage.free, usage.total
 
 
-def recheck_resume(device, job):
+def recheck_resume(device, job, recorded):
     plan = job.plan
-    remaining = android.recheck(device, plan["items"][job.state["done"] :])
+    sources = plan["items"][job.state["done"] :]
+    # A final record may have reached disk immediately before the cursor
+    # update. Show that result in the new review, without changing the job.
+    completed = []
+    if sources:
+        previous = recorded.get(sources[0]["path"])
+        if previous and not previous.get("pending"):
+            row = {**sources[0], **previous}
+            if row["outcome"] in {"copied", "archived"}:
+                selection.require(
+                    android.verified(job.destination, Path(row["target"]), row),
+                    transfer_job.RECHECK,
+                )
+            completed.append(row)
+    remaining = android.recheck(device, sources[len(completed) :])
     current = job.state["current"]
-    if current and current["phase"] == "removing":
+    if not completed and current and current["phase"] == "removing":
         selection.require(
             remaining and current["id"] == remaining[0]["id"], transfer_plan.REVIEW
         )
@@ -469,10 +519,14 @@ def recheck_resume(device, job):
                 android.verified(job.destination, Path(current["target"]), first),
                 transfer_job.RECHECK,
             )
+            cause = job.state.get("cause")
             first.update(
                 target=current["target"],
+                archive_outcome=current["outcome"],
                 removal="retained"
-                if job.state.get("cause") == "stopped"
+                if cause in {"stopped", "retained"}
+                else "refused"
+                if cause == "refused"
                 else "uncertain",
             )
             # A lost removal reply can leave no source to check. It is never
@@ -487,7 +541,7 @@ def recheck_resume(device, job):
             ),
             transfer_plan.REVIEW,
         )
-    return remaining
+    return completed + remaining
 
 
 def report(args):
@@ -511,6 +565,7 @@ def report(args):
                 args.mode,
                 args.dest,
                 alias=args.alias,
+                kind=args.kind,
                 label=args.label,
             )
             space, capacity = plan_space(plan)
@@ -533,10 +588,19 @@ def report(args):
                 and not resume
                 and ("alias" in plan["destination"] or plan.get("sequence"))
             ):
-                android.check_identities(device, plan["items"])
+                eligible = [
+                    item for item in plan["items"] if item["outcome"] != "collision"
+                ]
+                android.check_identities(device, eligible)
+                if "archive" not in plan:
+                    selection.require(
+                        not android.collisions(plan["destination"], eligible),
+                        "a destination file now conflicts with this plan; review again",
+                    )
             space, capacity = plan_space(plan, job.state.get("done", 0))
+            recorded = job.journaled() if resume else None
             if resume:
-                remaining = recheck_resume(device, job)
+                remaining = recheck_resume(device, job, recorded)
                 if not args.confirm:
                     return result(
                         plan,
@@ -547,7 +611,7 @@ def report(args):
                         cause=job.state.get("cause"),
                     )
             if args.confirm:
-                return execute(device, job, progress, resume)
+                return execute(device, job, progress, recorded)
             items = android.recheck(device, plan["items"])
             return result(plan, "dry_run", items, space, capacity=capacity)
     except (TypeError, KeyError, ValueError, OverflowError) as exc:

@@ -1,4 +1,4 @@
-"""One-turn, local questions. Choices are text replies, never permissions."""
+"""Local questions. Choices are text replies, never permissions."""
 
 from __future__ import annotations
 
@@ -8,9 +8,10 @@ from datetime import date
 
 from mobopt.assistant import capabilities, formats
 
-ITALIAN = re.compile(
-    r"\b(?:prendi\w*|sposta\w*|copia\w*|elimina\w*|cancella\w*|seleziona\w*|"
-    r"quanto|visibili|risultati|selezionat[ie]|selezione|foto|trova\w*|cerca\w*|tra|fra|dal|oltre|sotto|almeno|pi[ùu]|mostrano|si vede)\b"
+TRANSFER = re.compile(
+    r"(?:(?:mi )?porti|porta(?:mi|re|rmi)?|trasferisci(?:mi)?|trasferire|"
+    r"bring(?: me)?|transfer|send(?: me)?|put) (.+)",
+    re.I,
 )
 AMBIGUOUS = re.compile(r"(?:prendi(?:mi)?|get(?: me)?|grab(?: me)?|fetch) (.+)", re.I)
 VERBS = {
@@ -29,7 +30,7 @@ REFERENCE = re.compile(
 
 def italian(question):
     text = question.casefold()
-    return bool(capabilities.ITALIAN.search(text) or ITALIAN.search(text))
+    return bool(capabilities.ITALIAN.search(text))
 
 
 def ask(answer, *labels, status="clarify"):
@@ -42,6 +43,40 @@ def ask(answer, *labels, status="clarify"):
 
 def clean(text):
     return " ".join(text.casefold().split()).rstrip("?!.")
+
+
+def missing_value(question, missing):
+    it = italian(question)
+    if missing == "year":
+        year = date.today().year
+        result = ask(
+            "Di quale anno?" if it else "Which year?",
+            *(str(year - offset) for offset in range(3)),
+        )
+    else:
+        result = ask(
+            "Quanti file vuoi includere?" if it else "How many files should I include?",
+            "5",
+            "10",
+            "20",
+        )
+    return dict(result, reason="incomplete", missing=missing)
+
+
+def choose_transfer(question, reply):
+    it = italian(question)
+    if reply:
+        text = clean(reply)
+        if re.fullmatch(VERBS["copy"], text):
+            return "Copia" if it else "Copy"
+        if re.fullmatch(r"(?:prepare (?:a )?)?move(?: them)?|sposta(?:li|le)?", text):
+            return "Sposta" if it else "Move"
+        return None
+    if it:
+        result = ask("Vuoi copiare o spostare i file?", "Copia", "Sposta")
+    else:
+        result = ask("Copy or move the files?", "Copy", "Move")
+    return dict(result, reason="ambiguous", missing="action")
 
 
 def choose_verb(question, reply):

@@ -149,10 +149,10 @@ def evaluate(criteria, file, classified):
         return match, None
     day, source = resolve(criteria.date_basis, classified, file)
     # Android can index a camera photo in Downloads without a download
-    # record. Only a general recency request can use the actual capture.
+    # record. A library search may use its capture, never as a download date.
     if (
-        criteria.latest
-        and criteria.category == "photo"
+        criteria.category in {"photo", "image"}
+        and "photo" in classified["categories"]
         and criteria.date_basis == "auto"
         and not criteria.source
         and source == "download-record"

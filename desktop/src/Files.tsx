@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   ChevronLeft, ChevronRight, File, FileAudio, FileImage, FileText, FileVideo,
   ChartBar, Info, LayoutGrid, List, RefreshCw, Square,
@@ -8,6 +8,7 @@ import { useFileScan, type PhoneFile } from "./useFileScan";
 import { useSelection, type FileIdentity } from "./useSelection";
 import { useFileGoals, type Goals } from "./useGoals";
 import { SelectionSummary } from "./SelectionSummary";
+import type { Transfer } from "./transferBridge";
 import { PendingTransfers } from "./Transfer";
 import { FileActions } from "./CombinedReview";
 import { MediaPreview } from "./MediaPreview";
@@ -51,6 +52,7 @@ function Collection({ serial, language, active = true, selection, refresh, goals
 }) {
   const t = fileLabels[language];
   const [transferRefresh, refreshTransfers] = useState(0);
+  const [resumedPlan, setResumedPlan] = useState<string>();
   const scanner = useFileScan(serial);
   const { scan, cancel } = scanner;
   const { files, status, sources } = scan;
@@ -65,14 +67,39 @@ function Collection({ serial, language, active = true, selection, refresh, goals
   const [applying, setApplying] = useState(false);
   const busy = selection.busy || applying;
   const goal = useFileGoals(goals, filters, selection, scanner, busy, active, refresh);
+  async function dismissResult(report: Transfer) {
+    if (report.mode !== "move" || report.serial !== serial) return;
+    const removed = new Map(report.items.filter(item => item.removal === "removed").map(item => [item.id, item]));
+    if (!removed.size) return;
+    // A resumed job may predate the current selection. Keep unrelated marks
+    // and replacements at the same path, without an undo to removed files.
+    const kept = current?.files.filter(file => {
+      const row = removed.get(file.id);
+      return !row || row.modified !== file.modified || row.size !== file.size;
+    });
+    if (current && kept && kept.length !== current.count) {
+      if (!kept.length) selection.restore();
+      else {
+        const next = await edit({ action: "narrow", files: kept, scan_status: current.scope?.status ?? "partial" });
+        if (next) selection.restore({ ...next, previous: null });
+      }
+    }
+    refresh();
+  }
+
   // Keep the draft as well as the applied criteria. Typing in the filter
   // editor invalidates a preview even before the next search starts.
-  const reviewScope = useMemo(() => ({
-    draft: filters.draft, applied: filters.applied, active, conversation: goals?.conversationRevision,
-    partial: status !== "complete" || !!current?.scope && current.scope.status !== "complete",
-    uncertain: filters.uncertain.length,
-    excluded: current?.count ? filters.matching.filter(file => !selectedIds.has(file.id)).length : 0,
-  }), [filters.draft, filters.applied, filters.uncertain, filters.matching, active, status, current, selectedIds, goals?.conversationRevision]);
+  const reviewScope = useMemo(() => {
+    const exclusions = new Set(current?.excluded);
+    const uncertain = new Set(current?.set_aside);
+    for (const file of filters.uncertain) if (!selectedIds.has(file.id)) uncertain.add(file.id);
+    return {
+      draft: filters.draft, applied: filters.applied, active, conversation: goals?.conversationRevision,
+      partial: status !== "complete" || !!current?.scope && current.scope.status !== "complete",
+      uncertain: uncertain.size,
+      excluded: current?.count ? filters.matching.filter(file => exclusions.has(file.id) && !uncertain.has(file.id)).length : 0,
+    };
+  }, [filters.draft, filters.applied, filters.uncertain, filters.matching, active, status, current, selectedIds, goals?.conversationRevision]);
   const matchingBytes = useMemo(() => matching.reduce((total, file) => total + file.size, 0), [matching]);
   const grid = layout ? layout === "grid" :
     ["image", "photo", "chat-photo", "camera-photo", "photo-or-screenshot", "screenshot"].includes(filters.applied?.category ?? "");
@@ -80,7 +107,17 @@ function Collection({ serial, language, active = true, selection, refresh, goals
   const maximum = !matchingPending && status !== "scanning" && matching.length > 1
     ? filters.result?.comparisonMax : undefined;
   const comparing = !!maximum && comparison === filters.applied;
-  const [focusedId, focus] = useState<string>();
+  // The same file can appear in two independent searches. An open preview
+  // belongs to the result that the owner actually opened.
+  const [focused, setFocused] = useState<{ id: string; criteria: typeof filters.applied }>();
+  const focusedId = focused?.criteria === filters.applied ? focused?.id : undefined;
+  const focus = (id: string) => setFocused({ id, criteria: filters.applied });
+  const keyboard = useRef(false);
+  const rows = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (keyboard.current) rows.current?.querySelector<HTMLButtonElement>("[aria-current]")?.focus();
+    keyboard.current = false;
+  }, [focused]);
   const index = Math.max(0, matching.findIndex(file => file.id === focusedId));
   const item = matching[index];
   const mediaKind = item?.path.toLowerCase().endsWith(".pdf") ? "pdf" :
@@ -127,9 +164,10 @@ function Collection({ serial, language, active = true, selection, refresh, goals
           ? <button onClick={cancel}><Square />{t.stop}</button>
           : <button disabled={busy} onClick={() => { goals?.stop(); refresh(); }}><RefreshCw />{t.refresh}</button>}
       </div>
-      {goal.question && <div className="file-request">
-        <small>{language === "it" ? "Richiesta" : "Request"}</small>
-        <q>{goal.question}</q>
+      {(goal.question || goals?.previousResults) && <div className="file-request">
+        {goals?.previousResults ? <strong>{language === "it" ? "Risultati precedenti" : "Previous results"}</strong>
+          : <small>{language === "it" ? "Richiesta" : "Request"}</small>}
+        {goal.question && <q title={goal.question}>{goal.question}</q>}
       </div>}
       <FileFilters filters={filters} language={language} completed={status === "complete" || status === "partial"} />
       <div className="file-selection-actions">
@@ -156,12 +194,24 @@ function Collection({ serial, language, active = true, selection, refresh, goals
         {!grid && <div className="file-columns">
           <small>{t.name}</small><small>{item.date?.day ? t.matchedDate : t.modified}</small><small>{t.size}</small>
         </div>}
-        <div key={start} className={grid ? "file-page file-grid" : "file-page"}>
-          {page.map(file => <div key={file.id} className="file-row">
+        <div key={start} ref={rows} className={grid ? "file-page file-grid" : "file-page"}>
+          {page.map((file, offset) => <div key={file.id} className="file-row">
             <input className="file-mark" type="checkbox" aria-label={`${t.mark} ${name(file)}`}
               checked={selectedIds.has(file.id)} disabled={busy} onChange={() => toggle(file)} />
             <button data-file-id={file.id} title={file.path} aria-current={file.id === item.id || undefined}
-              className="file-entry" onClick={() => focus(file.id)}>
+              className="file-entry" onClick={() => focus(file.id)} onKeyDown={event => {
+                if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+                const at = start + offset;
+                const target = event.key === "Home" ? 0 : event.key === "End" ? matching.length - 1 :
+                  event.key === "ArrowDown" || grid && event.key === "ArrowRight" ? at + 1 :
+                  event.key === "ArrowUp" || grid && event.key === "ArrowLeft" ? at - 1 : undefined;
+                if (target === undefined) return;
+                event.preventDefault();
+                if (matching[target]) {
+                  keyboard.current = true;
+                  focus(matching[target].id);
+                }
+              }}>
               {grid && active && file.category === "Images"
                 ? <PhotoThumbnail serial={serial} file={file} fallback={<FileIcon file={file} />} />
                 : <FileIcon file={file} />}
@@ -187,10 +237,11 @@ function Collection({ serial, language, active = true, selection, refresh, goals
       if ((event.target as Element).closest(".transfer-actions button")) goals?.revise();
     }}>
       <PendingTransfers editing={busy} onApplying={setApplying} serial={serial} key={serial} language={language}
-        reviewScope={reviewScope} refresh={transferRefresh} />
+        onReviewed={setResumedPlan} onDismissResult={dismissResult} reviewScope={reviewScope} refresh={transferRefresh} />
       <SelectionSummary language={language} selection={current} />
       {current && (!!current.count || !!goal.suggestion?.target_bytes) && <FileActions key={goal.revision} hasScreenshot={hasScreenshot} suggestion={goal.suggestion} onPlan={goal.setPlan}
-        initialReview={goal.initialReview} reviewScope={reviewScope}
+        resumedPlan={resumedPlan} onDismissResult={dismissResult} initialReview={goal.initialReview} reviewScope={reviewScope}
+        onRecheck={() => edit({ action: "for-removal" })}
         onApplying={setApplying} onPause={() => refreshTransfers(n => n + 1)} language={language} selection={current}
         editing={busy || goal.waiting} />}
       {item && <>

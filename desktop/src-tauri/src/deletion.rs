@@ -41,6 +41,7 @@ pub struct Deletion {
     free_bytes: Option<u64>,
     phone_free_before: Option<u64>,
     phone_free_after: Option<u64>,
+    measured_change_bytes: Option<i64>,
     retention_days: Option<String>,
     count: usize,
     bytes: u64,
@@ -173,7 +174,8 @@ mod tests {
                 String::from_utf8_lossy(&scan.stderr)
             );
             let files: Value = serde_json::from_slice(&scan.stdout).unwrap();
-            let selection = serde_json::json!({"serial": serial, "files": files["data"]["files"], "scope":null, "excluded":[]});
+            let selection = serde_json::json!({"serial": serial, "files": files["data"]["files"],
+                "scope":null, "excluded":[], "manual":[files["data"]["files"][0]["id"]]});
             for mode in [Mode::Trash, Mode::Permanent] {
                 let mut start = command();
                 start.args(["--serial=FAKE123", "delete", "plan"]);

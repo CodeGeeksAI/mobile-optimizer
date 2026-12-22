@@ -152,10 +152,12 @@ class Job:
         _checkpoint(self.path / (expected["id"] + ".json"), row)
         self.save(done=self.state["done"] + 1, current=None)
 
-    def journaled(self):
+    def journaled(self, entries=None):
         """Detect a crash between journal fsync and advancing the durable cursor."""
         seen = {}
-        for entry in runlog.read_journal(self.plan["serial"]):
+        if entries is None:
+            entries = runlog.read_journal(self.plan["serial"])
+        for entry in entries:
             if entry["action"] != self.plan["mode"]:
                 continue
             try:
@@ -165,12 +167,15 @@ class Job:
                         field: detail[field]
                         for field in ("target", "outcome", "removal")
                     }
+                    if detail.get("pending"):
+                        seen[detail["path"]]["pending"] = True
             except (TypeError, KeyError, ValueError):
                 continue
         return seen
 
 
 def pending(serial: str):
+    entries = None
     for header in sorted(transfer_plan.directory(serial).glob("*/job.json")):
         try:
             state = json.loads(header.read_bytes())
@@ -183,13 +188,29 @@ def pending(serial: str):
                 available = True
             except OptimizerError:
                 available = False
+            if entries is None:
+                entries = runlog.read_journal(serial)
+            recorded = job.journaled(entries)
+            done = job.state["done"]
+            cause = job.state.get("cause")
+            if done < len(plan["items"]):
+                last = recorded.get(plan["items"][done]["path"])
+                if last and not last.get("pending"):
+                    done += 1
+                elif last and not cause:
+                    cause = last["removal"]
             yield dict(
                 plan=plan["plan"],
                 mode=plan["mode"],
-                done=job.state["done"],
-                cause=job.state.get("cause"),
+                done=done,
+                cause=cause,
                 destination=job.destination["path"],
                 available=available,
+                copied_bytes=sum(
+                    item["size"]
+                    for item in plan["items"]
+                    if recorded.get(item["path"], {}).get("outcome") == "copied"
+                ),
                 **selection.totals(plan["items"]),
             )
         except (OSError, ValueError, KeyError, TypeError, OptimizerError):

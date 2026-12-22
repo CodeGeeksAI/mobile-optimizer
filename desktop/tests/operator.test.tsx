@@ -159,7 +159,7 @@ test("a late private suggestion cannot populate or save in a new customer sessio
   expect(commands).not.toContain("assistant_request");
 });
 
-test("only explicitly reviewed professional shortcuts survive customer changes", async () => {
+test.each(["end", "restart"])("only explicitly reviewed professional shortcuts survive a customer change after %s", async close => {
   const home = mkdtempSync(resolve(tmpdir(), "operator-shortcuts-"));
   let session: string | undefined;
   const calls: string[] = [];
@@ -174,7 +174,8 @@ test("only explicitly reviewed professional shortcuts survive customer changes",
     calls.push(command);
     if (command === "operator_session") {
       const { action } = data as { action: string };
-      if (action === "startup") return "idle";
+      if (action === "startup" && !session) return "idle";
+      if (action === "startup") session = undefined;
       const state = cli(["operator", action, "--confirm"]);
       session = state.session;
       return state.mode;
@@ -213,14 +214,37 @@ test("only explicitly reviewed professional shortcuts survive customer changes",
     await click("This is what I mean");
     await click("Save for all customers");
     await screen.findByText("Disable");
-    await click("End session");
+    const pending = await screen.findByRole("option", { name: "quick check" });
+    await user.selectOptions(pending.closest("select")!, "quick check");
+    await user.type(meaning, "show documents");
+    await click("Review meaning");
+    await click("This is what I mean");
+    if (close === "restart") {
+      cleanup();
+      mount();
+    } else await click("End session");
     await click("Start customer session");
     await screen.findByRole("heading", { name: "Same model" });
     await click("Temporary chat");
-    await click("Professional shortcuts");
-    await screen.findByText("Show · Videos");
     expect(screen.queryByText("First customer answer")).toBeNull();
     expect(screen.queryByText("private customer question")).toBeNull();
+    await click("Temporary chat");
+    await click("Settings");
+    await click("Professional shortcuts");
+    await screen.findByText("Show · Videos");
+    expect(screen.queryByText("Show · Documents")).toBeNull();
+    expect(screen.queryByText("Save for all customers")).toBeNull();
+    expect(screen.getByLabelText<HTMLInputElement>("Meaning").value).toBe("");
+    await click("Edit");
+    await user.type(screen.getByLabelText("Meaning"), "show screenshots");
+    await click("Review meaning");
+    await click("This is what I mean");
+    await click("Save for all customers");
+    await screen.findByText("Show · Screenshots");
+    await click("Disable");
+    await screen.findByText("Enable");
+    await click("Forget");
+    expect(screen.queryByText("Show · Screenshots")).toBeNull();
     expect(calls).not.toContain("conversation");
   } finally { rmSync(home, { recursive: true, force: true }); }
 }, 15000);

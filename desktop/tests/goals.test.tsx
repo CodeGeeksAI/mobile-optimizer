@@ -3,11 +3,12 @@ import { execFileSync } from "node:child_process";
 import { delimiter, resolve } from "node:path";
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { afterEach, expect, test, vi } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
 import { fileAnswer } from "../src/fileTotals";
+import * as bridge from "../src/assistantBridge";
 import type { Channel } from "@tauri-apps/api/core";
 import App from "../src/App";
 import { OperatorSession } from "../src/OperatorSession";
@@ -34,12 +35,12 @@ function cli(args: string[], input?: unknown, scan = "goals") {
   });
 }
 
-function workspace(locale: "it" | "en", online?: () => Promise<unknown>, scan = "goals", delay?: { scan?: Promise<void>; filter?: Promise<void>; selection?: Promise<void>; history?: Promise<void>; preview?: Promise<void> }) {
+function workspace(locale: "it" | "en", online?: (request: unknown) => Promise<unknown>, scan = "goals", delay?: { dark?: boolean; scan?: Promise<void>; filter?: Promise<void>; selection?: Promise<void>; history?: Promise<void>; preview?: Promise<void>; storage?: "pending" | "failed"; free?: number }) {
   vi.stubGlobal("localStorage", { getItem: (key: string) => key === "locale" ? locale : null, setItem: vi.fn() });
-  vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() }));
+  vi.stubGlobal("matchMedia", () => ({ matches: !!delay?.dark, addEventListener: vi.fn(), removeEventListener: vi.fn() }));
   const calls: string[] = [];
   const operator = scan === "customers";
-  const history = scan === "history" || scan === "calendar";
+  const history = scan === "history" || scan === "calendar" || scan === "structured";
   if (operator) scan = "combined";
   let attached = "FAKE123";
   let videoModified = false;
@@ -51,6 +52,9 @@ function workspace(locale: "it" | "en", online?: () => Promise<unknown>, scan = 
   mockIPC((command, args) => {
     if (command === "codex_status") return { status: "disconnected" };
     calls.push(command);
+    if (command === "storage_report" && delay?.storage) {
+      return delay.storage === "failed" ? Promise.reject(new Error("storage")) : new Promise(() => {});
+    }
     if (command === "operator_session") {
       const { action } = args as { action: string };
       const state = JSON.parse(cli(["operator", action, "--confirm"])).data;
@@ -61,7 +65,7 @@ function workspace(locale: "it" | "en", online?: () => Promise<unknown>, scan = 
     const { request, events, serial = attached, edit } = args as {
       request: { action: string; online: boolean }; events: Channel<ScanEvent>; serial: string; edit: unknown };
     if (command === "connection") return {
-      status: "ready", phone: { serial, model: operator ? "Test Phone" : serial, android: "15", battery: 95, free: 500, total: 1000 },
+      status: "ready", phone: { serial, model: operator ? "Test Phone" : serial, android: "15", battery: 95, free: delay?.free ?? 500, total: 1000 },
       devices: ["FAKE123", "FAKE456"].map(serial => ({ serial, state: "device" })),
     };
     if (command === "conversation" && history) {
@@ -84,14 +88,33 @@ function workspace(locale: "it" | "en", online?: () => Promise<unknown>, scan = 
     if (command === "cancel_assistant") return;
     if (command === "assistant_phrases") {
       const flags = ["list", "review"].includes(request.action) ? [] : ["--confirm"];
-      return JSON.parse(cli(["--serial", serial, "assistant", "phrases", ...flags], request)).data;
+      const { professional } = args as { professional: boolean };
+      return JSON.parse(cli(["--serial", serial, "assistant", "phrases", ...flags],
+        { ...request, scope: professional ? "professional" : undefined })).data;
     }
     if (command === "assistant_request") {
-      if (request.action === "connect") return { provider: "codex", billing: "plan", status: "connected" };
-      if (request.online && online) return online();
+      if (request.action === "connect") {
+        const { provider, billing } = args as { provider: string; billing: string };
+        return { provider, billing, status: "connected" };
+      }
+      if (request.action === "candidate") {
+        const { serial, candidate, question } = request as typeof request & {
+          serial: string; candidate: string; question: string;
+        };
+        expect((args as { apiKey: string | null }).apiKey).toBeNull();
+        return JSON.parse(cli(["--serial", serial, "assistant", "propose"],
+          { question, candidate: JSON.parse(candidate) }, scan)).data;
+      }
+      if (request.online && online) return online(request);
       return JSON.parse(cli(["assistant", "propose"], request)).data;
     }
     if (command === "scan_files") {
+      if (scan === "offline") {
+        events.onmessage({ event: "final", data: {
+          serial, status: "failed", error: "offline", sources: [], gaps: [], count: 0, bytes: 0,
+        } });
+        return 1;
+      }
       const stream = cli(["--serial", serial, "files", "scan", "--stream"], undefined, ["help", "history"].includes(scan) ? "goals" : scan);
       const publish = () => stream.trimEnd().split("\n").forEach(line => {
         const event: ScanEvent = JSON.parse(line);
@@ -130,13 +153,15 @@ function workspace(locale: "it" | "en", online?: () => Promise<unknown>, scan = 
       if (command === "combine_files") return run(["files", "combine", "--mode", mode, "--delete-category", "screenshot"], { selection, choices });
       if (command === "choose_folder") return resolve(home!, "NAS");
       if (command === "named_destinations") {
-        const { change } = args as { change?: { name: string; folder: string; template?: string } };
+        const { change } = args as { change?: { name: string; folder: string; template?: string; kind?: string } };
         return run(["transfer", "aliases", ...(change ?
-          ["--register", change.name, "--dest", change.folder, ...(change.template ? ["--template", change.template] : []), "--confirm"] : [])]);
+          ["--register", change.name, "--dest", change.folder, ...(change.kind ? ["--kind", change.kind] : []),
+            ...(change.template ? ["--template", change.template] : []), "--confirm"] : [])]);
       }
       if (command === "transfer_plan") {
         const target = alias ? ["--alias", alias] : destination ? ["--dest", destination] : [];
-        const { label } = args as { label?: string };
+        const { label, kind } = args as { label?: string; kind?: string };
+        if (kind) target.push("--kind", kind);
         if (label) target.push("--label", label);
         const result = run(["transfer", "plan", "--mode", mode, ...target], selection);
         return delay?.preview ? delay.preview.then(() => result) : result;
@@ -372,7 +397,7 @@ function registerNAS() {
 
 // Measure the rendered request status, excluding typing, setup and subsequent
 // navigation. The details table is already in the DOM even while collapsed.
-function measureRequest() {
+function measureRequest(expectedCalls = "0", expectedTokens = "0") {
   const form = document.querySelector("form.goal")!;
   const status = form.querySelector('[role="status"]')!;
   let started: number | undefined;
@@ -395,7 +420,7 @@ function measureRequest() {
     expect(feedback).toBeDefined();
     const calls = screen.getByText(/^(Model calls|Chiamate al modello)$/).nextElementSibling!.textContent;
     const tokens = screen.getByText(/^(Total tokens|Token totali)$/).nextElementSibling!.textContent;
-    expect([calls, tokens]).toEqual(["0", "0"]);
+    expect([calls, tokens]).toEqual([expectedCalls, expectedTokens]);
     return { feedbackMs: Math.round(feedback!), clicks, calls, tokens };
   };
 }
@@ -481,6 +506,46 @@ test.each(["it", "en"] as const)("one confirmation moves exactly the requested p
   expect(readdirSync(archive).sort()).toEqual(it ? ["2023", "2024"] : ["2024"]);
 }, 25000);
 
+test("a shortcut taught in Settings reviews fresh files for a second customer without approving a copy", async () => {
+  const online = vi.fn();
+  const { ask, calls, user, changeFiles } = workspace("en", online, "customers");
+  const click = async (name: string) => user.click(await screen.findByRole("button", { name }));
+  await screen.findByRole("heading", { name: "Test Phone" });
+  await click("Settings");
+  await click("Start customer session");
+  await screen.findByRole("heading", { name: "Test Phone" });
+  const archive = registerNAS();
+  await click("Settings");
+  await user.click(screen.getByText("Professional shortcuts"));
+  const option = await screen.findByRole("option", { name: "routine backup" });
+  await user.selectOptions(option.closest("select")!, "routine backup");
+  await user.type(screen.getByLabelText("Meaning"), "Copy camera photos to the NAS");
+  await click("Review meaning");
+  expect(screen.queryByText("Save for all customers")).toBeNull();
+  await user.click(await screen.findByText("This is what I mean"));
+  await click("Save for all customers");
+  await screen.findByText("Disable");
+  expect(calls).not.toContain("scan_files");
+  expect(calls).not.toContain("transfer_plan");
+  await ask("routine backup");
+  const preview = async () => (await screen.findByText("Confirm copy")).closest(".transfer-actions")!.textContent;
+  expect(await preview()).toContain("IMG_20240104.jpg");
+  await click("End session");
+  changeFiles("references");
+  await click("Start customer session");
+  await screen.findByRole("heading", { name: "Test Phone" });
+  expect(screen.queryByText("Confirm copy")).toBeNull();
+  await ask("routine backup");
+  const second = await preview();
+  expect(second).toContain("IMG_20240501.jpg");
+  expect(second).not.toContain("IMG_20240104.jpg");
+  expect(calls.filter(action => action === "scan_files")).toHaveLength(2);
+  expect(calls.filter(action => action === "transfer_plan")).toHaveLength(2);
+  expect(online).not.toHaveBeenCalled();
+  expect(calls).not.toContain("transfer_run");
+  expect(readdirSync(archive)).toEqual([]);
+}, 25000);
+
 test("two same-model customers each archive with one Italian request and one click offline", async () => {
   const online = vi.fn(async () => { throw Error("offline"); });
   const { ask, calls, user } = workspace("it", online, "customers");
@@ -495,7 +560,8 @@ test("two same-model customers each archive with one Italian request and one cli
     if (!folders.length) {
       await click("Impostazioni");
       await click("Destinazioni professionali");
-      await user.type(await screen.findByLabelText("Nome destinazione"), "NAS");
+      await user.type(await screen.findByLabelText("Nome destinazione"), "Laboratorio");
+      await user.selectOptions(screen.getByLabelText("Tipo di destinazione"), "network");
       const template = screen.getByLabelText("Modello cartella");
       await user.click(template);
       await user.keyboard("{Home}Lab-");
@@ -509,6 +575,7 @@ test("two same-model customers each archive with one Italian request and one cli
     await ask("spostami tutte le foto sulla nas");
     const confirm = await screen.findByRole("button", { name: "Conferma spostamento" });
     const review = confirm.closest(".transfer-actions")!.textContent!;
+    expect(review).toContain("Laboratorio");
     const name = review.match(/Lab-\d{4}-\d{2}-\d{2}_Test Phone_[a-f0-9]{16}/)![0];
     expect(review).toContain(serial + " → " + resolve(root, name));
     for (const earlier of folders) expect(review).not.toContain(earlier);
@@ -902,11 +969,13 @@ test("failed, unresolved and successful searches preserve, clear and undo marks 
   await ask("Show videos");
   await screen.findByText("Finding matching files…");
   await act(async () => reject());
-  expect(screen.getByRole("alert")).toBeTruthy();
+  expect(screen.getByRole("alert").textContent).toContain("Check the filters");
+  expect(screen.getByText("Previous results").parentElement?.textContent).toContain("Select all screenshots");
   expect(original().checked).toBe(true);
   delay.filter = undefined;
   await ask("Are there any PDFs?");
   await screen.findByText("No files found");
+  expect(screen.queryByText("Previous results")).toBeNull();
   expect(screen.getByText("0 files selected")).toBeTruthy();
   await user.click(screen.getByText("Undo edit"));
   expect(original().checked).toBe(true);
@@ -1320,11 +1389,34 @@ test("totals use the chosen set in the question language without changing result
     .toEqual(["scan_files", "filter_files", "edit_selection"]);
 }, 12000);
 
+test("a hidden filtered list retains the exact marks and manual exclusions", async () => {
+  const { ask, calls, user } = workspace("en", undefined, "formats");
+  await screen.findByText("FAKE123", { selector: "strong" });
+  await ask("Select all PDFs");
+  await screen.findByText("2 files selected");
+  await user.click(screen.getByLabelText("Select Trip.pdf"));
+  await screen.findByText("1 file selected");
+  await user.click(screen.getByRole("button", { name: "Overview" }));
+  await ask("How much space do they take up?");
+  await user.click(await screen.findByRole("button", { name: "Visible (2)" }));
+  await screen.findByText("In total, 2 PDFs use 200 bytes.");
+  expect(screen.getByRole("heading", { name: "Overview" })).toBeTruthy();
+  await ask("Select them");
+  await screen.findByRole("heading", { name: "Files" });
+  expect(screen.getByLabelText("Active filters").textContent).toContain(".pdf");
+  expect(screen.getByLabelText<HTMLInputElement>("Select Trip.PDF").checked).toBe(true);
+  expect(screen.getByLabelText<HTMLInputElement>("Select Trip.pdf").checked).toBe(false);
+  expect(screen.getByText("1 file selected")).toBeTruthy();
+  expect(calls.filter(action => action === "scan_files")).toHaveLength(1);
+}, 12000);
+
 test("a partial zero offers measured alternatives and preserves the filter until chosen", async () => {
   const { ask, user, calls } = workspace("en", undefined, "partial");
   await screen.findByText("FAKE123", { selector: "strong" });
   await ask("Are there any PDFs?");
   await screen.findByText(/No matches in accessible folders/);
+  expect(document.querySelector(".assistant-answer")?.textContent).toContain("Nothing matched in the folders I could check");
+  expect(document.querySelector(".assistant-answer")?.textContent).not.toContain("0 PDFs");
   expect(screen.getByText(/Restricted.*permission denied/)).toBeTruthy();
   expect(screen.getByLabelText("Active filters").textContent).toBe(".pdf");
   await user.click(screen.getByRole("button", { name: "Any extension (1)" }));
@@ -1343,8 +1435,12 @@ test.each(["review", "rescan"])("partial bulk request waits for %s", async choic
   const button = Array.from(prompt.querySelectorAll("button")).find(el =>
     el.textContent === (choice === "review" ? "Review found files only" : "Scan again"));
   await user.click(button!);
-  const mark = await screen.findByLabelText<HTMLInputElement>("Select Found.mp4");
-  expect(mark.checked).toBe(choice === "review");
+  if (choice === "rescan") {
+    expect((await screen.findByRole("alert")).textContent).toContain("Restricted (permission denied)");
+    expect(screen.queryByText("Review move")).toBeNull();
+    await user.click(screen.getByText("Review found files only"));
+  }
+  expect((await screen.findByLabelText<HTMLInputElement>("Select Found.mp4")).checked).toBe(true);
   expect(calls.filter(action => action === "scan_files")).toHaveLength(choice === "review" ? 1 : 2);
   expect(calls).not.toContain("transfer_plan");
 });
@@ -1408,13 +1504,13 @@ test("WhatsApp totals measure the requested files and leave the current page and
   const { ask, calls } = workspace("en");
   await screen.findByText("FAKE123", { selector: "strong" });
   await ask("Quanto spazio occupa WhatsApp?");
-  await screen.findByText("In totale, 2 file occupano 20 byte. WhatsApp");
+  await screen.findByText(/In totale, 2 file occupano 20 byte\. WhatsApp · Scansione del /);
   expect(screen.getByRole("heading", { name: "Overview" })).toBeTruthy();
   await ask("Selezionami gli screenshot");
   const file = await screen.findByLabelText<HTMLInputElement>(/Example.png/);
   await waitFor(() => expect(file.checked).toBe(true));
   await ask("How much space do WhatsApp videos over 5 bytes take up?");
-  await screen.findByText("In total, 1 file uses 10 bytes. WhatsApp · Videos · at least 6 B");
+  await screen.findByText(/In total, 1 file uses 10 bytes\. WhatsApp · Videos · at least 6 B · Scanned at /);
   expect(file.checked).toBe(true);
   expect(screen.queryByLabelText(/VID-20260104/)).toBeNull();
   expect(calls.filter(action => action === "filter_files" || action === "edit_selection"))
@@ -1485,6 +1581,7 @@ test("failed questions and undo do not leave a previous search count above the l
   await ask("What next?");
   await screen.findByRole("alert");
   expect(screen.queryByText(/Ho trovato 2 PDF/)).toBeNull();
+  expect(screen.getByText("Previous results")).toBeTruthy();
   expect(screen.getByText("2 files · 200 B")).toBeTruthy();
   await ask('Mostrami i PDF con "MO-Test-00000000" nel nome');
   await screen.findByText(/Ho trovato 0 PDF/);
@@ -1492,6 +1589,47 @@ test("failed questions and undo do not leave a previous search count above the l
   await screen.findByText("2 files · 200 B");
   expect(screen.queryByText(/Ho trovato 0 PDF/)).toBeNull();
 }, 12000);
+
+test.each([
+  ["Copia sul disco di rete gli ultimi due video registrati", "Riprese"],
+  ["Copy the last 2 recorded videos to the network drive", "Archive 4"],
+])("generic destination keeps capture order and resolves a unique registration for %s", async (question, name) => {
+  const online = vi.fn(async () => { throw Error("offline"); });
+  const { ask, calls } = workspace("en", online, "camera-copy");
+  const folder = realpathSync(resolve(home!, "NAS"));
+  cli(["--serial", "FAKE123", "transfer", "aliases", "--register", name, "--kind", "network", "--dest", folder, "--confirm"]);
+  await screen.findByText("FAKE123", { selector: "strong" });
+  await ask(question);
+  const review = (await screen.findByText("Confirm copy")).closest(".transfer-actions")!.textContent!;
+  expect(review).toContain(name + " · FAKE123 → " + folder);
+  expect(review).toMatch(/VID_20240503.mp4.*VID_20240502.mp4/);
+  expect(review).not.toMatch(/unknown|undated|VID_20240501|VID_20260504/);
+  expect(calls).not.toContain("transfer_destination");
+  expect(calls).not.toContain("transfer_run");
+  expect(online).not.toHaveBeenCalled();
+  expect(readdirSync(folder)).toEqual([]);
+}, 15000);
+
+test("two network registrations retain Copy and the files until a specific folder is chosen", async () => {
+  const { ask, calls, user } = workspace("en", undefined, "camera-copy");
+  const other = resolve(home!, "other");
+  mkdirSync(other);
+  for (const [name, folder] of [["Workshop", resolve(home!, "NAS")], ["Archive", other]]) {
+    cli(["--serial", "FAKE123", "transfer", "aliases", "--register", name, "--kind", "network", "--dest", folder, "--confirm"]);
+  }
+  await screen.findByText("FAKE123", { selector: "strong" });
+  await ask("Copia gli ultimi due video registrati sulla NAS");
+  await screen.findByText(/Several folders match/);
+  expect(screen.getByText("2 files selected")).toBeTruthy();
+  expect(screen.queryByText("Confirm copy")).toBeNull();
+  expect(screen.queryByText("Choose folder for NAS")).toBeNull();
+  await user.click(screen.getByRole("button", { name: /Workshop ·/ }));
+  await user.click(screen.getByRole("button", { name: "Review copy" }));
+  const review = (await screen.findByText("Confirm copy")).closest(".transfer-actions")!.textContent!;
+  expect(review).toContain("Workshop · FAKE123 → " + realpathSync(resolve(home!, "NAS")));
+  expect(calls).not.toContain("transfer_destination");
+  expect(calls).not.toContain("transfer_run");
+}, 15000);
 
 test("first NAS copy asks for a mounted folder, explicit registration and a separate confirmation", async () => {
   const { ask, calls, user } = workspace("en", undefined, "camera-copy");
@@ -1504,7 +1642,7 @@ test("first NAS copy asks for a mounted folder, explicit registration and a sepa
   expect(screen.queryByText("Confirm copy")).toBeNull();
   await user.click(save);
   await screen.findByText("Confirm copy");
-  expect(registry()).toMatchObject([{ name: "NAS", status: "ready" }]);
+  expect(registry()).toMatchObject([{ name: "NAS", kind: "network", status: "ready" }]);
   expect(screen.getByText("2 files selected")).toBeTruthy();
   expect(calls).not.toContain("transfer_run");
   expect(readdirSync(resolve(home!, "NAS"))).toEqual([]);
@@ -1528,6 +1666,66 @@ test("a full ranked copy keeps scan coverage out of the short answer", () => {
     uncertain: 7033, status: "partial", gaps: ["Shared storage"],
   }, "it")).toBe("Puoi rivedere 5 file (180,7 MB).");
 });
+
+test.each(["Move", "Delete"] as const)("switching from Copy to %s sets automatic uncertain images aside", async action => {
+  const { ask, calls, user } = workspace("en", undefined, "camera-copy");
+  const archive = registerNAS();
+  await screen.findByText("FAKE123", { selector: "strong" });
+  await ask("Copia le 2 immagini più grandi sul NAS");
+  await screen.findByText("Confirm copy");
+  const unknown = screen.getByLabelText<HTMLInputElement>(/unknown.png/);
+  expect(unknown.checked).toBe(true);
+  await user.click(screen.getByRole("button", { name: action }));
+  expect(screen.queryByText("Confirm copy")).toBeNull();
+  await screen.findByText("1 file selected");
+  expect(unknown.checked).toBe(false);
+  expect(screen.getByLabelText<HTMLInputElement>(/IMG_20240501/).checked).toBe(true);
+  expect(screen.getByText(/Uncertain images set aside \(1\)/)).toBeTruthy();
+  const review = action === "Move" ? "Review move" : "Review deletion";
+  await user.click(screen.getByRole("button", { name: review }));
+  const confirm = action === "Move" ? "Confirm move" : "Move to local trash";
+  const panel = (await screen.findByText(confirm)).closest(".transfer-actions")!;
+  expect(panel.textContent).toContain("IMG_20240501.jpg");
+  expect(panel.textContent).toContain("5 B");
+  expect(panel.textContent).not.toContain("unknown.png");
+  if (action === "Delete") await user.click(screen.getByLabelText(/I approve removal/));
+  // An individual mark restores only this exact image and revokes approval.
+  await user.click(unknown);
+  await screen.findByText("2 files selected");
+  expect(screen.queryByText(confirm)).toBeNull();
+  await user.click(screen.getByRole("button", { name: review }));
+  const updated = await screen.findByRole<HTMLButtonElement>("button", { name: confirm });
+  expect(updated.closest(".transfer-actions")!.textContent).toContain("unknown.png");
+  if (action === "Delete") expect(updated.disabled).toBe(true);
+  expect(calls).not.toContain("transfer_run");
+  expect(calls).not.toContain("delete_run");
+  expect(readdirSync(archive)).toEqual([]);
+}, 18000);
+
+test.each(["spostale", "eliminali"])("the %s follow-up checks the same exact ranked files as a direct request", async verb => {
+  const { ask, calls, user } = workspace("en", undefined, "camera-copy");
+  const archive = registerNAS();
+  await screen.findByText("FAKE123", { selector: "strong" });
+  await ask("Copia le 2 immagini più grandi");
+  await screen.findByText("2 files selected");
+  const move = verb === "spostale";
+  await ask(move ? verb + " sul NAS" : verb);
+  await user.click(await screen.findByText("Sostituisci piano"));
+  const subset = await screen.findByText("Rivedi solo i file trovati");
+  expect(subset.closest("section")!.textContent).toContain("1 file (5 byte)");
+  expect(calls).not.toContain("delete_plan");
+  expect(calls).not.toContain("transfer_plan");
+  await user.click(subset);
+  const panel = (await screen.findByText(move ? "Confirm move" : "Move to local trash")).closest(".transfer-actions")!;
+  expect(panel.textContent).toContain("IMG_20240501.jpg");
+  expect(panel.textContent).not.toMatch(/unknown.png|IMG_20240502/);
+  expect(screen.getByText("1 file selected")).toBeTruthy();
+  expect(screen.getByLabelText<HTMLInputElement>(/unknown.png/).checked).toBe(false);
+  await ask("Sì, confermo");
+  expect(calls).not.toContain("transfer_run");
+  expect(calls).not.toContain("delete_run");
+  expect(readdirSync(archive)).toEqual([]);
+}, 18000);
 
 test("a manually edited copy still asks before replacing the draft", async () => {
   const { ask, calls, user } = workspace("en", undefined, "camera-copy");
@@ -1606,6 +1804,9 @@ test("copy to a network folder uses the manual selection and leaves the other fi
   await user.click(await screen.findByLabelText(/IMG_20230101/));
   await screen.findByText("1 file selected");
   await ask("Copia sul disco di rete");
+  expect(await screen.findByText("Visibili (4)")).toBeTruthy();
+  expect(calls).not.toContain("transfer_plan");
+  await user.click(await screen.findByRole("button", { name: "Selezionati (1)" }));
   await user.click(await screen.findByText("Choose folder for disco di rete"));
   await user.click(await screen.findByRole("button", { name: "Review copy" }));
   const review = (await screen.findByText("Confirm copy")).closest(".transfer-actions")!;
@@ -1657,3 +1858,445 @@ test.each([false, true])("a month-specific copy uses only that month with previo
   expect(calls).not.toContain("transfer_run");
   expect(readdirSync(resolve(home!, "NAS"))).toEqual([]);
 }, 18000);
+
+describe("structured request replay", () => {
+  const review = JSON.parse(readFileSync(resolve(plugin, "tests/fixtures/structured-requests/review.json"), "utf8"));
+  const names = () => Array.from(document.querySelectorAll(".file-entry strong"), entry => entry.textContent);
+  const ready = () => screen.findByText("FAKE123", { selector: "strong" });
+
+  test.each(["pending", "failed"] as const)("PDF lookup when storage is %s", async storage => {
+    const { ask, calls, user } = workspace("en", undefined, "formats", { storage });
+    await ready();
+    await user.click(screen.getByRole("button", { name: "Storage" }));
+    await screen.findByText(storage === "failed" ? /Could not measure storage/ : /Measuring storage/);
+    await ask(review.pdf.it[0].toLowerCase());
+    await screen.findByText("Ho trovato 2 PDF (200 byte).");
+    expect(names().sort()).toEqual(["Trip.PDF", "Trip.pdf"]);
+    expect(screen.getByLabelText("Active filters").textContent).toBe(".pdf");
+    expect(screen.queryByText("Continue with ChatGPT")).toBeNull();
+    expect(calls).toContain("scan_files");
+    expect(calls).not.toContain("edit_selection");
+  }, 12000);
+
+  test.each(["Files", "Overview"])("copy a manual mark from %s", async tab => {
+    const { ask, calls, user } = workspace("en", undefined, "combined");
+    await ready();
+    await user.click(screen.getByRole("button", { name: "Files" }));
+    await user.click(await screen.findByLabelText(/IMG_20230101/));
+    await screen.findByText("1 file selected");
+    if (tab === "Overview") await user.click(screen.getByRole("button", { name: tab }));
+    await ask("Quanto spazio occupano i file selezionati?");
+    await screen.findByText("La selezione contiene 1 file (7 byte).");
+    expect(screen.getByRole("heading", { name: tab })).toBeTruthy();
+    expect(calls.filter(action => action === "scan_files" || action === "edit_selection"))
+      .toEqual(["scan_files", "edit_selection"]);
+    await ask("Copia sul PC");
+    const selected = await screen.findByRole("button", { name: "Selezionati (1)" });
+    expect(screen.getByRole("button", { name: "Visibili (4)" })).toBeTruthy();
+    expect(calls).not.toContain("transfer_plan");
+    await user.click(selected);
+    await user.click(await screen.findByText("Choose folder for PC"));
+    await user.click(await screen.findByRole("button", { name: "Review copy" }));
+    const panel = (await screen.findByText("Confirm copy")).closest(".transfer-actions")!;
+    expect(panel.querySelectorAll("li")).toHaveLength(1);
+    expect(panel.textContent).toContain("IMG_20230101");
+    expect(calls).not.toContain("transfer_run");
+  }, 15000);
+
+  test("a free-space poll preserves a valid pending file reply", async () => {
+    let finish!: (value: unknown) => void;
+    const online = vi.fn().mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
+    const state = { free: 500 };
+    const { ask, user, calls } = workspace("en", online, "structured", state);
+    await ready();
+    await user.click(screen.getByText("Connect assistant"));
+    await user.click(screen.getByText("Continue with ChatGPT"));
+    await ask("Show videos sorted by size, first five");
+    await waitFor(() => expect(online).toHaveBeenCalledTimes(1));
+    const polls = () => calls.filter(c => c === "connection").length;
+    const before = polls();
+    state.free = 501;
+    await waitFor(() => expect(polls()).toBeGreaterThan(before), { timeout: 5000 });
+    const expected = review.largest.expected;
+    await act(async () => finish({
+      provider: "codex", billing: "plan", status: "proposed",
+      proposal: { action: expected.action, criteria: expected.criteria },
+      usage: { input_tokens: 2, output_tokens: 1, total_tokens: 3 },
+    }));
+    await waitFor(() => expect(names()).toEqual(expected.files.map((path: string) => path.split("/").pop())));
+    expect(screen.getByText("5 files · 367 B")).toBeTruthy();
+    expect(calls).not.toContain("edit_selection");
+  }, 15000);
+
+  test("changing copy to move omits the uncertain image from review", async () => {
+    const { ask, user, calls } = workspace("en", undefined, "camera-copy");
+    await ready();
+    await ask("Copia le 2 immagini più grandi");
+    await screen.findByText("2 files selected");
+    expect(screen.getByLabelText<HTMLInputElement>(/unknown.png/).checked).toBe(true);
+    await user.click(screen.getByRole("button", { name: "Move" }));
+    await screen.findByText("1 file selected");
+    await user.click(screen.getByRole("button", { name: "Choose folder" }));
+    await user.click(await screen.findByRole("button", { name: "Review move" }));
+    const panel = (await screen.findByText("Confirm move")).closest(".transfer-actions")!;
+    expect(panel.textContent).toContain("IMG_20240501.jpg");
+    expect(panel.textContent).not.toContain("unknown.png");
+    expect(calls).not.toContain("transfer_run");
+  }, 15000);
+
+  test("an inclusive video total takes precedence over dated capacity history", async () => {
+    const { ask, calls } = workspace("en", undefined, "structured");
+    await ready();
+    await ask("Quanto spazio occupano i video dal 2024-01-01 al 2024-01-02?");
+    await screen.findByText(/In totale, 2 file occupano 101 byte.*Scansione parziale/);
+    expect(screen.queryByText(/Nessuna misura salvata/)).toBeNull();
+    expect(calls).toContain("scan_files");
+    expect(calls).not.toContain("edit_selection");
+  }, 12000);
+});
+
+function checkVideoRanking(paths: string[]) {
+  const inventory: { path: string; id: string }[] = JSON.parse(
+    cli(["--serial=FAKE123", "files", "scan"], undefined, "structured")).data.files;
+  const ids = paths.map(path => inventory.find(file => file.path === path)!.id);
+  expect(Array.from(document.querySelectorAll(".file-entry"), node => node.getAttribute("data-file-id"))).toEqual(ids);
+  expect(screen.getByLabelText("Active filters").textContent).toMatch(/Videos.*Largest files · 5/);
+  expect(document.querySelectorAll(".file-mark:checked")).toHaveLength(0);
+}
+
+test.each(["it", "en"] as const)("host candidate displays the same verified video ranking without sharing or marking (%s)", async language => {
+  const turn = JSON.parse(readFileSync(resolve(plugin, "tests/fixtures/structured-requests/ranking.json"), "utf8"));
+  const expected = JSON.parse(readFileSync(resolve(plugin, "tests/fixtures/structured-requests/review.json"), "utf8")).largest.expected;
+  const { ask, calls } = workspace("en", undefined, "structured");
+  await screen.findByText("FAKE123", { selector: "strong" });
+  // Supply a single interpretation from the host, retaining the original UI question.
+  const submit = bridge.requestAssistant;
+  const host = vi.spyOn(bridge, "requestAssistant").mockImplementationOnce((provider, billing, key, request, id) => {
+    if (request.action !== "propose") throw new Error("expected a file question");
+    return submit(provider, billing, key, {
+      action: "candidate", serial: request.report.serial, question: request.question, candidate: turn.candidate,
+    }, id);
+  });
+  try {
+    const finish = measureRequest();
+    await ask(language === "en" ? turn.question : "Mostrami i cinque video più grandi");
+    await screen.findByText("5 files · 367 B");
+    checkVideoRanking(expected.files);
+    expect(calls.filter(command => command === "assistant_request")).toHaveLength(1);
+    expect(calls).not.toContain("edit_selection");
+    expect(screen.getByText(language === "en" ? /I found 5 files .*Partial scan/ : /Ho trovato 5 file .*Scansione parziale/)).toBeTruthy();
+    const metrics = finish();
+    expect(metrics.clicks).toBe(0);
+    console.info("Host ranking", language, metrics);
+    const result = await host.mock.results[0].value;
+    expect(() => bridge.measuredView(result, "FAKE456")).toThrow("malformed");
+    expect(() => bridge.measuredView({ ...result, shared: { question: turn.question } }, "FAKE123")).toThrow("malformed");
+  } finally {
+    host.mockRestore();
+  }
+}, 12000);
+
+test("a clicked action, typed correction and year keep the same local transfer", async () => {
+  const { ask, calls, user } = workspace("en", undefined, "calendar");
+  await screen.findByText("FAKE123", { selector: "strong" });
+  await ask("Mi porti sul computer le foto di novembre?");
+  await screen.findByRole("button", { name: "Copia" });
+  await user.click(screen.getByRole("button", { name: "Sposta" }));
+  await screen.findByText("Di quale anno?");
+  await ask("No, copia");
+  await screen.findByText("Di quale anno?");
+  expect(calls).not.toContain("scan_files");
+  expect(calls).not.toContain("transfer_plan");
+  await ask("2026");
+  await screen.findByText("2 files selected");
+  await waitFor(() => expect(screen.getByRole("button", { name: "Copy" }).getAttribute("aria-pressed")).toBe("true"));
+  expect(screen.getByLabelText<HTMLInputElement>(/IMG_20261101/).checked).toBe(true);
+  expect(screen.getByLabelText<HTMLInputElement>(/IMG_20261130/).checked).toBe(true);
+  expect(screen.queryByLabelText(/IMG_20261031|IMG_20261201|VID_20261115/)).toBeNull();
+  expect(calls).not.toContain("transfer_run");
+}, 16000);
+
+test("a fresh search discards pending action and year choices", async () => {
+  const { ask, calls, user } = workspace("en", undefined, "calendar");
+  await screen.findByText("FAKE123", { selector: "strong" });
+  await ask("Bring November photos to the PC");
+  await screen.findByText("Copy or move the files?");
+  await ask("Move");
+  await screen.findByText("Which year?");
+  await ask("Show videos");
+  await screen.findByLabelText(/VID_20261115/);
+  expect(screen.queryByText("Which year?")).toBeNull();
+  await user.click(screen.getByLabelText(/VID_20261115/));
+  await screen.findByText("1 file selected");
+  expect(calls).not.toContain("transfer_plan");
+  expect(calls).not.toContain("transfer_run");
+}, 12000);
+
+test("a novel file type needs an editable local meaning choice before any scan", async () => {
+  const question = "Show the five largest dreamreel files";
+  const { candidate } = JSON.parse(readFileSync(resolve(plugin, "tests/fixtures/structured-requests/ranking.json"), "utf8"));
+  const expected = JSON.parse(readFileSync(resolve(plugin, "tests/fixtures/structured-requests/review.json"), "utf8")).largest.expected;
+  const online = vi.fn(async () => {
+    // Use the real plugin to bind an unverified reading to the original words.
+    const { interpretation } = JSON.parse(cli(["--serial=FAKE123", "assistant", "propose"],
+      { question, candidate }, "structured")).data;
+    return { status: "clarify", reason: "unverified_meaning", provider: "codex", billing: "plan",
+      interpretation, shared: { question }, usage: { input_tokens: 3, output_tokens: 2, total_tokens: 5 } };
+  });
+  const { ask, calls, user } = workspace("en", online, "structured");
+  await screen.findByText("FAKE123", { selector: "strong" });
+  await user.click(screen.getByText("Connect assistant"));
+  await user.click(screen.getByText("Continue with ChatGPT"));
+  await ask(question);
+  await screen.findByText(/Use only these filters.*Videos.*Largest files.*5/);
+  expect(screen.getByDisplayValue(question)).toBeTruthy();
+  expect(calls).not.toContain("scan_files");
+  await user.type(screen.getByDisplayValue(question), " from 2024");
+  expect(screen.queryByText(/Use only these filters/)).toBeNull();
+  expect(calls).not.toContain("scan_files");
+  await ask(question);
+  await user.click(await screen.findByRole("button", { name: "Show files" }));
+  await screen.findByText("5 files · 367 B");
+  expect(Array.from(document.querySelectorAll(".file-entry strong"), node => node.textContent))
+    .toEqual(expected.files.map((path: string) => path.split("/").pop()));
+  expect(online).toHaveBeenCalledTimes(2);
+  expect(calls).not.toContain("edit_selection");
+  expect(calls).not.toContain("transfer_plan");
+  expect(calls).not.toContain("assistant_phrases");
+  await user.click(screen.getByRole("button", { name: "Conversations" }));
+  await user.click(screen.getByText("Saved phrases"));
+  await waitFor(() => expect(screen.getByLabelText<HTMLInputElement>("Phrase").value).toBe(question));
+  await user.click(screen.getByText("Review meaning"));
+  await user.click(await screen.findByText("This is what I mean"));
+  expect(readdirSync(home!)).not.toContain("phrases");
+  await user.click(screen.getByText("Remember phrase"));
+  await screen.findByText("show the five largest … files");
+  expect(calls.filter(command => command === "scan_files")).toHaveLength(1);
+  expect(online).toHaveBeenCalledTimes(2);
+}, 20000);
+
+function scriptedProvider(provider: string, billing: string) {
+  return async (request: unknown) => JSON.parse(execFileSync("python3",
+    [resolve(plugin, "tests/fixtures/bridge/assisted.py"), provider, billing], {
+      env: { ...process.env, MOBILE_OPTIMIZER_HOME: home },
+      input: JSON.stringify(request), encoding: "utf8", stdio: "pipe",
+    })).data;
+}
+
+describe.each(["it", "en"] as const)("ranking replay in %s", language => {
+  const fixtures = resolve(plugin, "tests/fixtures/structured-requests");
+  const expected = JSON.parse(readFileSync(resolve(fixtures, "review.json"), "utf8")).largest.expected;
+  const local = JSON.parse(readFileSync(resolve(fixtures, "holdout.json"), "utf8")).largest[language][0];
+  const novel = language === "en" ? "Show the five bulkiest videos" : "Mostrami i cinque video più voluminosi";
+
+  test.each([["offline", ""], ["codex", "plan"], ["codex", "api"], ["claude", "api"]])("%s %s", async (provider, billing) => {
+    const online = vi.fn(scriptedProvider(provider, billing));
+    const { ask, calls, user } = workspace("en", online, "structured");
+    await screen.findByText("FAKE123", { selector: "strong" });
+    if (billing) {
+      await user.click(screen.getByText("Connect assistant"));
+      if (billing === "api") {
+        await user.selectOptions(screen.getByLabelText("Provider"), provider);
+        await user.selectOptions(screen.getByLabelText("Billing"), billing);
+        await user.type(screen.getByLabelText("Personal API key"), "invented");
+        await user.click(screen.getByText("Use key for this session"));
+      } else {
+        await user.click(screen.getByText("Continue with ChatGPT"));
+      }
+    }
+    const finish = billing ? measureRequest("1", "19") : measureRequest();
+    await ask(billing ? novel : local);
+    if (billing) {
+      await screen.findByText(novel, { selector: ".disclosure-question" });
+      expect(calls).not.toContain("scan_files");
+      await user.click(screen.getByRole("button", { name: language === "it" ? "Invia una volta" : "Send once" }));
+    }
+    await screen.findByText("5 files · 367 B");
+    checkVideoRanking(expected.files);
+    expect(calls.some(c => /edit_selection|transfer_plan|transfer_run|delete_/.test(c))).toBe(false);
+    expect(online).toHaveBeenCalledTimes(billing ? 2 : 0); // Disclosure preview and consent.
+    const metrics = finish();
+    expect(metrics.clicks).toBe(billing ? 1 : 0);
+    console.info("Ranking", language, provider, billing, metrics);
+  }, 15000);
+});
+
+describe("assisted transfer", () => {
+  const question = "Copy the two heaviest images to NAS";
+  const scripted = scriptedProvider("codex", "plan");
+
+  test("discloses only filters and rebinds locally before preparing the exact copy", async () => {
+    const online = vi.fn(scripted);
+    const { ask, calls, user } = workspace("en", online, "camera-copy");
+    const archive = registerNAS();
+    await screen.findByText("FAKE123", { selector: "strong" });
+    await user.click(screen.getByText("Connect assistant"));
+    await user.click(screen.getByText("Continue with ChatGPT"));
+    await ask(question);
+    const preview = await screen.findByText("the two heaviest images", { selector: ".disclosure-question" });
+    expect(preview.closest("section")!.textContent).not.toMatch(/Copy|NAS|FAKE123/);
+    expect(calls).not.toContain("scan_files");
+    await user.click(screen.getByRole("button", { name: "Send once" }));
+    const panel = (await screen.findByText("Confirm copy")).closest(".transfer-actions")!;
+    expect(panel.textContent).toContain("unknown.png");
+    expect(panel.textContent).toContain("IMG_20240501.jpg");
+    expect(panel.textContent).toContain("11 B");
+    expect(online).toHaveBeenCalledTimes(2);
+    expect(calls.filter(c => c === "assistant_request")).toHaveLength(4); // Connect, preview, dispatch, offline.
+    expect(calls).not.toContain("transfer_run");
+    expect(calls).not.toContain("delete_run");
+    expect(readdirSync(archive)).toEqual([]);
+  }, 15000);
+
+  test("a local operation choice survives the provider preview", async () => {
+    const { ask, calls, user } = workspace("en", scripted, "camera-copy");
+    const archive = registerNAS();
+    await screen.findByText("FAKE123", { selector: "strong" });
+    await user.click(screen.getByText("Connect assistant"));
+    await user.click(screen.getByText("Continue with ChatGPT"));
+    await ask(question.replace("Copy", "Transfer"));
+    await user.click(await screen.findByRole("button", { name: "Copy" }));
+    expect(calls).not.toContain("scan_files");
+    await user.click(await screen.findByRole("button", { name: "Send once" }));
+    await screen.findByText("Confirm copy");
+    expect(calls).not.toContain("transfer_run");
+    expect(readdirSync(archive)).toEqual([]);
+  }, 15000);
+
+  test.each(["offline", "declined"])("offers unsubmitted editable filters when %s", async mode => {
+    const online = vi.fn(scripted);
+    const { ask, calls, user } = workspace("en", online, "camera-copy");
+    await screen.findByText("FAKE123", { selector: "strong" });
+    if (mode === "declined") {
+      await user.click(screen.getByText("Connect assistant"));
+      await user.click(screen.getByText("Continue with ChatGPT"));
+    }
+    await ask(question);
+    if (mode === "declined") await user.click(await screen.findByText("Don’t send"));
+    expect(screen.getByDisplayValue(question)).toBeTruthy();
+    expect(calls).not.toContain("scan_files");
+    await user.click(await screen.findByRole("button", { name: /Edit filters.*Images.*Largest files.*2/ }));
+    const select = await screen.findByLabelText<HTMLSelectElement>("Category");
+    expect(select.value).toBe("image");
+    expect(select.closest("details")?.open).toBe(true);
+    expect(screen.getByLabelText<HTMLInputElement>("How many").value).toBe("2");
+    expect(calls).not.toContain("edit_selection");
+    expect(calls).not.toContain("filter_files");
+    expect(calls).not.toContain("transfer_plan");
+    expect(online).toHaveBeenCalledTimes(mode === "declined" ? 1 : 0);
+  }, 12000);
+});
+
+test("yearly file totals keep their scope, scan time and marks independently of saved capacity", async () => {
+  const { ask, calls } = workspace("en", undefined, "history");
+  await screen.findByText("FAKE123", { selector: "strong" });
+  await ask("Select screenshots");
+  const file = await screen.findByLabelText<HTMLInputElement>(/Example.png/);
+  await waitFor(() => expect(file.checked).toBe(true));
+  await ask("How much space will videos from 2025 use?");
+  await screen.findByText(/In total, 0 files use 0 bytes.*2025-01-01 – 2025-12-31.*Scanned at /);
+  await ask("Quanti GB occupano le foto del 2024?");
+  await screen.findByText(/In totale, 4 file occupano 40 byte.*2024-01-01 – 2024-12-31.*Scansione del /);
+  await ask("Quanto spazio libero avevo ieri?");
+  await screen.findByText(/Nessuna misura salvata/);
+  expect(file.checked).toBe(true);
+  expect(calls.filter(action => action === "scan_files")).toHaveLength(1);
+  expect(calls.filter(action => action === "edit_selection")).toHaveLength(1);
+  expect(calls.filter(action => action === "assistant_request")).toHaveLength(3);
+}, 15000);
+
+test.each(["it", "en"] as const)("videos to photos to PDFs and copy them across tabs in %s", async locale => {
+  const it = locale === "it";
+  const online = vi.fn();
+  const { ask, calls, user } = workspace(locale, online, "formats", { dark: it });
+  expect(document.documentElement.dataset.theme).toBe(it ? "dark" : "light");
+  const overview = () => user.click(screen.getByRole("button", { name: it ? "Panoramica" : "Overview" }));
+  const rows = () => Array.from(document.querySelectorAll(".file-entry"), entry => entry.getAttribute("data-file-id"));
+  const marked = () => Array.from(document.querySelectorAll(".file-mark:checked + .file-entry"), entry => entry.getAttribute("data-file-id"));
+  const chips = () => screen.getByLabelText(it ? "Filtri attivi" : "Active filters");
+  const heading = () => document.querySelector(".file-request q")?.textContent;
+  await screen.findByText("FAKE123", { selector: "strong" });
+  await ask(it ? "Mostrami i 5 video più grandi" : "Show the 5 largest videos");
+  await user.click(await screen.findByLabelText(/VID_unknown.mp4/));
+  expect(marked()).toHaveLength(1);
+  await overview();
+  await ask(it ? "Mostrami le ultime 5 foto" : "Show the latest 5 photos");
+  await user.click(await screen.findByLabelText(/photo_1.jpg/));
+  expect(document.querySelectorAll(".file-grid .file-entry")).toHaveLength(5);
+  expect(chips().textContent).toContain(it ? "Più recenti · 5" : "Most recent · 5");
+  expect(marked()).toEqual([rows()[1]]);
+  const pdf = it ? "Ci sono dei PDF?" : "Are there any PDFs?";
+  await ask(pdf);
+  await screen.findByText(it ? "Ho trovato 2 PDF (200 byte)." : "I found 2 PDFs (200 bytes).");
+  const ids = JSON.parse(cli(["--serial=FAKE123", "files", "scan", "--extension", "pdf"], undefined, "formats"))
+    .data.files.map((file: { id: string }) => file.id);
+  expect(heading()).toBe(pdf);
+  expect(chips().textContent).toBe(".pdf");
+  expect(rows()).toEqual(ids);
+  expect(marked()).toEqual([]);
+  expect(document.querySelector(".file-grid")).toBeNull();
+  await user.click(document.querySelector<HTMLButtonElement>(".file-entry")!);
+  await user.keyboard("{ArrowDown}");
+  expect(document.activeElement?.getAttribute("data-file-id")).toBe(ids[1]);
+  expect(screen.getByText(it ? "Apri PDF" : "Open PDF")).toBeTruthy();
+  await ask(pdf);
+  expect(screen.queryByText(it ? "Apri PDF" : "Open PDF")).toBeNull();
+  expect(document.querySelector(".file-entry[aria-current]")?.getAttribute("data-file-id")).toBe(ids[0]);
+  await overview();
+  const copy = it ? "Copiali" : "Copy them";
+  await ask(copy);
+  await screen.findByText(it ? "Scegli cartella" : "Choose folder");
+  expect(heading()).toBe(copy);
+  expect(rows()).toEqual(ids);
+  expect(marked()).toEqual(ids);
+  expect(screen.getByRole("button", { name: it ? "Copia" : "Copy" }).getAttribute("aria-pressed")).toBe("true");
+  expect(calls.filter(action => action === "scan_files")).toHaveLength(1);
+  expect(calls.filter(action => /transfer_plan|transfer_run|delete_/.test(action))).toEqual([]);
+  expect(online).not.toHaveBeenCalled();
+}, 20000);
+
+test("failed initial scan explains the cause without reporting zero matches", async () => {
+  const { ask, calls } = workspace("en", undefined, "offline");
+  await screen.findByText("FAKE123", { selector: "strong" });
+  await ask("Mostra i video");
+  expect((await screen.findByRole("alert")).textContent).toContain("Telefono disconnesso");
+  expect(screen.queryByText("No files found")).toBeNull();
+  expect(calls).not.toContain("filter_files");
+});
+
+test("failed rescan retains the last results and manual checks", async () => {
+  const { ask, calls, user, changeFiles } = workspace("it", undefined, "partial");
+  await screen.findByText("FAKE123", { selector: "strong" });
+  await ask("Mostra i video");
+  await user.click(await screen.findByLabelText(/Found.mp4/));
+  await ask("Sposta tutti i video");
+  const prompt = await screen.findByRole("alert");
+  expect(prompt.textContent).toContain("accesso negato");
+  changeFiles("offline");
+  await user.click(prompt.querySelectorAll("button")[1]);
+  await screen.findByText(/Telefono disconnesso/);
+  expect(screen.getByText("Risultati precedenti").parentElement?.textContent).toContain("Mostra i video");
+  expect(screen.getByLabelText<HTMLInputElement>(/Found.mp4/).checked).toBe(true);
+  expect(calls).not.toContain("transfer_plan");
+});
+
+test.each(["clarification", "error", "selection"])("late filter cannot replace a newer %s", async outcome => {
+  let release!: () => void;
+  const delay: { filter?: Promise<void> } = {};
+  const { ask, calls } = workspace("en", undefined, "formats", delay);
+  await screen.findByText("FAKE123", { selector: "strong" });
+  await ask("Are there any PDFs?");
+  await screen.findByText("I found 2 PDFs (200 bytes).");
+  delay.filter = new Promise<void>(resolve => { release = resolve; });
+  await ask("Show videos");
+  await screen.findByText("Finding matching files…");
+  delay.filter = undefined;
+  await ask(outcome === "clarification" ? "Bring November photos to the PC" :
+    outcome === "error" ? "What next?" : "Select them");
+  await act(async () => release());
+  if (outcome === "clarification") expect(screen.getByText("Copy or move the files?")).toBeTruthy();
+  if (outcome === "error") expect(screen.getByText("Previous results")).toBeTruthy();
+  expect(screen.getByLabelText("Active filters").textContent).toContain(".pdf");
+  expect(document.querySelectorAll(".file-mark:checked")).toHaveLength(outcome === "selection" ? 2 : 0);
+  expect(calls.filter(action => /transfer_|delete_/.test(action) && action !== "transfer_pending")).toEqual([]);
+}, 12000);

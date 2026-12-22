@@ -68,13 +68,13 @@ class Budget:
         if self.corrected:
             return "correction"
 
-    def dispatch(self, prompt, send):
+    def dispatch(self, prompt, send, *, schema_bytes=0):
         reason = self.exhausted()
         if reason:
             raise BudgetLimit(reason)
         # Reserve one token per UTF-8 byte plus message framing. Include the
         # whole output allowance until final provider counts replace it.
-        context = len(prompt.encode()) + 64
+        context = len(prompt.encode()) + schema_bytes + 64
         output = min(1024, self.token_limit - self.tokens - context)
         if output < 16:
             raise BudgetLimit("tokens")
@@ -94,6 +94,12 @@ class Budget:
             elapsed = math.ceil((monotonic() - start) * 1000)
             self.wait_ms = min(WAIT_MS, self.wait_ms + elapsed)
 
+        if answer.get("dispatched") is False:
+            # A local sign-in or model lookup failed before any inference.
+            self.tokens -= reserved
+            self.calls -= 1
+            self.correcting, self.corrected = self.corrected, False
+            return answer, None
         counts = answer.get("usage") or {}
         measured = usage(
             counts.get("input_tokens"),

@@ -7,6 +7,7 @@ import os
 import signal
 import sys
 import threading
+from datetime import datetime, timezone
 
 from mobopt import combined, preview, selection
 from mobopt.android import browser, file_dates
@@ -122,22 +123,29 @@ def filtered_snapshot(request: dict, expected_serial: str | None) -> Report:
                         )
                     candidates[entry["id"]][key + "_ms"] = stamp
     alternatives = Alternatives(criteria)
+    initial = criteria.before_ranking()
+    deferred = set()
     matching, uncertain = [], []
     dates = {}
     for identity, file in candidates.items():
         classified = classify(file["path"], captured=bool(file.get("captured_ms")))
-        match, evidence = file_dates.evaluate(criteria, file, classified)
+        match, evidence = file_dates.evaluate(initial, file, classified)
         alternatives.consider(match, file, classified)
         if evidence:
             dates[identity] = evidence
             file["date"] = evidence
         if match == "match":
             matching.append(identity)
+            if initial is not criteria and "photo" in classified["uncertain"]:
+                deferred.add(identity)
         elif match == "uncertain":
             uncertain.append(identity)
     if criteria.limit:
         matching.sort(key=lambda identity: criteria.rank(candidates[identity]))
         matching = matching[: criteria.limit]
+        if deferred:
+            uncertain.extend(identity for identity in matching if identity in deferred)
+            matching = [identity for identity in matching if identity not in deferred]
     totals = MatchTotals(criteria.extensions)
     for identity in matching:
         totals.add(candidates[identity])
@@ -212,6 +220,9 @@ def run(args) -> int:
         emit = (lambda data: event("batch", data)) if args.stream else None
         report = browser.scan(
             device, emit, criteria if criteria != Criteria() else None
+        )
+        report.data["measured_at"] = datetime.now(timezone.utc).isoformat(
+            timespec="seconds"
         )
     except (OptimizerError, KeyboardInterrupt) as problem:
         cancelled = isinstance(problem, KeyboardInterrupt)
