@@ -84,7 +84,7 @@ export interface AssistantResult {
   requested_model?: string;
   version?: 1;
   reason?: "ready" | "invalid_candidate" | "unverified_meaning" | "unsupported" | "device_unavailable" | "result_limit"
-    | "incomplete" | "incompatible" | "unfamiliar" | "unrelated" | "ambiguous";
+    | "incomplete" | "incompatible" | "unfamiliar" | "unrelated" | "ambiguous" | "typo";
   previous_question?: string;
   missing?: "year" | "action" | "limit";
   response_language?: "it" | "en";

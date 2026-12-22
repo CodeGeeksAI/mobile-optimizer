@@ -45,7 +45,7 @@ export function SessionButton({ language }: { language: Language }) {
   const session = useOperatorSession();
   if (!session) return null;
   const t = copy[language];
-  return <section className="operator-controls">
+  return <section className={session.operator ? "operator-controls" : "operator-controls surface-card"}>
     <strong>{t.title}</strong>
     {!session.operator && <small>{t.detail}</small>}
     <button className="primary" onClick={() => session.change(session.operator ? "end" : "begin")}>
@@ -104,7 +104,7 @@ export function OperatorSession({ children }: { children: ReactNode }) {
     </Context.Provider>;
   }
   return <main className="operator-screen">
-    <section>
+    <section className="surface-card">
       {mode === "busy" ? <p role="status">{t.busy}</p> : <>
         <h1>{t.title}</h1>
         {mode === "error" ? <>

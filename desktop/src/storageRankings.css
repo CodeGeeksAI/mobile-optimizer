@@ -1,0 +1,109 @@
+.storage-rankings { container: storage-rankings / inline-size; }
+
+.storage-rankings table {
+  table-layout: fixed;
+  width: 100%;
+  margin-top: 12px;
+  border-collapse: collapse;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+
+.storage-rankings th,
+.storage-rankings td {
+  padding: 8px 10px 8px 0;
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+}
+
+.storage-rankings th {
+  color: var(--muted);
+  font-weight: 600;
+}
+
+.storage-rankings tbody tr:last-child td {
+  border-bottom: 0;
+  padding-bottom: 0;
+}
+
+.storage-rankings th.storage-ranking-number,
+.storage-rankings td.storage-ranking-number {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.storage-rankings td.storage-ranking-number {
+  white-space: nowrap;
+}
+
+.storage-rankings th:last-child,
+.storage-rankings td:last-child {
+  padding-right: 0;
+}
+
+.storage-rankings .storage-ranking-count { width: 16%; }
+.storage-rankings .storage-ranking-bytes { width: 36%; }
+.storage-rankings .storage-largest-type { width: 18%; }
+.storage-rankings .storage-largest-date { width: 21%; }
+.storage-rankings .storage-largest-bytes { width: 6rem; }
+
+.storage-rankings table time {
+  color: inherit;
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+}
+
+.storage-ranking-label,
+.storage-ranking-size {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.storage-ranking-size {
+  justify-content: flex-end;
+}
+
+.storage-ranking-size > :last-child {
+  min-width: 5rem;
+}
+
+.storage-rankings tr[data-tone] { --ranking-color: var(--muted); }
+.storage-rankings tr[data-tone="blue"] { --ranking-color: var(--category-blue); }
+.storage-rankings tr[data-tone="violet"] { --ranking-color: var(--category-violet); }
+.storage-rankings tr[data-tone="amber"] { --ranking-color: var(--category-amber); }
+.storage-rankings tr[data-tone="teal"] { --ranking-color: var(--category-teal); }
+
+.storage-ranking-icon {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 27px;
+  height: 27px;
+  border-radius: 7px;
+  color: var(--ranking-color);
+  background: color-mix(in srgb, var(--ranking-color) 12%, var(--storage-card));
+}
+
+.storage-ranking-bar {
+  flex: 1 1 152px;
+  max-width: 152px;
+  min-width: 0;
+  height: 7px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--ranking-color) 12%, var(--storage-card));
+}
+
+.storage-ranking-bar > span {
+  display: block;
+  min-width: 1px;
+  height: 100%;
+  border-radius: inherit;
+  background: color-mix(in srgb, var(--ranking-color) 72%, var(--storage-card));
+}
+
+@container storage-rankings (max-width: 420px) {
+  .storage-ranking-bar { display: none; }
+  .storage-rankings .storage-ranking-count { width: 22%; }
+  .storage-rankings .storage-ranking-bytes { width: 6rem; }
+}

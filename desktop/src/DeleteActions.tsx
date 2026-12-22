@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { FolderOpen, ShieldCheck, TriangleAlert } from "lucide-react";
-import { size, type Language } from "./i18n";
+import { fileCount, size, type Language } from "./i18n";
 import type { FileIdentity, FileSelection } from "./useSelection";
 import { usePlanStage, type PlanListener } from "./useGoals";
 import { chooseFolder } from "./transferBridge";
@@ -32,7 +32,7 @@ export const deletionLabels = {
     retained: "Original retained", uncertain: "Removal unconfirmed", outstanding: "Outstanding",
     observed: "Measured change in free space", unknown: "Unavailable", incomplete: "Deletion incomplete",
     approve: "I approve removal of these files, including media.", confirm: "Move to local trash",
-    cancel: "Cancel", close: "Done", files: "files", free: "Free on computer", working: "Checking files…",
+    cancel: "Cancel", close: "Done", free: "Free on computer", working: "Checking files…",
     failure: "Check the phone and trash folder, then review again.", results: "Deletion results",
   },
   it: {
@@ -47,7 +47,7 @@ export const deletionLabels = {
     retained: "Originale conservato", uncertain: "Rimozione non confermata", outstanding: "Da completare",
     observed: "Variazione misurata dello spazio libero", unknown: "Non disponibile", incomplete: "Eliminazione incompleta",
     approve: "Approvo la rimozione di questi file, inclusi quelli multimediali.", confirm: "Sposta nel cestino locale",
-    cancel: "Annulla", close: "Fine", files: "file", free: "Spazio libero sul computer", working: "Verifica dei file…",
+    cancel: "Annulla", close: "Fine", free: "Spazio libero sul computer", working: "Verifica dei file…",
     failure: "Controlla il telefono e la cartella del cestino, poi rivedi il piano.", results: "Esito dell’eliminazione",
   },
 };
@@ -62,7 +62,7 @@ export function DeletionSummary({ language, report }: { language: Language; repo
   const preview = report.status === "preview";
   const blocked = trashBlocked(report);
   return <>
-      <strong>{report.count.toLocaleString(language)} {t.files} · {size(report.bytes, language)}</strong>
+      <strong>{fileCount(report.count, language)} · {size(report.bytes, language)}</strong>
       {report.retention_days && <small>{t.retention} · {report.retention_days === "manual" ? t.manual : report.retention_days + " " + t.days}</small>}
       {!permanent && report.free_bytes !== null && <small>{t.free} · {size(report.free_bytes, language)}</small>}
       {blocked && <small role="alert">{report.free_bytes === null ? t.unavailable : t.full}</small>}

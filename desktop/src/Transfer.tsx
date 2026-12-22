@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Copy, FolderInput, FolderOpen, ShieldCheck, Trash2 } from "lucide-react";
-import { size, type Language } from "./i18n";
+import { fileCount, size, type Language } from "./i18n";
 import type { FileSelection } from "./useSelection";
 import type { FileProposal } from "./assistantBridge";
 import { usePlanStage, type PlanListener } from "./useGoals";
@@ -24,7 +24,7 @@ export const transferLabels = {
     warning: "Remove each original only after verifying its copy, even when an identical copy already exists.",
     removed: "Removed from phone", retained: "Original retained", uncertain: "Removal unconfirmed",
     refused: "Removal refused", freeAfter: "Free on phone now", observed: "Measured change", unknown: "Unavailable",
-    keep: "All originals stay on the phone. Copy frees 0 B.",
+    keep: "All originals stay on the phone. Copy frees 0\u00a0B.",
     chooseNamed: "Choose folder for", saveNamed: (name: string) => `Save as ${name} and review copy`,
     folder: "Choose folder", remember: "Remember for this phone", forget: "Forget saved folder",
     named: "Named destination", of: "of", useSaved: "Use saved folder",
@@ -35,7 +35,7 @@ export const transferLabels = {
     saved: "Saved on this computer", once: "Only this time", available: "available",
     removedDisk: "Saved folder unavailable. Reconnect it or choose another folder.",
     failed: "Check the phone and destination, then review again.", working: "Checking files…",
-    files: "files", phone: "Phone", progress: "Transferring…", complete: "Transfer results",
+    phone: "Phone", progress: "Transferring…", complete: "Transfer results",
     paused: "Transfer paused", close: "Done", fullWarning: "The copies may not fit in this folder.",
     incomplete: "Transfer incomplete", copiedBytes: "Verified new copies",
     ready: "Ready", changed: "Changed · skipped", missing: "Missing", copied: "Copied and verified",
@@ -55,7 +55,7 @@ export const transferLabels = {
     warning: "Rimuovi ogni originale solo dopo la verifica della copia, anche se una copia identica era già presente.",
     removed: "Rimosso dal telefono", retained: "Originale conservato", uncertain: "Rimozione non confermata",
     refused: "Rimozione rifiutata", freeAfter: "Spazio libero sul telefono", observed: "Variazione misurata", unknown: "Non disponibile",
-    keep: "Gli originali restano sul telefono. La copia libera 0 B.",
+    keep: "Gli originali restano sul telefono. La copia libera 0\u00a0B.",
     chooseNamed: "Scegli cartella per", saveNamed: (name: string) => `Salva come ${name} e rivedi la copia`,
     folder: "Scegli cartella", remember: "Ricorda per questo telefono", forget: "Dimentica cartella salvata",
     named: "Destinazione con nome", of: "su", useSaved: "Usa cartella salvata",
@@ -66,7 +66,7 @@ export const transferLabels = {
     saved: "Salvata su questo computer", once: "Solo questa volta", available: "disponibili",
     removedDisk: "Cartella salvata non disponibile. Ricollega il disco o scegli un’altra cartella.",
     failed: "Controlla il telefono e la destinazione, poi rivedi il piano.", working: "Verifica dei file…",
-    files: "file", phone: "Telefono", progress: "Trasferimento…", complete: "Esito del trasferimento",
+    phone: "Telefono", progress: "Trasferimento…", complete: "Esito del trasferimento",
     paused: "Trasferimento in pausa", close: "Fine", fullWarning: "Lo spazio potrebbe non bastare per tutte le copie.",
     incomplete: "Trasferimento incompleto", copiedBytes: "Nuove copie verificate",
     ready: "Pronto", changed: "Modificato · ignorato", missing: "Assente", copied: "Copiato e verificato",
@@ -376,7 +376,7 @@ export function TransferSummary({ report, language, running, progress }: {
   </li>)}</ul>;
   return <>
         <small>{report.destination_name ?? report.alias ?? t.phone} · {report.serial} → {report.destination}</small>
-        <strong>{report.count.toLocaleString(language)} {report.count === 1 ? "file" : t.files} · {size(report.bytes, language)}</strong>
+        <strong>{fileCount(report.count, language)} · {size(report.bytes, language)}</strong>
         {move && preview && <small>{t.estimate} · {size(report.estimate, language)}</small>}
         {report.status !== "preview" && report.copied_bytes != null &&
           <small>{t.copiedBytes} · {size(report.copied_bytes, language)}</small>}

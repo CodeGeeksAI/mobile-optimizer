@@ -125,6 +125,7 @@ function PhoneAssistant({ serial, language, title, report, measuredAt, goals }: 
   const [models, setModels] = useState<ModelOption[]>([]);
   const [model, setModel] = useState("");
   const budget = useAssistantBudget();
+  const questionInput = useRef<HTMLInputElement>(null);
   const [draft, setQuestion] = useState("");
   const [meaning, setMeaning] = useState<PhraseDraft>();
   const [editable, setEditable] = useState<{ question: string; previous?: string; snapshot: Goals["snapshot"]["current"];
@@ -397,8 +398,9 @@ function PhoneAssistant({ serial, language, title, report, measuredAt, goals }: 
               result.choices.some(item => !validAnswer(item?.label) || !validAnswer(item?.reply))) throw "malformed";
           setReply(undefined);
           setLocal(undefined);
-          setClarification({ snapshot: start, question: context, answer: result.answer, choices: result.choices });
-          setQuestion(value => value === question ? "" : value);
+          const typo = result.reason === "typo";
+          setClarification({ snapshot: start, question: context, answer: result.answer, choices: result.choices, typo });
+          if (!typo) setQuestion(value => value === question ? "" : value);
           await record(result.answer);
           return;
         }
@@ -510,17 +512,17 @@ function PhoneAssistant({ serial, language, title, report, measuredAt, goals }: 
   }}>
     <div><h1>{title}</h1>
       <div className="assistant-actions">
-        {serial && <ConversationButton state={conversation} disabled={busy === "connect" || busy === "models"} toggle={() => {
+        {serial && <ConversationButton expanded={panel === "history"} state={conversation} disabled={busy === "connect" || busy === "models"} toggle={() => {
           if (panel === "history") setPanel(undefined);
           else {
             setPanel("history");
             void conversation.ready();
           }
         }} />}
-        <button onClick={() => setPanel(panel === "privacy" ? undefined : "privacy")} disabled={busy === "connect"}>
+        <button aria-expanded={panel === "privacy"} onClick={() => setPanel(panel === "privacy" ? undefined : "privacy")} disabled={busy === "connect"}>
           <ShieldCheck size={16} />{t.privacy}
         </button>
-        <button disabled={!!busy} onClick={() => setPanel(panel === "setup" ? undefined : "setup")}>
+        <button aria-expanded={panel === "setup"} disabled={!!busy} onClick={() => setPanel(panel === "setup" ? undefined : "setup")}>
           {connected && billing === "plan"
             ? <span className="assistant-connected" role="img" aria-label={t.connected} />
             : <Sparkles size={16} />}
@@ -582,9 +584,9 @@ function PhoneAssistant({ serial, language, title, report, measuredAt, goals }: 
     </section>}
     <form className="goal" autoComplete="off" data-working={progress && !draft ? true : undefined} onSubmit={event => { event.preventDefault(); void submit("explain"); }}>
       <Sparkles size={21} />
-      <input placeholder={progress ? "" : t.prompt} aria-label={t.prompt} value={draft}
+      <input ref={questionInput} placeholder={progress ? "" : t.prompt} aria-label={t.prompt} value={draft}
         onChange={event => {
-          if (clarification?.interpretation) setClarification(undefined);
+          if (clarification?.interpretation || clarification?.typo) setClarification(undefined);
           setEditable(undefined);
           setDisclosure(undefined);
           budget.dismiss();
@@ -596,9 +598,17 @@ function PhoneAssistant({ serial, language, title, report, measuredAt, goals }: 
       {progress && <button type="button" className="stop-request" onClick={stop}><Square size={15} />{t.stop}</button>}
       <button className="primary" aria-label={t.send} disabled={busy === "connect" || busy === "models" || conversation.loading || !draft.trim()}><ArrowUp size={19} /></button>
     </form>
-    {clarification && (!clarification.interpretation || clarification.question === draft) && clarification.snapshot === goals?.snapshot.current &&
-      <AssistantClarification question={clarification} cancel={t.cancel} dismiss={() => setClarification(undefined)}
-        choose={reply => void submit("explain", undefined, reply)} />}
+    {clarification && (!(clarification.interpretation || clarification.typo) || clarification.question === draft) && clarification.snapshot === goals?.snapshot.current &&
+      <AssistantClarification question={clarification}
+        cancel={clarification.typo ? (replyLanguage === "it" ? "Modifica" : "Edit") : t.cancel}
+        dismiss={() => {
+          setClarification(undefined);
+          if (clarification.typo) questionInput.current?.focus();
+        }}
+        choose={reply => {
+          if (clarification.typo) setQuestion(reply);
+          void submit("explain", undefined, reply);
+        }} />}
     {disclosure && disclosure.question === draft && sameDisclosure &&
       disclosure.snapshot === goals?.snapshot.current &&
       <AssistantDisclosure language={replyLanguage} host={disclosure.host} shared={disclosure.shared}

@@ -23,6 +23,10 @@ export const labels = {
   },
 };
 
+export function fileCount(count: number, language: Language) {
+  return count.toLocaleString(language, { useGrouping: true }) + (language === "en" && count !== 1 ? " files" : " file");
+}
+
 export function size(bytes: number, language: Language) {
   const units = ["B", "KB", "MB", "GB", "TB"];
   let unit = 0;

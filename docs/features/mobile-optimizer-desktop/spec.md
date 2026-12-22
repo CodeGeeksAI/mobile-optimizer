@@ -92,6 +92,7 @@ assistant interactions and 42–46 history and distribution.
 
 ### Find and inspect
 
+- Use [Storage 02 · Anello](storage-ring.md) for the Storage report. Keep device capacity, listed files and Android's cached estimates separate.
 - Search accessible shared media, including messaging and downloads. Exclude technical caches, thumbnails and private app storage. Expose unreadable collections, scan progress and partial totals. Count a file matching several categories once. Keep uncertain candidates out of destructive preselection.
 - Resolve dates according to the requested meaning. Default to capture metadata then valid filename dates for camera media, acquisition for screenshots, labeled app file dates for messaging media, download dates where available and modification for documents. A file date alone cannot establish message receipt. Give explicit user criteria precedence.
 - Show a date range the owner can edit. Interpret the summer 2024 example as June through August. Allow case-insensitive substring and exact filename matches. Use the same criteria from typed requests and controls.
@@ -193,3 +194,8 @@ implementing the ticket. They do not set the model used by the desktop app.
 | [29 Install a self-contained macOS build](issues/29-mac-installer.md) | 02 | `gpt-6.3-astra` | `high` |
 | [30 Stage matching plugin and macOS artifacts](issues/30-release.md) | 29 | `gpt-6.3-astra` | `high` |
 | [31 Verify the release candidate on Mac and Android](issues/31-release-acceptance.md) | 10, 11, 14, 17, 19, 24, 27, 28, 30 | `gpt-6.3-astra` | `high` |
+| [32 Read free and used space on the capacity ring](issues/32-storage-capacity.md) | None | `gpt-6.2-sol` | `medium` |
+| [33 See which files Android could measure](issues/33-storage-measured-files.md) | None | `gpt-6.2-sol` | `medium` |
+| [34 Compare file types, heavy folders and large files](issues/34-storage-rankings.md) | None | `gpt-6.2-sol` | `high` |
+| [35 Distinguish cached Android estimates from measured sizes](issues/35-storage-android-estimates.md) | None | `gpt-6.2-sol` | `medium` |
+| [36 Read and refresh the complete Storage report at any window size](issues/36-storage-report-layout.md) | 32, 33, 34, 35 | `gpt-6.3-astra` | `high` |

@@ -1,11 +1,21 @@
-.activity { max-width: 930px; padding: 28px; }
+.activity {
+  display: grid;
+  gap: var(--card-gap);
+  max-width: 1120px;
+  padding: var(--page-inset);
+  font-variant-numeric: tabular-nums;
+}
 .activity form, .activity article > div { display: flex; flex-wrap: wrap; align-items: end; gap: 18px; }
-.activity form { margin-bottom: 24px; }
+.activity form > svg { align-self: center; color: var(--accent); }
+.activity form button { margin-inline-start: auto; }
 .activity label { display: grid; gap: 6px; color: var(--muted); font-size: 13px; }
-.activity input { padding: 8px; border: 1px solid var(--border); border-radius: 8px; color: var(--ink); }
-.activity-summary, .activity article { display: grid; gap: 6px; padding: 18px; }
-.activity-summary { background: var(--sidebar); border-radius: 12px; }
-.activity article { border-bottom: 1px solid var(--border); overflow-wrap: anywhere; }
+.activity input { padding: 8px; background: var(--surface); border: 1px solid var(--border); border-radius: 8px; color: var(--ink); }
+.activity-summary, .activity article { display: grid; gap: 6px; }
+.activity-summary { background: var(--soft-action); }
+.activity article { overflow-wrap: anywhere; }
 .activity article > div { justify-content: space-between; }
 .activity article strong { color: var(--accent); }
+.activity article[data-status="failed"] strong { color: var(--danger); }
+.activity article[data-status="partial"] strong { color: var(--warning); }
+.activity article[data-status="unknown"] strong { color: var(--muted); }
 .activity time { color: var(--muted); font-size: 13px; }

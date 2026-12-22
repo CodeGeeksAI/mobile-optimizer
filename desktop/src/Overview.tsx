@@ -21,7 +21,7 @@ export function Overview({ phone, displayName, language, open, goals }: {
 }) {
   const t = labels[language];
   return <div className="overview">
-    <section className="phone-overview">
+    <section className="phone-overview surface-card">
       <div className="phone-hero"><div className="handset" aria-hidden="true" />
         <div className="phone-hero-name">
           <small className="online">{t.connected}</small>
@@ -35,7 +35,7 @@ export function Overview({ phone, displayName, language, open, goals }: {
         <div><dt><Usb />{t.status}</dt><dd>ADB</dd></div>
       </dl>
     </section>
-    <section className="overview-storage">
+    <section className="overview-storage surface-card">
       <h3><HardDrive size={19} />{t.internal}</h3>
       <strong className="free">{size(phone.free, language)}</strong>
       <small>{t.available}</small>

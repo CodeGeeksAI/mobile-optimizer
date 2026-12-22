@@ -901,6 +901,85 @@ def complete(text, missing, reply):
     return f"{text[:position]}{value} {text[position:]}"
 
 
+def one_typo(word, target):
+    """One insertion, deletion, substitution or adjacent transposition."""
+    if abs(len(word) - len(target)) > 1 or word == target:
+        return False
+    if len(word) < len(target):
+        word, target = target, word
+    for i, char in enumerate(target):
+        if word[i] == char:
+            continue
+        if len(word) != len(target):
+            return word[i + 1 :] == target[i:]
+        return word[i + 1 :] == target[i + 1 :] or (
+            word[i : i + 2] == target[i : i + 2][::-1]
+            and word[i + 2 :] == target[i + 2 :]
+        )
+    return True  # Extra final character.
+
+
+def ranking_typo(question, state):
+    """Suggest a complete, locally verified request, never a partial filter."""
+    action, body = verb(sentence(question))
+    if action not in {"show", "select", "copy", "move"} or WITHIN_RESULTS.search(body):
+        return None
+    body, destination = transfer_target(action, body)
+    evidence = meaning.inspect(body)
+    if not evidence:
+        return None
+    fields, unknown = evidence
+    if not fields.get("category") or fields.keys() & {"name", "largest", "latest"}:
+        return None
+    counts = [word for word in unknown if LIMIT.fullmatch(word)]
+    if len(counts) != 1:
+        return None
+    number = counts[0]
+    unknown.remove(number)
+    it = clarifications.italian(question)
+    if it and len(unknown) == 2 and unknown[0] in {"più", "piu"}:
+        words = ("grandi", "pesanti", "recenti")
+    elif len(unknown) == 1:
+        feminine = re.search(r"\ble\b", body, re.I) or fields["category"] in {
+            "photo",
+            "image",
+        }
+        words = (
+            ("ultime" if feminine else "ultimi", "recenti")
+            if it
+            else ("latest", "newest", "recent", "largest", "biggest")
+        )
+    else:
+        return None
+    word = unknown[-1]
+    matches = [target for target in words if one_typo(word, target)]
+    if len(matches) != 1 or not word.isascii() or not word.isalpha():
+        return None
+    corrected, edits = re.subn(
+        rf"(?<!\S){word}(?=\s|[?!.]*$)", matches[0], question, flags=re.I
+    )
+    if edits != 1 or len(corrected) > 1600:
+        return None
+    # Reparse without guessing. The only new constraint must be the ranking.
+    key = (
+        "largest"
+        if matches[0] in {"largest", "biggest", "grandi", "pesanti"}
+        else "latest"
+    )
+    limit = int(number) if number.isdigit() else COUNTS[number]
+    expected = edit(action, {**fields, key: limit}, state[0], destination=destination)
+    if expected["status"] != "proposed" or _local(corrected, *state) != expected:
+        return None
+    return {
+        "status": "clarify",
+        "reason": "typo",
+        "answer": f"Intendevi «{corrected}»?" if it else f"Did you mean “{corrected}”?",
+        "choices": [
+            {"label": "Sì, procedi" if it else "Yes, continue", "reply": corrected}
+        ],
+    }
+
+
 def local(
     question, current, count, visible_count=None, same_set=False, previous_question=None
 ):
@@ -951,6 +1030,12 @@ def local(
             return edit("show", {**current.report(), **changes}, current)
         return {"status": "clarify", "reason": "unverified_meaning"}
     result = _local(question, *state)
+    if result in (
+        None,
+        {"status": "clarify"},
+        {"status": "clarify", "reason": "unfamiliar"},
+    ):
+        result = ranking_typo(question, state) or result
     if result == {"status": "clarify"}:
         # A recognized range or exclusion can make the strict shortcut
         # decline unfamiliar wording. Keep it eligible only if all of those

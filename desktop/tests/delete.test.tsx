@@ -60,6 +60,7 @@ test("delete defaults to local trash and needs explicit media approval and confi
   await user.click(screen.getByText("Change trash folder"));
   await user.click(screen.getByText("Review deletion"));
   expect(await screen.findByText("FAKE123 → " + trash)).toBeTruthy();
+  expect(screen.getByText("1 file · 7 B")).toBeTruthy();
   expect(screen.getByText("Free on computer · 1.0 KB")).toBeTruthy();
   expect(screen.getByText(file.path)).toBeTruthy();
   await user.click(screen.getByText("Move to local trash"));

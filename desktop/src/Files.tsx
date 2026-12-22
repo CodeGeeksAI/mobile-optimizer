@@ -25,7 +25,7 @@ function FileIcon({ file }: { file: PhoneFile }) {
   const Icon = file.category === "Images" ? FileImage :
     file.category === "Videos" ? FileVideo : file.category === "Audio" ? FileAudio :
     file.category === "Documents" ? FileText : File;
-  return <span className="file-icon" aria-hidden="true"><Icon /></span>;
+  return <span className="file-icon" data-category={file.category} aria-hidden="true"><Icon /></span>;
 }
 
 function name(file: FileIdentity) {
@@ -135,7 +135,7 @@ function Collection({ serial, language, active = true, selection, refresh, goals
   const location = (source: string) => source === "Shared storage" ? t.shared : source;
 
   return <div className="file-browser">
-    <section className="file-results" aria-busy={finding}>
+    <section className="file-results surface-card" aria-busy={finding}>
       <div className="file-heading">
         <h2>{t.title}</h2>
         <div className="file-views">
@@ -236,15 +236,17 @@ function Collection({ serial, language, active = true, selection, refresh, goals
       // A manual change of operation or destination supersedes a pending proposal.
       if ((event.target as Element).closest(".transfer-actions button")) goals?.revise();
     }}>
-      <PendingTransfers editing={busy} onApplying={setApplying} serial={serial} key={serial} language={language}
-        onReviewed={setResumedPlan} onDismissResult={dismissResult} reviewScope={reviewScope} refresh={transferRefresh} />
-      <SelectionSummary language={language} selection={current} />
-      {current && (!!current.count || !!goal.suggestion?.target_bytes) && <FileActions key={goal.revision} hasScreenshot={hasScreenshot} suggestion={goal.suggestion} onPlan={goal.setPlan}
-        resumedPlan={resumedPlan} onDismissResult={dismissResult} initialReview={goal.initialReview} reviewScope={reviewScope}
-        onRecheck={() => edit({ action: "for-removal" })}
-        onApplying={setApplying} onPause={() => refreshTransfers(n => n + 1)} language={language} selection={current}
-        editing={busy || goal.waiting} />}
-      {item && <>
+      <div className="surface-card">
+        <PendingTransfers editing={busy} onApplying={setApplying} serial={serial} key={serial} language={language}
+          onReviewed={setResumedPlan} onDismissResult={dismissResult} reviewScope={reviewScope} refresh={transferRefresh} />
+        <SelectionSummary language={language} selection={current} />
+        {current && (!!current.count || !!goal.suggestion?.target_bytes) && <FileActions key={goal.revision} hasScreenshot={hasScreenshot} suggestion={goal.suggestion} onPlan={goal.setPlan}
+          resumedPlan={resumedPlan} onDismissResult={dismissResult} initialReview={goal.initialReview} reviewScope={reviewScope}
+          onRecheck={() => edit({ action: "for-removal" })}
+          onApplying={setApplying} onPause={() => refreshTransfers(n => n + 1)} language={language} selection={current}
+          editing={busy || goal.waiting} />}
+      </div>
+      {item && <section className="surface-card">
         <div className="file-heading">
           <h3>{t.details}</h3>
           <div className="file-pager">
@@ -268,7 +270,7 @@ function Collection({ serial, language, active = true, selection, refresh, goals
           <FileOrigin file={item} language={language} />
           <dt>{t.path}</dt><dd>{item.path}</dd>
         </dl>
-      </>}
+      </section>}
     </aside>
   </div>;
 }

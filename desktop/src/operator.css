@@ -2,7 +2,7 @@ main.operator-screen {
   display: grid;
   place-items: center;
   height: 100vh;
-  background: var(--sidebar);
+  background: var(--surface);
   overflow: auto;
 }
 .operator-screen section {
@@ -12,9 +12,7 @@ main.operator-screen {
   max-width: 470px;
   margin: 20px;
   padding: 32px;
-  border: 1px solid var(--border);
-  border-radius: 18px;
-  background: var(--canvas);
+  align-content: center;
 }
 .operator-controls {
   display: grid;

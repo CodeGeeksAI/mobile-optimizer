@@ -85,7 +85,7 @@ export function NamedDestinations({ serial, language, disabled, onChoose }: {
       if (!change) setEntries([]);
     } finally { setBusy(false); }
   }
-  return <section className="named-destinations">
+  return <section className={onChoose ? "named-destinations" : "named-destinations surface-card"}>
     <button aria-expanded={open} disabled={locked} onClick={() => {
       if (!open) void load();
       setOpen(!open);

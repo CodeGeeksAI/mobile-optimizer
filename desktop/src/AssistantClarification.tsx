@@ -5,6 +5,7 @@ import type { Goals } from "./useGoals";
 
 export interface Clarification {
   interpretation?: Interpretation;
+  typo?: boolean;
   snapshot: Goals["snapshot"]["current"];
   question: string;
   answer: string;

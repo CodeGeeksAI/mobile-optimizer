@@ -1,3 +1,4 @@
+import { HardDrive, RefreshCw, Trash2 } from "lucide-react";
 import { invoke } from "@tauri-apps/api/core";
 import { useEffect, useState } from "react";
 import { size, type Language } from "./i18n";
@@ -160,15 +161,15 @@ export function Trash({ serial, language, connected = false }: Props) {
 
   const toPhone = restore?.target === "phone";
   return <section className="computer-trash">
-    <button disabled={busy} onClick={() => { setResult(undefined); refresh(n => n + 1); }}>{t.refresh}</button>
+    <button disabled={busy} onClick={() => { setResult(undefined); refresh(n => n + 1); }}><RefreshCw size={17} aria-hidden="true" />{t.refresh}</button>
     {busy && <p role="status">{phoneStep ? t[phoneStep] : t.checking}</p>}
     {!connected && inventory?.volumes.some(v => v.recoverable) && <p>{t.reconnect}</p>}
     {failed && <p role="alert">{t.failed}</p>}
     {result && result.status !== "preview" && <p role="status">{t[result.status]}</p>}
-    {!inventory?.volumes.length && inventory && <p>{t.none}</p>}
-    {inventory?.volumes.map(v => <article key={v.id}>
+    {!inventory?.volumes.length && inventory && <p className="surface-card empty-state"><Trash2 size={30} aria-hidden="true" />{t.none}</p>}
+    {inventory?.volumes.map(v => <article className="surface-card" key={v.id}>
       <header>
-        <h3>{v.path}</h3>
+        <h3><HardDrive size={20} aria-hidden="true" />{v.path}</h3>
         <strong>{v.available ? t.available : t.offline} · {t.policy} · {textDays(v.days)}</strong>
         <span>{t.free} · {amount(v.free_bytes)}　{t.used} · {amount(v.used_bytes)}　{t.recoverable} · {v.recoverable ?? t.unavailable}</span>
       </header>
@@ -185,7 +186,7 @@ export function Trash({ serial, language, connected = false }: Props) {
           <strong>{policy && t.impact + " · "}{result.count} · {size(result.bytes,language)}</strong></>}
         <ul>{result.items.map(i => <li key={i.id}>{i.path} {i.outcome && t[i.outcome]}</li>)}</ul>
         {preview && <><button disabled={busy} onClick={() => setResult(undefined)}>{t.cancel}</button>
-          <button className="primary" disabled={busy || (!policy && !result.count)}
+          <button className={policy ? "primary" : "primary danger"} disabled={busy || (!policy && !result.count)}
             onClick={() => change(v.id,result.action,result.days,result.review)}>{policy ? t.save : t.apply}</button></>}
       </section>}
       {v.items.map(item => <div key={item.id}>

@@ -1,7 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { useEffect, useState } from "react";
 import { FolderOpen } from "lucide-react";
-import { size } from "./i18n";
+import { fileCount, size } from "./i18n";
 import type { FileIdentity, FileSelection } from "./useSelection";
 import { usePlanStage } from "./useGoals";
 import { chooseFolder, confirmTransfer, review, reviewResume, savedDestination,
@@ -160,7 +160,7 @@ function CombinedReview(props: TransferProps & { start: Start; close: () => void
           edit={() => setPreview(undefined)} skipTransfer={() => perform(() => plan(true))} close={close} />
       : <>
         <strong>{transfer[mode]} · {split.transfer_count} / {deletion.trash} · {split.trash_count}</strong>
-        <small role="status">{split.count} {transfer.files} · {transfer.estimate} · {size(split.estimate, language)}</small>
+        <small role="status">{fileCount(split.count, language)} · {transfer.estimate} · {size(split.estimate, language)}</small>
         {split.conflicts.length ? <>
           <strong>{t.overlap} · {split.conflicts.length}</strong>
           {split.unresolved > 0 && <small>{t.pending} · {split.unresolved}</small>}
@@ -267,7 +267,7 @@ function ReviewedSteps({ plans, language, editing, edit, close, skipTransfer, on
   }
 
   return <>
-    {!results.length && <strong>{count} {transfer.files} · {transfer.estimate} · {size(estimate, language)}</strong>}
+    {!results.length && <strong>{fileCount(count, language)} · {transfer.estimate} · {size(estimate, language)}</strong>}
     {plans.map(plan => {
       const result = results.find(item => item.plan === plan.plan);
       const report = resume?.plan === plan.plan ? resume : result ?? plan;

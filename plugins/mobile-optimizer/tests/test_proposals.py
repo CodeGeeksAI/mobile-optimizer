@@ -540,3 +540,56 @@ def test_total_asks_even_for_equal_counts_with_different_files(monkeypatch, caps
     assert reply["proposal"] == {"action": "measure", "scope": "marked"}
     same = ask(monkeypatch, capsys, question, same_set=True, **state)
     assert same["proposal"] == reply["proposal"]
+
+
+@pytest.mark.parametrize(
+    "original, corrected",
+    [
+        ("copia le ultimie 5 foto", "copia le ultime 5 foto"),
+        ("copia le ultimie 5 foto sulla nas", "copia le ultime 5 foto sulla nas"),
+        ("Seleziona gli ultmi cinque video", "Seleziona gli ultimi cinque video"),
+        ("Show the latset 5 photos", "Show the latest 5 photos"),
+        ("Sposta gli ultini 2 video sul PC", "Sposta gli ultimi 2 video sul PC"),
+        (
+            'Copy the 5 largset photos to "Studio A"',
+            'Copy the 5 largest photos to "Studio A"',
+        ),
+        ("Mostrami le 5 foto più grnadi", "Mostrami le 5 foto più grandi"),
+    ],
+)
+def test_ranking_typo_requires_local_review(monkeypatch, capsys, original, corrected):
+    monkeypatch.setattr(codex, "explain", lambda *_: pytest.fail("unwanted sharing"))
+    result = ask(monkeypatch, capsys, original, provider="codex", confirm=True)
+    assert result["status"] == "clarify" and result["reason"] == "typo"
+    assert "proposal" not in result and "shared" not in result
+    assert corrected in result["answer"]
+    (choice,) = result["choices"]
+    assert choice["reply"] == corrected
+    reviewed = ask(
+        monkeypatch,
+        capsys,
+        choice["reply"],
+        previous_question=result["previous_question"],
+        provider="codex",
+        confirm=True,
+    )
+    assert "shared" not in reviewed
+    assert reviewed["proposal"] == ask(monkeypatch, capsys, corrected)["proposal"]
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "cancella le ultimie 5 foto",
+        "copai le ultime 5 foto",
+        "copia le ultimie foto",
+        "copia le ultimie 5 foto del cliente",
+        "copia le ultimie 5 foto e cancella i video",
+        'copia le foto con nome "ultimie 5"',
+        'copia le 5 foto su "ultimie 5"',
+        "show the oldest 5 photos",
+        "copy the latest 5 photos to Latset",
+    ],
+)
+def test_ranking_typo_respects_scope(monkeypatch, capsys, question):
+    assert ask(monkeypatch, capsys, question).get("reason") != "typo"

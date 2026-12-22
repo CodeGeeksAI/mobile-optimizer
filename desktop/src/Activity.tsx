@@ -1,3 +1,4 @@
+import { CalendarDays, History } from "lucide-react";
 import { invoke } from "@tauri-apps/api/core";
 import { useEffect, useState } from "react";
 import { size, type Language } from "./i18n";
@@ -86,13 +87,14 @@ export function Activity({ serial, language }: { serial: string; language: Langu
   const amount = (bytes: number | null) => bytes === null ? t.unknown : size(bytes, language);
   const stats = result?.serial === serial ? result.summary : undefined;
   return <section className="activity">
-    <form onSubmit={event => {
+    <form className="surface-card" onSubmit={event => {
       event.preventDefault();
       if (invalid) return;
       setResult(undefined);
       setLimit(50);
       setQuery({ from, to });
     }}>
+      <CalendarDays size={22} aria-hidden="true" />
       <label>{t.from}<input type="date" value={from} onChange={event => setFrom(event.target.value)} /></label>
       <label>{t.to}<input type="date" value={to} onChange={event => setTo(event.target.value)} /></label>
       <button className="primary" disabled={invalid}>{t.apply}</button>
@@ -100,14 +102,14 @@ export function Activity({ serial, language }: { serial: string; language: Langu
     {invalid && <p role="alert">{t.invalid}</p>}
     {result === null ? <p role="alert">{t.error}</p> :
       !result || !stats ? <p role="status">{t.waiting}</p> :
-      !stats.records ? <p>{t.empty}</p> : <>
-        <div className="activity-summary">
+      !stats.records ? <p className="surface-card empty-state"><History size={30} aria-hidden="true" />{t.empty}</p> : <>
+        <div className="activity-summary surface-card">
           <strong>{t.records} · {stats.records} · {query.from || query.to ? [query.from || "…", query.to || "…"].join(" – ") : t.all}</strong>
           <span>{t.complete} {stats.complete} · {t.partial} {stats.partial} · {t.failed} {stats.failed} · {t.unknown} {stats.unknown}</span>
           <small>{t.recorded} · {t.selected} {amount(stats.selected_bytes)} ({stats.selected_bytes_records}/{stats.records})</small>
           <small>{t.change} {amount(stats.measured_change_bytes)} ({stats.measured_change_bytes_records}/{stats.records})</small>
         </div>
-        {result.entries.slice(0, limit).map((row, i) => <article key={i}>
+        {result.entries.slice(0, limit).map((row, i) => <article className="surface-card" key={i} data-status={row.status}>
           <div><h3>{name(row.action)}</h3><time>{row.time}</time></div>
           <strong>{t[row.status]}{row.outcome && row.outcome !== row.status && " · " + name(row.outcome)}</strong>
           {row.removal && <span>{t.removal} · {name(row.removal)}</span>}

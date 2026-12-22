@@ -106,7 +106,7 @@ export function ConnectionGuide({ status, language, retry }: {
   const noPhone = [copy.no_device, copy.debugging, copy.developerOptions];
   const instruction = status === "no_device" ? noPhone[step] : copy[status];
   const installAvailable = status === "missing_adb" && failure !== "unsupported_platform";
-  return <section className="guide">
+  return <section className="guide surface-card">
     <div className="guide-icon"><Cable size={42} /></div>
     <h2>{t.connect}</h2>
     {consent ? <>

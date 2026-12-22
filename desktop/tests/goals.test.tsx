@@ -996,7 +996,9 @@ test.each(["filter", "conversation"])("a %s change invalidates trash approval wi
   const { ask, calls, user } = workspace("en", undefined, "references");
   await screen.findByText("FAKE123", { selector: "strong" });
   await ask("Show videos");
+  await screen.findByText(/^5 files · /);
   await ask("Cancella questi");
+  await screen.findByText("5 files selected");
   await user.click(await screen.findByLabelText(/I approve removal/));
   expect(screen.getByRole<HTMLButtonElement>("button", { name: "Move to local trash" }).disabled).toBe(false);
   if (change === "filter") {
@@ -2300,3 +2302,30 @@ test.each(["clarification", "error", "selection"])("late filter cannot replace a
   expect(document.querySelectorAll(".file-mark:checked")).toHaveLength(outcome === "selection" ? 2 : 0);
   expect(calls.filter(action => /transfer_|delete_/.test(action) && action !== "transfer_pending")).toEqual([]);
 }, 12000);
+
+test("a ranking typo can be edited or confirmed before reviewing a copy", async () => {
+  const { ask, calls, user } = workspace("en", scriptedProvider("codex", "plan"), "camera-copy");
+  const archive = registerNAS();
+  await screen.findByText("FAKE123", { selector: "strong" });
+  await user.click(screen.getByText("Connect assistant"));
+  await user.click(screen.getByText("Continue with ChatGPT"));
+  await ask("copia le ultimie 5 foto");
+  await screen.findByText("Intendevi «copia le ultime 5 foto»?");
+  expect(screen.queryByText(/Prova una ricerca come/)).toBeNull();
+  await user.click(screen.getByRole("button", { name: "Modifica" }));
+  const field = screen.getByDisplayValue("copia le ultimie 5 foto");
+  expect(document.activeElement).toBe(field);
+  expect(screen.queryByText(/Intendevi/)).toBeNull();
+  await user.type(field, " sulla nas{Enter}");
+  await screen.findByText("Intendevi «copia le ultime 5 foto sulla nas»?");
+  expect(calls).not.toContain("scan_files");
+  expect(calls).not.toContain("transfer_plan");
+  await user.click(screen.getByRole("button", { name: "Sì, procedi" }));
+  await screen.findByText("Confirm copy", {}, { timeout: 4000 });
+  expect(screen.getByText("5 files selected")).toBeTruthy();
+  expect(screen.queryByText(/Intendevi/)).toBeNull();
+  expect(screen.queryByDisplayValue(/copia le/)).toBeNull();
+  expect(calls).not.toContain("transfer_run");
+  expect(calls).not.toContain("delete_run");
+  expect(readdirSync(archive)).toEqual([]);
+}, 15000);

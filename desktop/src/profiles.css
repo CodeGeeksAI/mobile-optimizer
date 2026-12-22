@@ -28,7 +28,8 @@
   align-items: center;
   margin-top: 10px;
 }
-.profiles form small { grid-column: 1 / -1; }
+.profiles form input { grid-column: 1 / -1; }
+.profiles form small { grid-area: 2 / 1; }
 .profiles select, .profiles input {
   width: 100%;
   min-width: 0;

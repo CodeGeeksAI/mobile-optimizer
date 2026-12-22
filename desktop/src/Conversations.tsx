@@ -131,9 +131,11 @@ export function useConversations(serial: string | undefined, language: Language,
 
 type Controller = ReturnType<typeof useConversations>;
 
-export function ConversationButton({ state, toggle, disabled }: { state: Controller; toggle: () => void; disabled: boolean }) {
+export function ConversationButton({ state, toggle, disabled, expanded }: {
+  state: Controller; toggle: () => void; disabled: boolean; expanded: boolean;
+}) {
   const { t, chat, temporary } = state;
-  return <button disabled={state.loading || disabled} onClick={toggle}>
+  return <button aria-expanded={expanded} disabled={state.loading || disabled} onClick={toggle}>
     <MessagesSquare size={16} />{temporary ? t.temporary : chat?.history === false ? t.off : t.title}
   </button>;
 }
