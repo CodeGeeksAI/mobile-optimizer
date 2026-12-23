@@ -50,6 +50,8 @@ test.each([
   expect(table.getByText("0 B")).toBeTruthy();
   expect(table.getByText("—")).toBeTruthy();
   expect(table.getByText(new RegExp(phase))).toBeTruthy();
+  expect(screen.getByText(/A dash|Il trattino/)).toBeTruthy();
+  expect(screen.getAllByText(/Free space|Spazio libero/)).toHaveLength(1);
   expect(screen.getByText(/CPU comparison unavailable|Confronto CPU non disponibile/)).toBeTruthy();
   await user.click(screen.getByText(preset));
   expect(await screen.findByText(/No readings|Nessuna lettura/)).toBeTruthy();
@@ -62,6 +64,22 @@ test.each([
     ["diagnostic_history", {serial:"A",days:30}], ["diagnostic_history", {serial:"A",days:7}],
     ["diagnostic_history", {serial:"A",dateFrom:"2026-03-04",dateTo:"2026-03-06"}],
   ]);
+});
+
+test("readings a second apart stay distinct in a 30-day history", async () => {
+  const reading = { ...before, source: "performance", phase: "reading", pair: null, status: null, comparable_cpu: null };
+  const next = { ...reading, measured_at: "2026-03-07T12:05:11.000000+00:00", cpu_percent: 31 };
+  mockIPC(() => ({ ...report, samples: [reading, next] }));
+  render(<DiagnosticHistory serial="A" language="en" />);
+  const table = within(await screen.findByRole("table"));
+  const rows = table.getAllByRole("row").slice(1);
+  expect(rows).toHaveLength(2);
+  for (const [index, sample] of [reading, next].entries()) {
+    const row = within(rows[index]);
+    expect(row.getByText(new Date(sample.measured_at).toLocaleString("en"))).toBeTruthy();
+    expect(row.getByText(sample.cpu_percent + "%")).toBeTruthy();
+  }
+  expect(screen.queryByText(/A dash|A change between readings/)).toBeNull();
 });
 
 test("late result is discarded and only an explicit save changes retention", async () => {

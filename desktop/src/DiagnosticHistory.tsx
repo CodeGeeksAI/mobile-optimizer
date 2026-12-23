@@ -11,9 +11,10 @@ const labels = {
     empty: "No readings for these dates. Connect the phone and measure performance to add one.",
     policy: "Days to keep", save: "Save retention", keeping: "Diagnostic retention",
     warning: "Saving permanently removes older diagnostics for this phone. Trash, Activity, conversations and storage reports are independent.",
-    evidence: "Local dates. Each point is a measurement. A dash means unavailable. Differences alone cannot establish a cause.",
+    missing: "A dash (—) means no reading was available.",
     time: "Measured (local time)", source: "Check", free_bytes: "Free space", temperature_c: "Battery temperature",
     available_ram_bytes: "Available RAM", cpu_percent: "Overall CPU", cores: "cores",
+    comparison: "A change between readings does not tell you what caused it.",
     incomplete: "A matching reading is missing from this period or has expired.",
     mismatch: "CPU comparison unavailable. Check for a missing reading, different core counts or sample durations.",
     before: "Before", after: "After", health: "Health", performance: "Performance", storage: "Storage",
@@ -28,9 +29,10 @@ const labels = {
     empty: "Nessuna lettura per queste date. Collega il telefono e misura le prestazioni per aggiungerne una.",
     policy: "Giorni da conservare", save: "Salva durata", keeping: "Conservazione dello storico",
     warning: "Il salvataggio elimina definitivamente le letture precedenti di questo telefono. Cestino, Attività, conversazioni e report dello spazio restano indipendenti.",
-    evidence: "Date locali. Ogni punto indica una misura. Il trattino indica un dato assente. Le differenze da sole non dimostrano una causa.",
+    missing: "Il trattino (—) indica un dato non disponibile.",
     time: "Rilevazione (ora locale)", source: "Verifica", free_bytes: "Spazio libero", temperature_c: "Temperatura batteria",
     available_ram_bytes: "RAM disponibile", cpu_percent: "CPU complessiva", cores: "core",
+    comparison: "Una variazione tra due misure non ne spiega la causa.",
     incomplete: "Una lettura del confronto manca in questo periodo o è scaduta.",
     mismatch: "Confronto CPU non disponibile. Controlla se manca una lettura o se cambiano il numero di core o la durata del campione.",
     before: "Prima", after: "Dopo", health: "Salute", performance: "Prestazioni", storage: "Spazio",
@@ -63,38 +65,12 @@ function format(value: number, metric: Metric, language: Language) {
 
 function Readings({ report, language }: { report: History; language: Language }) {
   const t = labels[language];
-  const start = new Date(report.date_from + "T00:00:00").getTime();
-  const end = new Date(report.date_to + "T23:59:59.999").getTime();
   if (!report.samples.length) return <p role="status">{t.empty}</p>;
   const pairs = report.samples.flatMap(row => row.pair == null ? [] : [row.pair]);
   return <>
-    <small>{t.evidence}</small>
-    {pairs.length > 0 && <div className="history-legend">
-      <small data-phase="before">■ {t.before}</small>
-      <small data-phase="after">● {t.after}</small>
-    </div>}
-    <div className="history-plots" aria-hidden="true">
-      {metrics.map(key => {
-        const points = report.samples.flatMap(row => row[key] == null ? [] :
-          [{ time: Date.parse(row.measured_at), value: row[key], phase: row.phase }]);
-        const values = points.map(p => p.value);
-        const low = Math.min(...values);
-        const high = Math.max(...values);
-        return <div key={key}>
-          <strong>{t[key]}</strong>
-          <small>{!points.length ? "—" : low === high ? format(low, key, language) :
-            format(low, key, language) + " – " + format(high, key, language)}</small>
-          <div className="history-track">
-            {points.map(({ time, value, phase }, index) =>
-              <i key={index} data-phase={phase} style={{
-                left: (time - start) / (end - start) * 100 + "%",
-                bottom: (low === high ? 50 : (value - low) / (high - low) * 100) + "%",
-              }} />)}
-          </div>
-        </div>;
-      })}
-    </div>
-    {new Set(pairs).size * 2 !== pairs.length && <p><small>{t.incomplete}</small></p>}
+    {report.samples.some(row => metrics.some(key => row[key] == null)) && <small>{t.missing}</small>}
+    {pairs.length > 0 && <small>{t.comparison}</small>}
+    {new Set(pairs).size * 2 !== pairs.length && <small>{t.incomplete}</small>}
     {report.samples.some(row => row.comparable_cpu === false && row.source !== "trim-caches") &&
       <small>{t.mismatch}</small>}
     <div className="history-scroll" tabIndex={0} role="region" aria-label={t.title}>

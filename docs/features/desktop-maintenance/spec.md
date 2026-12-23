@@ -194,10 +194,11 @@ sessions isolated. Distinguish [diagnostic history](../../../GLOSSARY.md#diagnos
 from the Activity journal of confirmed operations. Historical answers
 must identify measurement times and explain missing or incomparable data.
 
-Provide History alongside Health and Performance in Diagnostics. Plot
-available storage, battery temperature, available memory, CPU use and
-optimization results for 7, 30 or 90 days or a custom range. Keep gaps
-visible and provide exact dated readings. Make the default 90-day
+Provide History alongside Health and Performance in Diagnostics. Show
+free space, battery temperature, available memory and CPU use in a table
+for 7, 30 or 90 days or a custom range. Give each reading its own row
+with local date and time, mark missing values and label paired readings
+before and after each optimization. Make the default 90-day
 retention period for diagnostic history adjustable. Keep aggregates
 available offline. This period does not govern trash, activity or conversations.
 
