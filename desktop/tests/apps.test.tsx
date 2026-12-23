@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { execFileSync } from "node:child_process";
 import { delimiter, resolve } from "node:path";
-import { afterEach, expect, test, vi } from "vitest";
+import { afterEach, beforeAll, expect, test, vi } from "vitest";
 import { act, cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
@@ -9,15 +9,20 @@ import App from "../src/App";
 import { Apps } from "../src/Apps";
 import { useApps, type AppInventory } from "../src/useApps";
 
-function inventory(): AppInventory {
+// Generate the same simulated inventory once, then parse a fresh copy for each test.
+let inventoryJson: string;
+beforeAll(() => {
   const plugin = resolve("../plugins/mobile-optimizer");
-  const report = execFileSync("python3",
+  inventoryJson = execFileSync("python3",
     [resolve(plugin, "scripts/mobile_optimizer.py"), "--serial=FAKE123", "--json", "apps", "list", "--unused-days", "0"],
     { encoding: "utf8", env: {
       ...process.env, FAKE_ADB_STATE: "device", FAKE_SCAN: "apps",
       PATH: resolve(plugin, "tests/fixtures/bridge") + delimiter + process.env.PATH,
     } });
-  return JSON.parse(report).data;
+});
+
+function inventory(): AppInventory {
+  return JSON.parse(inventoryJson).data;
 }
 
 afterEach(() => {
