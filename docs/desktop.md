@@ -1,6 +1,6 @@
 # Mobile Optimizer desktop
 
-The [macOS development build](../desktop/DEVELOPMENT.md) uses the same
+The [macOS development build](../desktop/README.md) uses the same
 engine as the plugin. This guide describes the intended experience.
 See the [initial scope](features/mobile-optimizer-desktop/spec.md#implementation-tickets),
 [maintenance tickets](features/desktop-maintenance/spec.md#implementation-tickets)
@@ -408,4 +408,8 @@ under the same version and tag. Each remains separately installable.
 macOS is the first desktop target. Include Windows and Linux installers
 when those targets are supported. The [release workflow](releasing.md) stages both
 archives and checks the common version before publication. Configure the
-protected signing and acceptance environments first. See [desktop architecture](adr/0004-share-the-engine-with-the-desktop-app.md).
+protected acceptance environment first. The arm64 app uses an ad hoc signature and manual updates. See [desktop architecture](adr/0004-share-the-engine-with-the-desktop-app.md).
+
+## Manual updates
+
+The settings panel calls GitHub only after an explicit check. The native bridge accepts a stable numbered release with an uploaded Mac ZIP and checksum file. It opens version-specific links under this repository. The owner chooses whether to download and install.

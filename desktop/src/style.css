@@ -259,3 +259,13 @@ button.primary:where(:enabled):hover { background: #0053cb; }
 .overview-storage button { width: 100%; }
 .guide-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; }
 .guide-destination { overflow-wrap: anywhere; }
+
+.updates > div:not(:empty) {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  align-items: center;
+  margin: 10px 0;
+}
+.updates > div > :first-child { margin-right: auto; }
+.updates button:not(.primary) { color: var(--accent); }

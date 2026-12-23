@@ -8,14 +8,14 @@ Android is supported today. Nothing is installed on the phone.
 
 > Leggi questa guida in italiano: [LEGGIMI.md](LEGGIMI.md).
 
-[Desktop development on macOS](desktop/DEVELOPMENT.md) · [Design and local vs. AI operations](docs/desktop.md)
+[Mac user guide](docs/desktop/user-guide.md) · [Desktop development](desktop/README.md) · [Design and local vs. AI operations](docs/desktop.md)
 
 **Mac app in development** · On Apple Silicon, open **Mobile Optimizer**
 and connect your Android phone with a data cable. The app includes Python.
 If ADB is missing, review the download and license before choosing to install
 it. Follow the USB debugging and authorization prompts. No assistant account
-is needed for local browsing. See the [build guide](desktop/DEVELOPMENT.md).
-Distribution and real-device checks are still pending.
+is needed for local browsing. See the [build guide](desktop/README.md).
+Public distribution is pending. See the [release checklist](docs/desktop/release-1.0.md).
 
 ## Contents
 

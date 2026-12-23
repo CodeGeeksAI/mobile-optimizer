@@ -1,0 +1,104 @@
+# Mobile Optimizer for Mac
+
+[Italiano](guida-utente.md) · [Developer guide](../../desktop/README.md)
+
+Need to save a video or make room for a trip? Start with **Copy** to keep the original on your phone. Choose **Move** only when you want to remove the original after verifying the copy. You need an Apple Silicon Mac, an Android device and a USB data cable.
+
+The screenshots are cropped from the running app with an Android tablet connected. Your readings will vary. The first public desktop release is in preparation.
+
+## Install the app
+
+1. Visit [project releases](https://github.com/CodeGeeksAI/mobile-optimizer/releases). Look for **Mobile-Optimizer-macOS-arm64.zip** in the release matching this guide. A plugin-only release has no Mac download.
+2. Download the ZIP. For an optional integrity check, download **SHA256SUMS** too. In Terminal type `shasum -a 256` followed by a space, drag the ZIP into the window and press Return. Compare the output with the ZIP entry. Stop if they differ.
+3. Double-click the ZIP, drag **Mobile Optimizer** into **Applications** and open it from Finder. Python is included.
+4. This build has an ad hoc signature. Apple has neither verified the developer identity nor notarized this app. If macOS blocks first launch because the developer is unidentified, continue only if you know and trust the source. After trying to launch it, go to **System Settings → Privacy & Security → Open Anyway** if available. Stop if macOS reports damage or malware. [Apple guidance](https://support.apple.com/en-us/102445).
+
+## Connect Android
+
+1. If prompted for ADB, review the license and choose whether to install Google's tools on the Mac. ADB lets the computer communicate with Android. You can defer setup and try again later.
+2. On the phone, open device information and tap **Build number** seven times to enable developer options if needed. The location varies by manufacturer. Enable **USB debugging** in **Developer options**. See the [Android guide](https://developer.android.com/tools/adb).
+3. Unlock the phone, connect it and authorize USB debugging only for your own Mac. Check the device selected in the sidebar. If two devices are connected, choose the right one before proceeding.
+4. You can turn off USB debugging when finished. Enable it again for your next reading.
+
+## Understand storage
+
+In **Overview**, select **Analyze phone** for a set of local readings. Before a trip, try **Plan to free space**, enter a target such as 5 GB and select **Keep photos**. Review one action at a time. The plan estimates how much space you could reclaim. Check actual free space after each step.
+
+![Overview with 67.2 GB available and the option to plan a space recovery](images/overview-en.webp)
+
+Open **Storage**. This device has 105 GB in total and 37.8 GB in use. The app can read 9.7 GB of files directly. The difference also includes system and private app data.
+
+![Whole device capacity, accessible files and storage by file type](images/storage-en.webp)
+
+Select a folder under **Files to measure** and check the path and time of the reading. Use **Refresh** to repeat the measurement. **Entire device** and cached Android categories always refer to the whole device. **Accessible files** and **Files by type** follow the measured folder. A partial scan may omit files.
+
+## Copy your first file to a Mac or NAS
+
+1. Open **Files → Filters**. Choose a type and narrow the dates if needed. Preview a file, then tick its checkbox. Previewing a file leaves your selection unchanged.
+2. Choose **Copy** and a destination. To use network storage, first open the shared folder in Finder. You can give it a name to reuse later.
+3. In **Review copy**, check the phone, count, size and folder. Expand the details to inspect individual paths. If anything is missing, check the filters and exclusions before confirming.
+4. Confirm and keep the device connected. Wait for verification, then open the destination file in Finder. The original stays on the phone.
+
+![Shared file controls showing filters, sources and selection](images/files-en.webp)
+
+**Move** frees space only after the app verifies the contents and can remove the original. An existing identical copy may also allow removal. If the same name belongs to different content, the app leaves that file intact. Choose another folder and review again.
+
+### Folders and duplicates
+
+In **Settings → Folder organization** choose your destination. **Year and month** groups photos and videos and leaves other files in the chosen folder. You can keep original folders or put everything in a single folder. Check the paths during review.
+
+![Language, appearance and the disabled duplicate search preference](images/settings-en.webp)
+
+**Search the entire destination for duplicates** starts off. Enable it to find renamed files in other folders. On a large NAS this can take minutes. The preference applies to all phones and the plugin. SHA-256 verification and overwrite protection stay on either way.
+
+### If a transfer stops
+
+Reconnect the same phone and volume. Look for interrupted transfers in **Files**, select **Resume** and check the new review. Open the operation in **Activity** to see verified copies, retained originals and available timings. If the outcome is uncertain, check both locations before retrying.
+
+## Clean up and recover files
+
+Open **Storage → Cleanup**. Inspect each group and distinguish caches from personal files. You may still need an installer. For personal files choose computer trash when available and check free space on the Mac before you confirm.
+
+- In **Computer trash**, choose an available copy. You can recover it to the computer while the phone is disconnected.
+- To **Restore to phone**, reconnect the original device. The original location must be available and unoccupied. Check the result. The trash copy remains available.
+- For a moved file, look up its destination in **Activity**. Changing retention does not immediately remove copies. Emptying trash permanently removes them.
+
+## Apps
+
+Use **Apps → List apps** and sort by size or time since use. **Unused** relies on recorded activity. **Usage unknown** means Android has no usage data to show. Check the name and package, back up important data and read the warnings before uninstalling. Protected apps cannot be removed. Restoring a preinstalled package cannot recover deleted personal data. Resetting an app keeps it installed and permanently clears its local data, including accounts and offline content.
+
+## Health and performance
+
+In **Diagnostics → Health** inspect temperature, battery condition, charge and space. A charge of 80% tells you how much energy remains. Check the condition reported by the device separately.
+
+![Health readings and their explanations](images/health-en.webp)
+
+In **Performance**, use **Repeat measurement** while experiencing a slowdown and again while idle. One CPU sample cannot explain a slowdown. Use **History** to compare available readings for the same device.
+
+![Performance measurements and actions available for review](images/performance-en.webp)
+
+Review one action at a time. App compilation may warm the phone and take several minutes. Android can skip some apps. If confirmation is missing, check the phone and **Activity** before trying again. A change in available memory alone does not demonstrate a speed improvement.
+
+## Assistant and privacy
+
+You can use the controls without an AI account. Try typing “Show me PDFs” and inspect the resulting filters. A request can prepare an operation. Only your approval in the review screen confirms it.
+
+Before enabling an external service, read **Privacy** and check the information shared and the cost. **Conversations** and **Activity** serve different purposes. Deleting a conversation leaves the operation log available. A temporary conversation controls local history. The provider has its own retention policy.
+
+## Settings and updates
+
+Choose the language and appearance in **Settings**. The system theme follows your Mac.
+
+![Diagnostics in dark mode](images/night-en.webp)
+
+Under **Updates**, click **Check for updates** to contact GitHub. If a new version is available, read the **Release notes**, choose **Download ZIP** and check the download. Finish transfers and quit the app before replacing it in Applications.
+
+## Frequently asked questions
+
+**Why is my phone missing?** Try a data cable, unlock the phone and check debugging and authorization. For a disconnected profile, look at the time of the last reading.
+
+**Why is free space unchanged after copying?** Copy keeps the original. To reclaim space, use Move after checking the destination.
+
+**What if a drive is missing?** Open it in Finder and check available space. Disconnecting a trash volume makes its copies temporarily unavailable.
+
+**Do I need the plugin too?** No. The app includes the engine needed for local actions.

@@ -11,19 +11,19 @@ import sys
 import tempfile
 from pathlib import Path
 
-from validate_plugin import valid_version
+from validate_plugin import MANIFESTS, load, valid_version
 
 APP = Path("desktop/src-tauri/target/release/bundle/macos/Mobile Optimizer.app")
+PLUGIN = Path("dist/mobile-optimizer-plugin.tar.gz")
+ZIP = Path("dist/Mobile-Optimizer-macOS-arm64.zip")
+SUMS = Path("dist/SHA256SUMS")
 
 
-def assets(tag: str) -> tuple[Path, Path]:
+def assets(tag: str) -> tuple[Path, Path, Path]:
     version = tag.removeprefix("v")
     if not valid_version(version) or tag != "v" + version:
         raise ValueError("expected a vMAJOR.MINOR.PATCH tag")
-    return (
-        Path(f"dist/mobile-optimizer-plugin-{version}.tar.gz"),
-        Path(f"dist/mobile-optimizer-macos-arm64-{version}.zip"),
-    )
+    return PLUGIN, ZIP, SUMS
 
 
 def checksum(path: Path) -> str:
@@ -49,18 +49,57 @@ def verify_app(app: Path, version: str) -> None:
             stderr=subprocess.STDOUT,
             text=True,
         )
-        if "\nAuthority=Developer ID Application: " not in signature:
-            raise ValueError("Developer ID Application signature required")
-    subprocess.run(["xcrun", "stapler", "validate", app], check=True)
-    subprocess.run(["spctl", "--assess", "--type", "execute", app], check=True)
+        if "Signature=adhoc" not in signature.splitlines():
+            raise ValueError("expected an ad hoc signature")
 
 
-def stage(tag: str) -> None:
-    plugin, installer = assets(tag)
-    # Do not expose partial or stale pairs after a failed build or verification.
+def write_sums(paths: list[Path], destination: Path) -> None:
+    destination.write_text(
+        "".join(
+            f"{checksum(path).removeprefix('sha256:')}  {path.name}\n" for path in paths
+        )
+    )
+
+
+def pack_app(app: Path, work: Path, version: str) -> Path:
+    archive = work / ZIP.name
+    subprocess.run(["ditto", "-c", "-k", "--keepParent", app, archive], check=True)
+    subprocess.run(["ditto", "-x", "-k", archive, work], check=True)
+    verify_app(work / APP.name, version)
+    return archive
+
+
+def local(action: str) -> None:
+    version = load(MANIFESTS[0])["version"]
+    root = ZIP.parent
+    if root.is_symlink():
+        raise ValueError("dist must be a local directory")
+    root.mkdir(exist_ok=True)
+    exported = root / APP.name
+    with tempfile.TemporaryDirectory(dir=root) as temp:
+        work = Path(temp)
+        if action == "export":
+            verify_app(APP, version)
+            subprocess.run(["ditto", APP, work / APP.name], check=True)
+            verify_app(work / APP.name, version)
+            if exported.exists():
+                exported.rename(work / "previous.app")
+            (work / APP.name).rename(exported)
+            # Never offer an old ZIP beside a newly exported app.
+            ZIP.unlink(missing_ok=True)
+            SUMS.unlink(missing_ok=True)
+        else:
+            archive = pack_app(exported, work, version)
+            write_sums([archive], work / SUMS.name)
+            archive.replace(ZIP)
+            (work / SUMS.name).replace(SUMS)
+
+
+def stage(tag: str, revision: str) -> None:
+    plugin, installer, sums = assets(tag)
     plugin.parent.mkdir(exist_ok=True)
-    plugin.unlink(missing_ok=True)
-    installer.unlink(missing_ok=True)
+    for path in (plugin, installer, sums):
+        path.unlink(missing_ok=True)
     if not APP.is_dir():
         raise ValueError("macOS build missing")
     with tempfile.TemporaryDirectory(dir=plugin.parent) as temp:
@@ -69,17 +108,15 @@ def stage(tag: str) -> None:
             [
                 sys.executable,
                 ".github/scripts/package_release.py",
-                tag,
+                revision,
                 work / plugin.name,
             ],
             check=True,
         )
-        archive = work / installer.name
-        subprocess.run(["ditto", "-c", "-k", "--keepParent", APP, archive], check=True)
-        subprocess.run(["ditto", "-x", "-k", archive, work], check=True)
-        verify_app(work / APP.name, tag[1:])
-        archive.rename(installer)
-        (work / plugin.name).rename(plugin)
+        archive = pack_app(APP, work, tag[1:])
+        write_sums([work / plugin.name, archive], work / sums.name)
+        for path in (plugin, installer, sums):
+            (work / path.name).rename(path)
 
 
 def gh(*arguments: str) -> str:
@@ -128,7 +165,14 @@ def publish(tag: str, expected: dict) -> None:
         gh("release", "edit", tag, "--draft=false", "--verify-tag")
 
 
-def main(action: str, tag: str) -> None:
+def main(action: str, tag: str = "") -> None:
+    if action in ("export", "zip"):
+        local(action)
+        return
+    if action == "candidate":
+        subprocess.run(["git", "diff", "--exit-code", "--quiet", "HEAD"], check=True)
+        stage("v" + load(MANIFESTS[0])["version"], "HEAD")
+        return
     files = assets(tag)
     commit = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
     tagged = subprocess.check_output(
@@ -138,7 +182,7 @@ def main(action: str, tag: str) -> None:
         raise ValueError("release checkout must match its tag")
     if action == "stage":
         subprocess.run(["git", "diff", "--exit-code", "--quiet", "HEAD"], check=True)
-        stage(tag)
+        stage(tag, tag)
         receipt = {"commit": commit, "files": {p.name: checksum(p) for p in files}}
         with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
             print("receipt=" + json.dumps(receipt), file=output)

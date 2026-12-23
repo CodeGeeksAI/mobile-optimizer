@@ -15,81 +15,30 @@ manifests and their lockfiles together. Tauri reads the version from Cargo.
 Leave those versions to the workflow. It regenerates the Codex skills and
 validates the archived plugin outside the checkout before atomically pushing
 the release commit and its tag. A `no_release` merge skips these jobs and
-never requests signing credentials.
+still runs CI on the push to main.
 
-## GitHub Actions
+## Untagged CI builds
 
-The **Release label** check reports missing or conflicting labels on the PR.
-The release workflow verifies the labels at merge and fails if the choice is
-invalid. The check is advisory for merging.
+[CI](../.github/workflows/ci.yml) runs on pull requests, pushes to main and manual dispatch. The desktop job requires lint, workflow checks, both Python versions and plugin validation. After the native tests and smoke test, it packages the exact checkout. The artifact name contains the tested SHA, run number and attempt. It expires after 14 days. PR builds can refer to a temporary merge SHA. Manifest versions stay unchanged. These downloads are for testing and require GitHub access. A release always rebuilds from its tag.
 
-Only the tag and publication jobs request `contents: write`. The tag job
-pushes directly to `main`. Configure a protected `macos-distribution`
-environment for staging, restricted to trusted merges and required reviewers.
-Store these as environment secrets and keep them out of source, logs and
-artifacts.
+## Public distribution
 
-| Secret | Purpose |
+The [release workflow](../.github/workflows/release.yml) prepares both downloads together. No Apple account, Developer ID, notarization or signing secret is used. The existing optional signing script is outside the distribution path. The local ad hoc signature checks integrity but does not identify a developer to Gatekeeper. Include the [first-launch instructions](desktop/user-guide.md) in release notes.
+
+Before merging, configure **release-acceptance** in GitHub with required reviewers and prevent self-review. An environment name in YAML alone does not enforce approval. Publication also requires an approved review for that environment in the [run history](https://docs.github.com/en/rest/actions/workflow-runs#get-the-review-history-for-a-workflow-run). Limit writes to the version/tag job and publication job. A merge can already affect plugin marketplace users tracking main.
+
+The tag job starts from the tip of main and checks that the PR merge is an ancestor. Avoid overlapping release merges. Check the tagged SHA and the actual version diff before approval. The tagged job runs both test suites, builds a fresh app on macOS and checks the extracted archives. Failure of either package stops both downloads. The staging artifact expires after 14 days.
+
+| Asset | Verification |
 | --- | --- |
-| `APPLE_CERTIFICATE`, `APPLE_CERTIFICATE_PASSWORD` | Base64 Developer ID Application PKCS#12 and its password for the ephemeral runner |
-| `APPLE_SIGNING_IDENTITY` | Full Developer ID Application signing identity |
-| `APPLE_API_KEY_P8` | Raw App Store Connect team API private key for notarization |
-| `APPLE_API_KEY_ID`, `APPLE_API_ISSUER` | Key ID and issuer UUID for that key |
+| `mobile-optimizer-plugin.tar.gz` | Both manifests match the tag. Run validation and CLI help outside the checkout. The desktop build tree is excluded. |
+| `Mobile-Optimizer-macOS-arm64.zip` | Check app identity, both bundle versions and the ad hoc signatures of the app and interpreter after extraction. |
+| `SHA256SUMS` | SHA-256 of both archives, using stable names. Run `shasum -a 256 -c SHA256SUMS` beside both downloads. |
 
-The staging job checks out the tag, [builds and tests the app](../desktop/DEVELOPMENT.md#build-and-smoke-test-the-macos-app)
-and imports the certificate only after the smoke test. It signs the interpreter
-and app with the hardened runtime and timestamp, submits a ZIP for
-notarization, staples the accepted ticket to the app and makes the final ZIP.
-Staging verifies both extracted downloads.
+Download the artifact from that run, verify the checksums and complete the [release checklist](desktop/release-1.0.md) before approving publication. The release job matches the tag commit and all three hashes with the staging receipt. It uploads to a draft, compares GitHub asset names and digests, then publishes. Each tagged release keeps its own files. The [latest ZIP](https://github.com/CodeGeeksAI/mobile-optimizer/releases/latest/download/Mobile-Optimizer-macOS-arm64.zip) and [checksums](https://github.com/CodeGeeksAI/mobile-optimizer/releases/latest/download/SHA256SUMS) become available after the first desktop release.
 
-- `mobile-optimizer-plugin-VERSION.tar.gz` contains the dual-host plugin
-  without the desktop tree. Both host manifests must match the tag, generated
-  skills must be fresh and the CLI must start outside the checkout.
-- `mobile-optimizer-macos-arm64-VERSION.zip` contains the Apple Silicon
-  application. Its identifier, versions, Developer ID signatures, notarization
-  ticket and Gatekeeper assessment must pass. Ad hoc builds fail this step.
+## Local verification and recovery
 
-Configure a separate protected `release-acceptance` environment for
-publication. Require human reviewers, disable self-approval and keep Apple
-credentials exclusively in `macos-distribution`. Configure both environments
-before enabling releases. Declaring a name in YAML alone provides no review
-gate. Reviewers must download the staged artifact from the workflow run,
-verify the exact tag and builds and complete the
-[release acceptance checks](features/mobile-optimizer-desktop/issues/31-release-acceptance.md)
-before approving publication. Reject the deployment if evidence is missing.
-A rebuilt candidate requires a new review.
+Run `uv run plugins/mobile-optimizer/tests/run_tests.py -k release_pipeline`. Tests use real Git archives, simulated platform tools and a fake GitHub release. Use `make desktop-package` for the actual Mac ZIP. Local packaging writes a checksum for that ZIP alone.
 
-The publication job verifies the checked-out revision and file hashes against
-the staging job. It uploads the pair to one draft, compares the names and
-[GitHub asset digests](https://docs.github.com/en/rest/releases/assets)
-with the staged pair and only then makes the release public. The workflow
-artifact expires after seven days. The two downloads remain separately
-installable on the release.
-
-## Isolated verification
-
-Run the following at the repository root.
-
-```sh
-uv run plugins/mobile-optimizer/tests/run_tests.py -k release_pipeline
-```
-
-These scenarios use temporary Git repositories, actual plugin archives and
-simulated Apple tools and release uploads. They exercise version and signature
-failures, missing artifacts, an interrupted upload and a retry. Complete the
-[hardware acceptance checks](features/mobile-optimizer-desktop/issues/31-release-acceptance.md)
-before approving distribution.
-
-## Recovery
-
-- After editing labels, wait for the **Release label** check to finish again.
-- Rerun failed jobs after correcting a failed build or signing setup. If the
-  commit and tag exist, the workflow uses that version for the same PR.
-  For an interrupted upload, retry publication with the same staged files.
-  The workflow reuses the draft and replaces its two assets. It refuses to
-  alter a published release with different digests.
-- If the staging artifact has expired before publication, rerun staging and
-  publication from the original tag. Never substitute a local ad hoc build.
-- If several release PRs merge close together, each requests a separate bump.
-  Release snapshots follow the tip of `main` at processing time, so a snapshot
-  can include changes from a later PR that already merged.
+On failure, correct the cause and rerun the failed jobs. A retry reuses the release commit and tag for the PR. A partial upload reuses its draft. Different digests on a published release stop the workflow. If staging expires or changes, rebuild from the original tag and repeat acceptance. Never substitute a different local build.

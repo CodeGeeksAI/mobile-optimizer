@@ -1,3 +1,4 @@
+import { Updates } from "./Updates";
 import { useEffect, useState } from "react";
 import { clearThumbnails, keepThumbnails, setKeepThumbnails } from "./photoCache";
 import { FolderSettings } from "./FolderLayout";
@@ -125,5 +126,6 @@ export function Settings({ language, locale, setLocale, theme, setTheme, serial 
       <AssistantPhrases key={`phrases-${serial}`} serial={serial} language={language} professional={operator} />
     </div>}
     {!operator && serial && <ThumbnailSettings key={serial} serial={serial} language={language} />}
+    {!operator && <Updates language={language} />}
   </section>;
 }

@@ -1,5 +1,6 @@
 """Build, validation and release scripts under .github/scripts."""
 
+import hashlib
 import json
 import plistlib
 import shutil
@@ -217,9 +218,7 @@ def fake_mac(monkeypatch, version, *, signed=True):
                 with zipfile.ZipFile(command[-2]) as archive:
                     archive.extractall(command[-1])
         elif command[0] == "codesign":
-            text = (
-                "\nAuthority=Developer ID Application: Example" if signed else "adhoc"
-            )
+            text = "\nSignature=adhoc" if signed else "unsigned"
             return subprocess.CompletedProcess(command, 0, stdout=text)
         elif command[0] in ("spctl", "xcrun"):
             return subprocess.CompletedProcess(command, 0)
@@ -230,13 +229,13 @@ def fake_mac(monkeypatch, version, *, signed=True):
     monkeypatch.setattr(subprocess, "run", simulate)
 
 
-@pytest.mark.parametrize("problem", ["build", "version", "adhoc"])
+@pytest.mark.parametrize("problem", ["build", "version", "unsigned"])
 def test_failed_mac_never_stages_a_pair(tagged, monkeypatch, problem):
     if problem != "build":
         fake_mac(
             monkeypatch,
             "0.0.999" if problem == "version" else tagged[1:],
-            signed=problem != "adhoc",
+            signed=problem != "unsigned",
         )
     with pytest.raises(ValueError):
         release_assets.main("stage", tagged)
@@ -247,7 +246,11 @@ def test_failed_mac_never_stages_a_pair(tagged, monkeypatch, problem):
 def test_stage_and_retry_one_draft_with_both_downloads(tagged, monkeypatch):
     fake_mac(monkeypatch, tagged[1:])
     release_assets.main("stage", tagged)
-    plugin, installer = release_assets.assets(tagged)
+    plugin, installer, sums = release_assets.assets(tagged)
+    assert sums.read_text().splitlines() == [
+        f"{hashlib.sha256(p.read_bytes()).hexdigest()}  {p.name}"
+        for p in (plugin, installer)
+    ]
     with tarfile.open(plugin) as archive:
         assert not any("/desktop/" in name for name in archive.getnames())
     assert zipfile.is_zipfile(installer)
@@ -281,7 +284,7 @@ def test_stage_and_retry_one_draft_with_both_downloads(tagged, monkeypatch):
                     interrupted = False
                     raise subprocess.CalledProcessError(1, args)
         elif args[1] == "edit":
-            assert "--draft=false" in args and len(uploaded) == 2
+            assert "--draft=false" in args and len(uploaded) == 3
             records[0]["isDraft"] = False
         else:
             pytest.fail(str(args))
@@ -302,7 +305,7 @@ def test_stage_and_retry_one_draft_with_both_downloads(tagged, monkeypatch):
     release_assets.main("publish", tagged)
     release_assets.main("publish", tagged)
     assert len(records) == 1 and not records[0]["isDraft"]
-    assert set(uploaded) == {plugin.name, installer.name}
+    assert set(uploaded) == {plugin.name, installer.name, sums.name}
 
 
 def test_finder_metadata_does_not_hide_unexpected_skill_files(repo_copy):
@@ -317,3 +320,16 @@ def test_finder_metadata_does_not_hide_unexpected_skill_files(repo_copy):
     metadata.unlink()
     metadata.symlink_to("mobile-optimizer/SKILL.md")
     assert build_codex.main(["--check"], repo=repo_copy) == 2
+
+
+def test_candidate_from_head_without_release_tag(tagged, monkeypatch):
+    subprocess.run(["git", "tag", "-d", tagged], check=True)
+    fake_mac(monkeypatch, tagged[1:])
+    release_assets.main("candidate")
+    assert {p.name for p in Path("dist").iterdir()} == {
+        "mobile-optimizer-plugin.tar.gz",
+        "Mobile-Optimizer-macOS-arm64.zip",
+        "SHA256SUMS",
+    }
+    assert not Path("out").exists()
+    assert not subprocess.check_output(["git", "tag"])

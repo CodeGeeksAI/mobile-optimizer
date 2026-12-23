@@ -8,14 +8,14 @@ Oggi è supportato Android. Sul telefono non viene installato nulla.
 
 > Questa è l'edizione italiana. Il testo ufficiale è [README.md](README.md), in inglese.
 
-[Sviluppo desktop su macOS](desktop/DEVELOPMENT.md) · [Interfaccia, operazioni locali e ruolo dell’AI](docs/desktop.md)
+[Manuale per Mac](docs/desktop/guida-utente.md) · [Sviluppo desktop](desktop/LEGGIMI.md) · [Interfaccia, operazioni locali e ruolo dell’AI](docs/desktop.md)
 
 **App Mac in sviluppo** · Su Apple Silicon apri **Mobile Optimizer** e
 collega il telefono Android con un cavo dati. Python è incluso. Se manca
 ADB puoi leggere i termini e scegliere se scaricarlo. Segui le indicazioni
 per il debug USB e l’autorizzazione sul telefono. Per sfogliare i file in
-locale non occorre un account AI. Vedi la [guida alla build](desktop/DEVELOPMENT.md).
-Restano da verificare la distribuzione e l’uso con il telefono reale.
+locale non occorre un account AI. Vedi la [guida alla build](desktop/LEGGIMI.md).
+La distribuzione pubblica è in preparazione. Vedi la [checklist](docs/desktop/release-1.0.md).
 
 ## Indice
 

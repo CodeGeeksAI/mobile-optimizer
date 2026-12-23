@@ -24,6 +24,7 @@ mod space;
 mod storage;
 mod transfer;
 mod trash;
+mod updates;
 
 use engine::Engine;
 use serde_json::Value;
@@ -132,6 +133,8 @@ pub fn run() {
             rename_profile,
             setup::adb_setup,
             setup::open_adb_license,
+            updates::check_update,
+            updates::open_update,
             trash::list_trash,
             trash::recover_trash,
             trash::restore_trash,

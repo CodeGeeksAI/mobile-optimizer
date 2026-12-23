@@ -1,4 +1,4 @@
-"""Build the Apple Silicon application. Distribution signing is a separate step."""
+"""Build the Apple Silicon application. The installer uses an ad hoc signature."""
 
 from pathlib import Path
 import hashlib
@@ -97,7 +97,7 @@ def main() -> None:
             ["codesign", "--force", "--sign", "-", "--options", "runtime", path],
             check=True,
         )
-    print(f"Development build (ad hoc only): {APP}")
+    print(f"Ad hoc build: {APP}")
 
 
 if __name__ == "__main__":
