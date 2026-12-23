@@ -10,12 +10,32 @@ Android is supported today. Nothing is installed on the phone.
 
 [Mac user guide](docs/desktop/user-guide.md) · [Desktop development](desktop/README.md) · [Design and local vs. AI operations](docs/desktop.md)
 
-**Mac app in development** · On Apple Silicon, open **Mobile Optimizer**
-and connect your Android phone with a data cable. The app includes Python.
-If ADB is missing, review the download and license before choosing to install
-it. Follow the USB debugging and authorization prompts. No assistant account
-is needed for local browsing. See the [build guide](desktop/README.md).
-Public distribution is pending. See the [release checklist](docs/desktop/release-1.0.md).
+## Install on Mac (Apple Silicon)
+
+Download `Mobile-Optimizer-macOS-arm64.zip` and `SHA256SUMS` from the
+[official release](https://github.com/CodeGeeksAI/mobile-optimizer/releases/latest).
+[Verify the ZIP checksum](docs/desktop/user-guide.md#install-the-app), unzip it,
+drag **Mobile Optimizer** to **Applications** and open it from Finder.
+
+> [!WARNING]
+> **First launch on macOS**
+>
+> Mobile Optimizer is signed ad hoc and is not notarized by Apple. If macOS says
+> Apple could not verify that the app is free of malware, continue only if you
+> trust the source and the ZIP checksum matches.
+>
+> 1. Click **Done** to keep the app. **Move to Trash** removes it.
+> 2. Open **System Settings → Privacy & Security** and scroll down to **Security**.
+> 3. Next to **Mobile Optimizer**, click **Open Anyway** if available.
+> 4. Authenticate if prompted and confirm with **Open**.
+>
+> **Stop** if macOS reports that the app is damaged or contains malware.
+> [Apple’s guide to opening apps safely](https://support.apple.com/en-us/102445)
+
+Connect your Android phone with a USB data cable. Python is included. If ADB
+is missing, review the download and license before choosing to install it.
+Follow the USB debugging and authorization prompts. Local browsing works
+without an AI account.
 
 ## Contents
 

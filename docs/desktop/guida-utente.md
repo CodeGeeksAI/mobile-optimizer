@@ -4,7 +4,7 @@
 
 Vuoi mettere al sicuro un video o liberare spazio per un viaggio? Parti da **Copia** se vuoi tenere l’originale sul telefono. Scegli **Sposta** solo se vuoi rimuoverlo dopo la verifica della copia. Per entrambe le operazioni bastano un Mac con chip Apple Silicon, un dispositivo Android e un cavo USB dati.
 
-Le immagini sono ritagli dell’app aperta su un Mac con un tablet Android. Le quantità cambiano a ogni scansione. La prima distribuzione desktop è in preparazione.
+Le immagini sono ritagli dell’app aperta su un Mac con un tablet Android. Le quantità cambiano a ogni scansione.
 
 ## Installare l’app
 

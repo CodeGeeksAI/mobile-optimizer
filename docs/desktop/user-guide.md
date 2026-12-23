@@ -4,7 +4,7 @@
 
 Need to save a video or make room for a trip? Start with **Copy** to keep the original on your phone. Choose **Move** only when you want to remove the original after verifying the copy. You need an Apple Silicon Mac, an Android device and a USB data cable.
 
-The screenshots are cropped from the running app with an Android tablet connected. Your readings will vary. The first public desktop release is in preparation.
+The screenshots are cropped from the running app with an Android tablet connected. Your readings will vary.
 
 ## Install the app
 
