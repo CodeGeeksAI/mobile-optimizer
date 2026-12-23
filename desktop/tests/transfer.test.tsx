@@ -256,12 +256,15 @@ test("settings explicitly register, inspect, rename and forget a mounted folder 
   const field = await screen.findByLabelText("Nome destinazione");
   await user.type(field, "NAS");
   await user.selectOptions(screen.getByLabelText("Tipo di destinazione"), "network");
+  const layout = screen.getByLabelText<HTMLSelectElement>("Organizzazione delle cartelle");
+  await user.selectOptions(layout, "flat");
   await user.click(screen.getByText("Scegli cartella montata"));
   await screen.findByText(folder);
   expect(changes).toEqual([]);
-  const layout = screen.getByLabelText<HTMLSelectElement>("Organizzazione delle cartelle");
   expect(layout.value).toBe("original");
+  expect(screen.getByText(/Questa cartella ha già una regola salvata/)).toBeTruthy();
   await user.selectOptions(layout, "flat");
+  expect(screen.queryByText(/Questa cartella ha già una regola salvata/)).toBeNull();
   await user.click(screen.getByText("Registra destinazione"));
   await screen.findByText(/liberi su/);
   await user.click(screen.getByText("Modifica NAS"));

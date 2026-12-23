@@ -47,7 +47,7 @@ Select a folder under **Files to measure** and check the path and time of the re
 
 In **Settings → Transfers**, choose **Default folder organization** for all phones. The initial setting, **Year and month**, groups photos and videos by date. Other files stay in the chosen folder. To turn off date folders, choose **All files in the chosen folder** or **Keep original folders**.
 
-For a specific folder, open **Settings → Destinations**. Choose a folder when registering it or click **Edit** beside its name. Set **Folder organization** and save. This choice applies to this phone even when you select the same folder directly. Choose **Use default** to follow the general setting again.
+For a specific folder, open **Settings → Destinations**. You can set **Folder organization** before choosing a folder. If the folder already has a saved setting, the app shows it for review. Adjust it if needed and save. To change it later, click **Edit** beside the destination name. This choice applies to this phone even when you select the same folder directly. Choose **Use default** to follow the general setting again.
 
 For one transfer, click **Edit** during review, change **Folders for this transfer only** and check the new paths before confirming.
 

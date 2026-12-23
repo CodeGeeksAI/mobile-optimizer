@@ -21,7 +21,7 @@ const labels = {
     empty: "Register a folder in Settings first.", unavailable: "Reconnect the folder and check capacity and access.",
     ambiguous: "Duplicate name. Rename or forget one entry.",
     failed: "Check the folder and use a unique name of up to 48 letters, digits, spaces, hyphens or underscores.",
-    loading: "Checking folders…",
+    loading: "Checking folders…", savedLayout: "This folder already has a saved setting. You can change it here.",
   },
   it: {
     kind: "Tipo di destinazione", alias: "Solo per nome", computer: "Computer", network: "Disco di rete",
@@ -35,7 +35,7 @@ const labels = {
     empty: "Registra prima una cartella nelle Impostazioni.", unavailable: "Ricollega la cartella e controlla spazio e permessi.",
     ambiguous: "Nome duplicato. Rinomina o dimentica una voce.",
     failed: "Controlla la cartella e usa un nome univoco di massimo 48 lettere, cifre, spazi, trattini o trattini bassi.",
-    loading: "Verifica delle cartelle…",
+    loading: "Verifica delle cartelle…", savedLayout: "Questa cartella ha già una regola salvata. Puoi cambiarla qui.",
   },
 };
 
@@ -70,7 +70,9 @@ export function NamedDestinations({ serial, language, disabled, onChoose, fallba
   const [kind, setKind] = useState<Registration>("alias");
   const [template, setTemplate] = useState(defaultTemplate);
   const [folder, setFolder] = useState<string>();
-  const [organization, setOrganization] = useState<Organization>();
+  const [binding, setBinding] = useState<string>();
+  const [layout, setLayout] = useState<Layout | null>(null);
+  const [showSavedLayout, setShowSavedLayout] = useState(false);
   const [editing, setEditing] = useState<string>();
   const locked = busy || disabled;
   function reset() {
@@ -78,7 +80,9 @@ export function NamedDestinations({ serial, language, disabled, onChoose, fallba
     setKind("alias");
     setTemplate(defaultTemplate);
     setFolder(undefined);
-    setOrganization(undefined);
+    setBinding(undefined);
+    setLayout(null);
+    setShowSavedLayout(false);
     setEditing(undefined);
   }
   async function pickFolder() {
@@ -92,11 +96,19 @@ export function NamedDestinations({ serial, language, disabled, onChoose, fallba
       } else {
         const preference = await folderLayout(serial, chosen);
         setFolder(preference.destination);
-        setOrganization({ binding: preference.binding, layout: preference.inherited ? null : preference.layout });
+        // A draft applies to the first new folder only. Never carry it to another volume.
+        if (preference.binding !== binding) {
+          setBinding(preference.binding);
+          setShowSavedLayout(!preference.inherited);
+          if (!preference.inherited) setLayout(preference.layout);
+          else if (binding) setLayout(null);
+        }
       }
     } catch {
       setFolder(undefined);
-      setOrganization(undefined);
+      setBinding(undefined);
+      setShowSavedLayout(false);
+      if (binding) setLayout(null);
       setFailure(true);
     } finally { setBusy(false); }
   }
@@ -143,7 +155,8 @@ export function NamedDestinations({ serial, language, disabled, onChoose, fallba
                 reset(); setEditing(row.id); setName(row.name); setKind(row.kind ?? "alias"); setTemplate(row.template ?? defaultTemplate);
                 setFolder(row.destination);
                 if (!operator && row.binding && row.layout) {
-                  setOrganization({ binding: row.binding, layout: row.inherited ? null : row.layout });
+                  setBinding(row.binding);
+                  setLayout(row.inherited ? null : row.layout);
                 }
               }}>{t.edit} {row.name}</button>
               <button disabled={locked} onClick={() => load({ action: "forget", id: row.id })}>{t.forget} {row.name}</button>
@@ -165,13 +178,17 @@ export function NamedDestinations({ serial, language, disabled, onChoose, fallba
             onChange={event => setTemplate(event.target.value)} /></label>
           <small>{t.fields}</small>
         </>}
+        {!operator && (!editing || binding) && <>
+          <LayoutSelect scope="destination" language={language} disabled={!!locked}
+            layout={layout} fallback={fallback}
+            onChange={value => { setLayout(value); setShowSavedLayout(false); }} />
+          {showSavedLayout && <small role="status">{t.savedLayout}</small>}
+        </>}
         {!editing && <button disabled={locked} onClick={pickFolder}>{t.choose}</button>}
         {folder && <small>{folder}</small>}
-        {!operator && organization && <LayoutSelect scope="destination" language={language} disabled={!!locked}
-          layout={organization.layout} fallback={fallback}
-          onChange={layout => setOrganization({ ...organization, layout })} />}
         <div className="transfer-choices">
           <button className="primary" disabled={locked || !name.trim() || (!editing && !folder)} onClick={() => {
+            const organization = binding ? { binding, layout } : undefined;
             const settings = operator ? { name, template, kind } : { name, kind, organization };
             if (editing) void load({ action: "rename", id: editing, ...settings });
             else if (folder) void load({ action: "register", folder, ...settings });

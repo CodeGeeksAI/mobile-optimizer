@@ -3,6 +3,7 @@ import { afterEach, expect, test } from "vitest";
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
+import { NamedDestinations } from "../src/NamedDestinations";
 import { Settings } from "../src/Settings";
 import { TransferActions } from "../src/Transfer";
 import type { Transfer } from "../src/transferBridge";
@@ -47,6 +48,66 @@ test.each(["light", "dark"])("personal default and saved folders stay in sync in
   await screen.findByRole("alert");
   expect(select.value).toBe("original");
   expect(select.disabled).toBe(true);
+});
+
+test("a layout can be chosen before the folder and only saved with its verified identity", async () => {
+  const user = userEvent.setup();
+  const changes: unknown[] = [];
+  let chosen: string | null = null;
+  mockIPC((command, data) => {
+    if (command === "choose_folder") return chosen;
+    if (command === "transfer_layout") return { serial, destination, binding, inherited: true, layout: "year-month" };
+    if (command !== "named_destinations") throw Error(command);
+    const { change } = data as { change?: unknown };
+    if (change) changes.push(change);
+    return { serial, aliases: [] };
+  });
+  render(<NamedDestinations serial={serial} language="en" fallback="year-month" />);
+  await user.click(screen.getByText("Destinations"));
+  const layout = screen.getByLabelText<HTMLSelectElement>("Folder organization");
+  expect(layout.selectedOptions[0].textContent).toBe("Use default (Year and month)");
+  await user.selectOptions(layout, "flat");
+  await user.type(screen.getByLabelText("Destination name"), "Family");
+  const save = screen.getByRole<HTMLButtonElement>("button", { name: "Register destination" });
+  const pick = screen.getByText("Choose mounted folder");
+  await user.click(pick);
+  expect(layout.value).toBe("flat");
+  expect(save.disabled).toBe(true);
+  chosen = destination;
+  await user.click(pick);
+  await screen.findByText(destination);
+  expect(layout.value).toBe("flat");
+  expect(changes).toEqual([]);
+  await user.click(save);
+  await waitFor(() => expect(layout.value).toBe(""));
+  expect(changes).toEqual([{ action: "register", folder: destination, name: "Family", kind: "alias",
+    organization: { binding, layout: "flat" } }]);
+});
+
+test("reselecting the same folder keeps the draft but switching folders clears it", async () => {
+  const user = userEvent.setup();
+  let selected = destination;
+  mockIPC(command => {
+    if (command === "named_destinations") return { serial, aliases: [] };
+    if (command === "choose_folder") return selected;
+    if (command === "transfer_layout") return { serial, destination: selected, binding: selected === destination ? binding : "b".repeat(64),
+      inherited: true, layout: "original" };
+    throw Error(command);
+  });
+  render(<NamedDestinations serial={serial} language="en" fallback="original" />);
+  await user.click(screen.getByText("Destinations"));
+  const layout = screen.getByLabelText<HTMLSelectElement>("Folder organization");
+  const pick = screen.getByText("Choose mounted folder");
+  await user.click(pick);
+  await screen.findByText(destination);
+  await user.selectOptions(layout, "flat");
+  await user.click(pick);
+  await waitFor(() => expect(layout.disabled).toBe(false));
+  expect(layout.value).toBe("flat");
+  selected = "/Volumes/Another";
+  await user.click(pick);
+  await screen.findByText(selected);
+  expect(layout.selectedOptions[0].textContent).toBe("Use default (Keep original folders)");
 });
 
 const files = ["DCIM/Camera", "Pictures"].map((dir, index) => ({
