@@ -206,6 +206,12 @@ function workspace(locale: "it" | "en", online?: (request: unknown) => Promise<u
   return { user, ask, calls, modifyVideo: () => { videoModified = true; }, changeFiles: (mode: string) => { scan = mode; } };
 }
 
+// The CLI checks each selected file before the review can offer approval.
+function findTrashApproval(locale: "en" | "it" = "en") {
+  const name = locale === "it" ? /Approvo la rimozione/ : /I approve removal/;
+  return screen.findByRole<HTMLInputElement>("checkbox", { name }, { timeout: 5000 });
+}
+
 test("local suggestions open the measured Files criteria without a provider or selection", async () => {
   const { user, calls } = workspace("en");
   await user.click(await screen.findByRole("button", { name: "Find files to review" }));
@@ -746,8 +752,7 @@ test.each(["en", "it"] as const)("review overlapping photos with separate consen
     { name: new RegExp("Screenshot_2023010" + day) });
   const button = (name: string) => screen.findByRole<HTMLButtonElement>("button", { name });
   const review = it ? "Rivedi operazioni" : "Review operations";
-  const media = it ? /Approvo la rimozione/ : /I approve removal/;
-  const approve = () => screen.findByRole<HTMLInputElement>("checkbox", { name: media });
+  const approve = () => findTrashApproval(locale);
   await conflict(2);
   expect(screen.queryByLabelText(/IMG_20240104/)).toBeNull();
   expect(screen.getByText(/3 file.*(Estimated recovery|Spazio recuperabile stimato).*18 B/)).toBeTruthy();
@@ -792,7 +797,7 @@ test("USB interruption blocks dependent deletion through resume review and fresh
   cli(["--serial", "FAKE123", "transfer", "aliases", "--register", "NAS", "--dest", resolve(home!, "NAS"), "--confirm"]);
   await ask("Move 2023 photos to the NAS and delete that year's screenshots");
   const button = (name: string) => screen.findByRole<HTMLButtonElement>("button", { name });
-  const approve = () => screen.findByRole<HTMLInputElement>("checkbox", { name: /I approve removal/ });
+  const approve = findTrashApproval;
   await user.selectOptions(await screen.findByLabelText("Apply to undecided screenshots"), "trash");
   await user.click(await button("Review operations"));
   expect((await approve()).disabled).toBe(true);
@@ -1006,11 +1011,6 @@ test("failed, unresolved and successful searches preserve, clear and undo marks 
   expect(original().checked).toBe(true);
   expect(document.querySelector(".file-request q")?.textContent).toBe("Select all screenshots");
 }, 12000);
-
-// The CLI checks each selected file before the review can offer approval.
-function findTrashApproval() {
-  return screen.findByLabelText<HTMLInputElement>(/I approve removal/, {}, { timeout: 5000 });
-}
 
 test("a complete deletion request opens local trash for review without approving it", async () => {
   const { ask, calls } = workspace("en", undefined, "combined");
@@ -1361,7 +1361,7 @@ test.each([true, false])("a clarification binds the exact visible or marked set 
   expect(calls).not.toContain("delete_plan");
   if (visible) await user.click(chooseVisible);
   else await ask("solo quelli selezionati");
-  const approve = await screen.findByLabelText<HTMLInputElement>(/Approvo/);
+  const approve = await findTrashApproval("it");
   const review = approve.closest(".transfer-actions")!;
   expect(review.querySelectorAll("li")).toHaveLength(visible ? 5 : 2);
   expect(review.textContent).toContain("Clip_1.mp4");
