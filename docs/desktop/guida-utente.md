@@ -65,12 +65,13 @@ Apri **Spazio → Pulizia**. Esamina ogni gruppo e distingui le cache dai conten
 
 ### File temporanei
 
-1. Apri **File temporanei**. L’elenco parte dai 50 file più grandi. **Mostra altri** carica il blocco successivo. Per gruppi numerosi puoi anche caricare tutti i file. Il caricamento da solo non seleziona nulla.
-2. **Seleziona 100 file caricati** include tutte le 100 righe caricate, anche quelle fuori dallo schermo. Su 222 file, gli altri 122 restano esclusi. Controlla quantità e dimensione in **File selezionati per cartella**. Puoi togliere singole spunte o usare **Azzera selezione**. I contenuti personali si scelgono uno alla volta.
-3. Scegli **Elimina** e poi **Cestino locale** per conservare sul computer una copia verificata, oppure **Eliminazione definitiva** per rinunciare al recupero. **Rivedi eliminazione** verifica i file sul telefono. Solo la conferma finale avvia la rimozione.
-4. Se leggi **Nessun file eliminato**, controlla il motivo. I file assenti potrebbero essere già stati eliminati o spostati. Scegli **Aggiorna elenco** e consulta **Attività** per le operazioni precedenti.
+1. Apri **File temporanei** e controlla quantità e dimensione. **Tutti i file temporanei** comprende l’intero gruppo trovato nella scansione, anche le righe che non hai aperto.
+2. Scegli **Cestino locale…** per conservare una copia verificata sul computer oppure **Elimina definitivamente…** per rinunciare al recupero. L’app verifica i file automaticamente. Puoi ancora annullare.
+3. Conferma una sola volta con il pulsante che indica l’azione e il numero di file. La barra di avanzamento mostra quanti file sono stati elaborati. Il riepilogo finale indica quanti sono stati effettivamente rimossi. Pulizia azzera la selezione e ripete la scansione.
 
-Dopo la rimozione il riepilogo indica quanti file sono stati rimossi sul totale. La selezione si azzera e Pulizia ripete la scansione. Se la connessione si interrompe, controlla **Attività** e ripeti la scansione prima di riprovare.
+Per limitare l’operazione, apri prima **Scegli singoli file**. **Seleziona 50 file caricati** include tutte le 50 righe caricate, anche quelle fuori dallo schermo. **Mostra altri** carica altre righe senza selezionarle. Controlla il totale **Solo i selezionati** oppure espandi **File selezionati per cartella**. **Azzera selezione** torna all’intero gruppo.
+
+Se leggi **Nessun file eliminato**, scegli **Aggiorna elenco**. I file potrebbero essere stati spostati o eliminati dopo la scansione. Se la connessione si interrompe, controlla **Attività** prima di riprovare.
 
 ### Recupero
 

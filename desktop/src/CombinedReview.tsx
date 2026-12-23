@@ -253,7 +253,7 @@ function ReviewedSteps({ plans, language, phoneName, reviewScope, onRescan, onLi
     approve(false);
     onApplying?.(true);
     try {
-      const result = isTrash(plan) ? await confirmDeletion(plan) : await confirmTransfer(plan, setProgress);
+      const result = isTrash(plan) ? await confirmDeletion(plan, setProgress) : await confirmTransfer(plan, setProgress);
       const completed = [...results.filter(row => row.plan !== plan.plan), result];
       setResults(completed);
       setResume(undefined);
@@ -316,7 +316,8 @@ function ReviewedSteps({ plans, language, phoneName, reviewScope, onRescan, onLi
         </>}
       </section>;
     })}
-    {running && plans.some(plan => plan.plan === running && isTrash(plan)) && <small role="status">{transfer.working}</small>}
+    {running && plans.some(plan => plan.plan === running && isTrash(plan)) && progress &&
+      <TransferProgress language={language} progress={progress} label={deletion.trashing} />}
     {failure && <small role="alert">{t[failure]}</small>}
     {!!results.length && <strong role="status">{t.measured} · {before == null || after == null ? transfer.unknown : size(after - before, language)}</strong>}
     {!results.length && !failure && <button disabled={disabled} onClick={edit}>{t.edit}</button>}

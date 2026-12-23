@@ -161,7 +161,7 @@ pub struct Progress {
 
 // One process and one channel per invocation, including a fresh channel for
 // each attempt on the same plan. Never forward diagnostics to the webview.
-async fn stream(
+pub(crate) async fn stream(
     mut cmd: Command,
     args: &[&str],
     input: Option<&Value>,
@@ -187,7 +187,8 @@ async fn stream(
                 && progress.count > 0
                 && progress.done <= progress.count
                 && (plan.is_some()
-                    || matches!(progress.update, Update::Phase { .. }) && progress.done == 0)
+                    || matches!(progress.update, Update::Phase { .. })
+                        && (progress.done == 0 || args.get(1) == Some(&"delete")))
             {
                 notify(progress);
             }

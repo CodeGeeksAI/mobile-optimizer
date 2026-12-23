@@ -439,7 +439,8 @@ def build_report(arguments) -> Report:
     if arguments.command == "trash":
         return trash_management.report(arguments)
     if arguments.command == "delete":
-        return deletion.report(arguments)
+        with transfer_progress.observe(arguments, arguments.serial):
+            return deletion.report(arguments)
     if arguments.command == "transfer":
         if arguments.step in {"plan", "run", "resume"}:
             with (

@@ -11,9 +11,10 @@ const phases = {
   remove: { icon: Trash2, en: "Removing original", it: "Rimozione originale" },
 };
 
-export function TransferProgress({ language, progress }: { language: Language; progress: ProgressState }) {
+export function TransferProgress({ language, progress, label }: { language: Language; progress: ProgressState; label?: string }) {
   const { phase, done, count } = progress;
-  const { icon: Icon, [language]: label } = phases[phase];
+  const { icon: Icon } = phases[phase];
+  label ??= phases[phase][language];
   return <span className="transfer-progress" role="status" aria-atomic="true">
     <Icon aria-hidden="true" size={17} />
     <span>{label}</span>

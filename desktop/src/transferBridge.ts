@@ -60,10 +60,11 @@ export async function savedDestination(serial: string, change?: string | null) {
 
 // A resumed job reuses the plan ID. Only the channel for this invocation
 // can update it, and even that channel expires when its promise settles.
-async function stream(command: "transfer_plan" | "review_resume" | "transfer_run",
+export async function stream<T = Transfer>(command: "transfer_plan" | "review_resume" | "transfer_run" | "delete_plan" | "delete_run",
   args: { serial: string; plan?: string } & Record<string, unknown>, count: number, done?: number, notify?: Listener) {
   let active = true;
-  let phase: Phase = "destination";
+  let phase: Phase = command === "delete_plan" ? "source" : command === "delete_run"
+    ? args.mode === "permanent" ? "remove" : "copy" : "destination";
   const events = new Channel<Progress>(event => {
     if (!active || event.serial !== args.serial || event.plan !== (args.plan ?? null) ||
         event.count !== count || event.done < (done ?? 0) || event.done > count) return;
@@ -73,7 +74,7 @@ async function stream(command: "transfer_plan" | "review_resume" | "transfer_run
   });
   notify?.({ phase, done, count });
   try {
-    return await invoke<Transfer>(command, { ...args, events });
+    return await invoke<T>(command, { ...args, events });
   } finally {
     active = false;
   }

@@ -1,8 +1,9 @@
 //! Selected deletion is separate from the grouped cleanup workflow.
+use crate::transfer::{stream, Progress};
 use crate::{engine::Engine, selection::Selection};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use tauri::State;
+use tauri::{ipc::Channel, State};
 
 #[derive(Deserialize, Serialize, PartialEq, Copy, Clone)]
 #[serde(rename_all = "lowercase")]
@@ -87,6 +88,7 @@ pub async fn delete_plan(
     selection: Selection,
     destination: Option<String>,
     after_transfer: Option<String>,
+    events: Channel<Progress>,
 ) -> Result<Deletion, String> {
     let identity = format!("--serial={serial}");
     let mut args = vec![identity.as_str(), "delete", "plan"];
@@ -106,7 +108,18 @@ pub async fn delete_plan(
         args.push(&dependency);
     }
     let input = serde_json::to_value(selection).map_err(|_| "invalid_request")?;
-    let result = decode(engine.run_input(&args, &input).await?, &serial, mode, None)?;
+    let data = stream(
+        engine.command(),
+        &args,
+        Some(&input),
+        &serial,
+        None,
+        |progress| {
+            let _ = events.send(progress);
+        },
+    )
+    .await?;
+    let result = decode(data, &serial, mode, None)?;
     if result.after_transfer != after_transfer {
         return Err("invalid_report".into());
     }
@@ -121,6 +134,7 @@ pub async fn delete_run(
     plan: String,
     allow_media: bool,
     confirm: bool,
+    events: Channel<Progress>,
 ) -> Result<Deletion, String> {
     if !confirm || !allow_media {
         return Err("confirmation_required".into());
@@ -138,7 +152,17 @@ pub async fn delete_run(
     if mode == Mode::Permanent {
         args.push("--permanent");
     }
-    let data = engine.run(&args).await?;
+    let data = stream(
+        engine.command(),
+        &args,
+        None,
+        &serial,
+        Some(&plan),
+        |progress| {
+            let _ = events.send(progress);
+        },
+    )
+    .await?;
     decode(data, &serial, mode, Some(&plan))
 }
 

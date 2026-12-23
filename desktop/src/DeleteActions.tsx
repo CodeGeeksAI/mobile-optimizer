@@ -1,20 +1,20 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { invoke } from "@tauri-apps/api/core";
 import { FolderOpen, ShieldCheck, Trash2, TriangleAlert } from "lucide-react";
 import { fileCount, size, type Language } from "./i18n";
 import type { FileIdentity, FileSelection } from "./useSelection";
 import { usePlanStage, type PlanListener } from "./useGoals";
 import { ChangeReview, useAnalysisRunning } from "./ChangeReview";
 import { reviewSource } from "./ReviewRoute";
-import { chooseFolder } from "./transferBridge";
+import { chooseFolder, stream, type ProgressState } from "./transferBridge";
+import { TransferProgress } from "./TransferProgress";
 
-type Mode = "trash" | "permanent";
+export type DeletionMode = "trash" | "permanent";
 type Outcome = "removed" | "refused" | "ready" | "changed" | "missing" | "copied" | "trashed" | "collision"
   | "unavailable" | "full" | "unverified" | "pending";
 type Removal = "retained" | "removed" | "missing" | "uncertain" | "refused";
 export type Deletion = {
   phone_free_before: number | null; phone_free_after: number | null; measured_change_bytes?: number | null;
-  serial: string; mode: Mode; plan: string; status: "preview" | "complete" | "partial";
+  serial: string; mode: DeletionMode; plan: string; status: "preview" | "complete" | "partial";
   after_transfer?: string | null;
   count: number; bytes: number; removed: number; outstanding: number;
   destination: string | null; retention_days: string | null; free_bytes: number | null;
@@ -151,10 +151,12 @@ export function DeletionSummary({ language, report, phoneName, approved, approve
   </ChangeReview>;
 }
 
-export async function reviewDeletion(selection: FileSelection, mode: Mode, folder?: string, afterTransfer?: string) {
+export async function reviewDeletion(selection: FileSelection, mode: DeletionMode, folder?: string, afterTransfer?: string, progress?: (state: ProgressState) => void) {
   const { serial } = selection;
   const permanent = mode === "permanent";
-  const result = await invoke<Deletion>("delete_plan", { serial, mode, selection, destination: permanent ? null : folder, afterTransfer });
+  const result = await stream<Deletion>("delete_plan", {
+    serial, mode, selection, destination: permanent ? null : folder, afterTransfer,
+  }, selection.count, 0, progress);
   if (result.serial !== serial || result.mode !== mode || result.status !== "preview" || (result.after_transfer ?? undefined) !== afterTransfer ||
     !result.plan || result.count !== selection.count || result.bytes !== selection.bytes ||
     (permanent ? result.destination !== null : !result.destination) ||
@@ -165,17 +167,30 @@ export async function reviewDeletion(selection: FileSelection, mode: Mode, folde
   return result;
 }
 
-export async function confirmDeletion(report: Deletion) {
+export async function confirmDeletion(report: Deletion, progress?: (state: ProgressState) => void) {
   const { serial, mode } = report;
-  const result = await invoke<Deletion>("delete_run", {
+  const result = await stream<Deletion>("delete_run", {
     serial, mode, plan: report.plan, confirm: true, allowMedia: true,
-  });
+  }, report.count, 0, progress);
   if (result.serial !== serial || result.mode !== mode || result.plan !== report.plan ||
       result.status === "preview") throw new Error("invalid_result");
   return result;
 }
 
-export function DeleteActions({ language, phoneName, snapshot, editing, close, onApplying, onPlan, autoReview, onResult, rescan, children }: {
+export function DeletionProgress({ language, progress, mode, reviewing }: {
+  language: Language; progress: ProgressState; mode: DeletionMode; reviewing: boolean;
+}) {
+  const panel = useRef<HTMLDivElement>(null);
+  useEffect(() => { panel.current?.scrollIntoView?.({ block: "nearest" }); }, []);
+  const t = deletionLabels[language];
+  return <div ref={panel} className="deletion-progress">
+    <TransferProgress language={language} progress={progress}
+      label={reviewing ? t.working : mode === "permanent" ? t.deleting : t.trashing} />
+  </div>;
+}
+
+export function DeleteActions({ language, phoneName, snapshot, editing, close, onApplying, onPlan, autoReview, temporaryMode, onResult, rescan, children }: {
+  temporaryMode?: DeletionMode;
   onResult?: (report: Deletion | null) => void;
   rescan?: () => void;
   phoneName?: string;
@@ -187,12 +202,13 @@ export function DeleteActions({ language, phoneName, snapshot, editing, close, o
 }) {
   const t = deletionLabels[language];
   const { selection } = snapshot;
-  const [mode, setMode] = useState<Mode>("trash");
+  const [mode, setMode] = useState<DeletionMode>(temporaryMode ?? "trash");
   const permanent = mode === "permanent";
   const [folder, setFolder] = useState<string>();
   const [plan, setPlan] = useState<{ report: Deletion; snapshot: typeof snapshot }>();
   const [approved, approve] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [progress, setProgress] = useState<ProgressState>();
   const [failure, setFailure] = useState(false);
   const report = plan?.report;
   const preview = report?.status === "preview";
@@ -214,20 +230,20 @@ export function DeleteActions({ language, phoneName, snapshot, editing, close, o
       setFailure(true);
       setPlan(undefined);
     } finally {
+      setProgress(undefined);
       setBusy(false);
     }
   }
 
-  function review() {
+  function review(target = folder) {
     void perform(async () => {
-      const result = await reviewDeletion(selection, mode, folder);
+      const result = await reviewDeletion(selection, mode, target, undefined, setProgress);
       setPlan({ report: result, snapshot });
     });
   }
 
-  // Only the initial request can open a trash preview. An edit
-  // invalidates that preview and can never trigger a permanent deletion.
-  const initialReview = useRef(autoReview);
+  // A direct choice opens a read-only review. Only the final button can apply it.
+  const initialReview = useRef(autoReview || !!temporaryMode);
   useEffect(() => {
     if (!initialReview.current) return;
     initialReview.current = false;
@@ -235,11 +251,11 @@ export function DeleteActions({ language, phoneName, snapshot, editing, close, o
   }, []);
 
   async function confirm() {
-    if (!approved || !preview || plan?.snapshot !== snapshot || blocked || disabled) return;
+    if ((!temporaryMode && !approved) || !preview || plan?.snapshot !== snapshot || blocked || disabled) return;
     onApplying?.(true);
     let result: Deletion | null = null;
     await perform(async () => {
-      result = await confirmDeletion(report);
+      result = await confirmDeletion(report, setProgress);
       if (!onResult) setPlan({ report: result, snapshot });
     });
     onApplying?.(false);
@@ -251,8 +267,17 @@ export function DeleteActions({ language, phoneName, snapshot, editing, close, o
     approve(false);
   }
 
+  if (progress) return <>
+    <DeletionProgress {...{ language, progress, mode }} reviewing={!preview} />
+    {!preview && <button className="cancel-check" onClick={close}>{t.cancel}</button>}
+  </>;
+
+  if (temporaryMode && !report) return failure ? <>
+    <small role="alert">{t.failure}</small>
+    <button onClick={close}>{t.cancel}</button>
+  </> : <small role="status">{t.working}</small>;
+
   return <>
-    {busy && <small role="status">{preview ? permanent ? t.deleting : t.trashing : t.working}</small>}
     {failure && <small role="alert">{t.failure}</small>}
     {!report ? <>
       {(["trash", "permanent"] as const).map(choice => <label key={choice}>
@@ -268,10 +293,19 @@ export function DeleteActions({ language, phoneName, snapshot, editing, close, o
         })}><FolderOpen />{t.change}</button>
       </>}
       <small>{t.check}</small>
-      <button disabled={disabled} className="primary" onClick={review}>{t.review}</button>
+      <button disabled={disabled} className="primary" onClick={() => review()}>{t.review}</button>
       <button disabled={disabled} onClick={close}>{t.cancel}</button>
     </> : preview ? <DeletionSummary language={language} report={report} phoneName={phoneName} disabled={disabled}
-      approved={approved} approve={approve} confirm={confirm} rescan={rescan} edit={edit} cancel={close}>{children}</DeletionSummary> : <>
+      requireMedia={!temporaryMode} approved={approved} approve={approve} confirm={confirm} rescan={rescan}
+      edit={temporaryMode ? undefined : edit} cancel={close}>
+      {children}
+      {temporaryMode === "trash" && <button className="change-trash" disabled={disabled} onClick={async () => {
+        try {
+          const chosen = await chooseFolder();
+          if (chosen) review(chosen);
+        } catch { setFailure(true); }
+      }}><FolderOpen />{t.change}</button>}
+    </DeletionSummary> : <>
       <h3>{t.results}</h3>
       <DeletionSummary language={language} report={report} />
       <button disabled={disabled} onClick={close}>{t.close}</button>

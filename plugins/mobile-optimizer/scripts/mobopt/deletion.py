@@ -14,6 +14,7 @@ from mobopt import (
     sessions,
     transfer_job,
     transfer_plan,
+    transfer_progress,
     trash,
     trash_management,
 )
@@ -41,6 +42,7 @@ def arguments(commands):
     )
     run.add_argument("--confirm", action="store_true")
     for action in (plan, run):
+        transfer_progress.argument(action)
         action.add_argument(
             "--permanent",
             action="store_true",
@@ -75,16 +77,22 @@ def preview(device, request, folder, permanent=False, after_transfer=None):
             folder is None,
             "a permanent deletion has no destination; review the requested mode",
         )
-        items = [{**file, **android.evidence(device, file)} for file in files]
-        return transfer_plan.save(device.serial, "permanent", {}, items)
-    destination = trash.location(device.serial, folder)
+    destination = {} if permanent else trash.location(device.serial, folder)
     batch = secrets.token_hex(16)
     items = []
+    transfer_progress.deletion_progress(0, len(files), "source")
     for file in files:
-        target = f"{trash.FOLDER}/{batch}/{file['id']}.bin"
-        items.append({**file, "target": target, **android.evidence(device, file)})
+        item = {**file, **android.deletion_evidence(device, file)}
+        if not permanent:
+            item["target"] = f"{trash.FOLDER}/{batch}/{file['id']}.bin"
+        items.append(item)
+        transfer_progress.deletion_progress(len(items), len(files), "source")
     return transfer_plan.save(
-        device.serial, "trash", destination, items, after_transfer=after_transfer
+        device.serial,
+        "permanent" if permanent else "trash",
+        destination,
+        items,
+        after_transfer=after_transfer,
     )
 
 
@@ -225,7 +233,7 @@ def journal(plan, row, change=None):
 def process(device, plan, item):
     row = {**item, "removal": "retained"}
     if row["outcome"] == "ready":
-        row["outcome"] = android.evidence(device, item)["outcome"]
+        row["outcome"] = android.deletion_evidence(device, item)["outcome"]
     if row["outcome"] != "ready":
         if row["outcome"] == "missing":
             row["removal"] = "missing"
@@ -269,6 +277,8 @@ def space(plan):
 
 def execute(device, job, free):
     plan = job.plan
+    phase = "remove" if plan["mode"] == "permanent" else "copy"
+    transfer_progress.deletion_progress(0, len(plan["items"]), phase)
     before = phone_space(device)
     job.start(before)
     rows = []
@@ -313,6 +323,7 @@ def execute(device, job, free):
             if before is not None and after is not None:
                 change = after - before
         journal(plan, row, change)
+        transfer_progress.deletion_progress(len(rows), len(plan["items"]), phase)
     status = "partial" if any(r["removal"] != "removed" for r in rows) else "complete"
     job.save(status=status)
     return result(plan, status, rows, free, before, after)

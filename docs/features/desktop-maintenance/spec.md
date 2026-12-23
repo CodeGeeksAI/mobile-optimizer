@@ -130,6 +130,15 @@ Follow [ADR 0006](../../adr/0006-recover-personal-files-during-cleanup.md).
 | Files to review | Temporary files, installers, gallery bins | Inspect contents. Default to verified local trash for recoverable files. |
 | Personal content | Photos, videos, audio and WhatsApp sent media | Offer preview, individual selection, verified local trash or verified archiving. Require explicit media approval for deletion. |
 
+For temporary files with no media identified, show the full scanned count
+and bytes with direct local trash and permanent deletion choices. Individual
+selection is optional and narrows the scope. Choosing a mode starts a
+read-only check of the exact set. Confirm once with a button naming the
+action and count. Keep the irreversible warning for permanent deletion.
+Show progress during both verification and execution, distinguish processed
+from removed, then clear stale selections and refresh the affected views.
+Personal media still requires separate explicit approval.
+
 Show empty folders separately. Removing them requires confirmation and
 does not reclaim file bytes. Keep permanent removal a deliberate choice.
 A missing or full trash volume cannot change the approved deletion mode.

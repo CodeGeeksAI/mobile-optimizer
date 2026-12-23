@@ -117,6 +117,40 @@ def evidence(device, item: dict) -> dict:
     return dict(identity=before, digest=digest, outcome="ready")
 
 
+def deletion_evidence(device, item: dict) -> dict:
+    """Check temporary files in one adb round trip, including a second stat."""
+    path = item["path"]
+    if not path.lower().endswith((".tmp", ".temp")):
+        return evidence(device, item)
+    check = metadata_command(path)
+    quoted = shlex.quote(path)
+    # Only emit fixed fields. Redirect stdin to keep filenames out of hash output.
+    command = f"""check_temp() {{ {check}; }}
+before=$(check_temp) || exit 1
+case "$before" in
+    missing|changed) echo "$before" ;;
+    *) hash=$(sha256sum < {quoted}) || exit 1
+       after=$(check_temp) || exit 1
+       printf '%s\\n' "$before" "${{hash%% *}}" "$after" ;;
+esac"""
+    rows = device.shell(command, timeout=TRANSFER_TIMEOUT_SECONDS).splitlines()
+    if rows in (["missing"], ["changed"]):
+        return dict(outcome=rows[0])
+    if len(rows) != 3 or not selection.valid_id(rows[1]):
+        return dict(outcome="unverified")
+    before, digest, after = rows
+    if not re.fullmatch(r"[0-9]+(:[0-9]+){4}", before):
+        return dict(outcome="unverified")
+    if (
+        not before.startswith(f"{item['size']}:{item['modified']}:")
+        or before != after
+        or item.get("identity", before) != before
+        or item.get("digest", digest) != digest
+    ):
+        return dict(outcome="changed")
+    return dict(identity=before, digest=digest, outcome="ready")
+
+
 def recheck(device, items):
     """Refresh evidence without making a previously skipped item eligible."""
     return [

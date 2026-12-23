@@ -29,7 +29,7 @@ const text = {
   },
 };
 
-function eligible(item: CleanupItem): item is PhoneFile {
+export function eligible(item: CleanupItem): item is PhoneFile {
   return !!item.id && !!item.category && item.modified != null;
 }
 
@@ -58,6 +58,7 @@ type Props = {
   group: CleanupGroup;
   items: CleanupItem[];
   language: Language;
+  archiveOnly: boolean;
   loading: boolean;
   applying: boolean;
   onApplying: (active: boolean) => void;
@@ -65,7 +66,7 @@ type Props = {
   onRescan: () => void;
 };
 
-export function CleanupFiles({ marks, phoneName, plan, group, items, language, loading, applying, onApplying, onRemoval, onRescan }: Props) {
+export function CleanupFiles({ marks, phoneName, plan, group, items, language, archiveOnly, loading, applying, onApplying, onRemoval, onRescan }: Props) {
   const { serial } = plan;
   const t = text[language];
   const { selection, selectedIds, busy, failed, toggle, edit } = marks;
@@ -123,7 +124,7 @@ export function CleanupFiles({ marks, phoneName, plan, group, items, language, l
     </div>}
     {failed && <p role="alert">{t.failed}</p>}
     {selection && selection.count > 0 && <>
-      <TransferActions phoneName={phoneName} selection={selection} language={language} editing={loading || busy}
+      <TransferActions archiveOnly={archiveOnly} phoneName={phoneName} selection={selection} language={language} editing={loading || busy}
         reviewScope={scope} onRecheck={() => edit({ action: "for-removal" })}
         onRescan={onRescan} onDeletionResult={onRemoval}
         onResult={result => { if (result.mode === "move") onRemoval(result); }}

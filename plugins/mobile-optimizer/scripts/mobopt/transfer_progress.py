@@ -49,8 +49,12 @@ def argument(parser):
 def observe(args, serial):
     # Keep existing JSON clients' stderr streams unchanged unless opted in.
     stream = None
-    if not args.json or args.phases:
-        plan = args.plan if args.command == "transfer" and args.step != "plan" else None
+    if args.phases or (not args.json and args.command != "delete"):
+        plan = (
+            args.plan
+            if args.command in {"transfer", "delete"} and args.step != "plan"
+            else None
+        )
         stream = Stream(serial, plan, args.json)
     token = _current.set(stream)
     try:
@@ -62,6 +66,17 @@ def observe(args, serial):
 def counts(done: int, count: int):
     if stream := _current.get():
         stream.done, stream.count = done, count
+
+
+def deletion_progress(done: int, count: int, name: str):
+    """Report processed items, including skips. Never stream paths or file hashes."""
+    if stream := _current.get():
+        counts(done, count)
+        stream.last = name
+        if stream.structured:
+            stream.send(phase=name)
+        else:
+            print(f"[{done}/{count}] {LABELS[name]}", file=sys.stderr, flush=True)
 
 
 def phase(name: str):

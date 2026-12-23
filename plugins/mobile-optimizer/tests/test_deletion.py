@@ -251,3 +251,62 @@ def test_permanent_rejects_private_and_unproven_originals(cli, phone, monkeypatc
     preview = cli("plan", "--permanent", request=selected(phone))
     assert apply(cli, preview, "--permanent")["removed"] == 0
     assert len(phone.files) == 2
+
+
+def test_temporary_progress_and_one_probe_per_path(phone, monkeypatch, capsys):
+    first = "/sdcard/Download/one's copy.tmp"
+    second = "/sdcard/Download/second.temp"
+    phone.files = {first: b"first", second: b"second"}
+    monkeypatch.setattr(sys, "stdin", io.StringIO(json.dumps(selected(phone))))
+
+    def invoke(*args):
+        assert (
+            main(
+                [
+                    "--serial",
+                    phone.serial,
+                    "--json",
+                    "delete",
+                    *args,
+                    "--permanent",
+                    "--phases",
+                ]
+            )
+            == 0
+        )
+        output = capsys.readouterr()
+        report = json.loads(output.out)["data"]
+        events = [json.loads(line) for line in output.err.splitlines()]
+        assert [event["done"] for event in events] == [0, 1, 2]
+        for event in events:
+            assert event == dict(
+                serial=phone.serial,
+                plan=None if args[0] == "plan" else report["plan"],
+                done=event["done"],
+                count=2,
+                phase="source" if args[0] == "plan" else "remove",
+            )
+        return report
+
+    preview = invoke("plan")
+    assert [row["outcome"] for row in preview["items"]] == ["ready", "ready"]
+    assert len(phone.commands) == 2
+    assert all(c.startswith("check_temp()") for c in phone.commands)
+    assert len(phone.files) == 2
+    phone.files[first] = b"other"  # same size and mtime, different content
+    result = invoke("run", "--plan", preview["plan"], "--confirm", "--allow-media")
+    assert result["removed"] == 1
+    assert phone.files == {first: b"other"}
+    assert [row["outcome"] for row in result["items"]] == ["changed", "removed"]
+
+
+@pytest.mark.parametrize(
+    "reply", ["missing", "bad", "1:2:3:4:5\n" + "a" * 64 + "\n1:2:3:4:6"]
+)
+def test_temporary_missing_or_unproven_never_becomes_ready(
+    cli, phone, monkeypatch, reply
+):
+    phone.files = {"/sdcard/Download/test.tmp": b"x"}
+    monkeypatch.setattr(phone, "shell", lambda *args, **kwargs: reply)
+    preview = cli("plan", "--permanent", request=selected(phone))
+    assert preview["items"][0]["outcome"] in {"missing", "changed", "unverified"}

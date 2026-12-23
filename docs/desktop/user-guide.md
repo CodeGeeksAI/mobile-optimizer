@@ -65,12 +65,13 @@ Open **Storage → Cleanup**. Inspect each group and distinguish caches from per
 
 ### Temporary files
 
-1. Open **Temporary files**. The list starts with the 50 largest files. **Show more** loads the next batch. For large groups you can also load all files. Loading files does not select them.
-2. **Select 100 loaded files** includes all 100 loaded rows, even those outside the screen. In a group of 222, the other 122 stay unselected. Check counts and sizes under **Selected files by folder**. Uncheck individual files or use **Clear selection**. Personal files must be selected individually.
-3. Choose **Delete**, then **Local trash** to keep a verified copy on the computer or **Permanent deletion** to discard files without a recovery copy. **Review deletion** checks the files on the phone. Only the final confirmation starts removal.
-4. If you see **Nothing was deleted**, check the reason. Missing files may have been moved or deleted earlier. Choose **Refresh list** and check **Activity** for previous operations.
+1. Open **Temporary files** and check the count and size. **All temporary files** covers the entire group found in this scan, including rows you have not opened.
+2. Choose **Local trash…** to keep a verified copy on the computer, or **Delete permanently…** to discard files without a recovery copy. The app checks the files automatically. You can still cancel.
+3. Confirm once with the button showing the action and file count. The progress bar shows how many files have been processed. The final summary shows how many were actually removed. Cleanup clears the selection and scans again.
 
-After removal, the summary shows how many files were removed out of the total. Cleanup clears the selection and scans again. If the connection drops, check **Activity** and scan again before retrying.
+To limit the operation, open **Choose individual files** first. **Select 50 loaded files** includes all 50 loaded rows, even those outside the screen. **Show more** loads more rows without selecting them. Check the **Selected only** total or expand **Selected files by folder**. **Clear selection** returns to the whole group.
+
+If you see **Nothing was deleted**, choose **Refresh list**. Files may have moved or been deleted since the scan. If the connection drops, check **Activity** before trying again.
 
 ### Recovery
 

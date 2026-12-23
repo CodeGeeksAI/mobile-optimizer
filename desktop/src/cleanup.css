@@ -63,3 +63,22 @@
 .cleanup-folders span { flex: 1; overflow-wrap: anywhere; }
 .removal-outcome { overflow-wrap: anywhere; }
 .removal-outcome > button { justify-self: start; }
+
+.temporary-files, .temporary-review, .deletion-progress {
+  margin-top: 10px;
+  padding: 12px;
+  background: var(--surface);
+  border-radius: 10px;
+  overflow-wrap: anywhere;
+}
+.temporary-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.temporary-actions strong { margin-right: auto; font-size: 14px; }
+.temporary-actions button { padding: 8px 10px; gap: 6px; color: var(--accent); background: var(--soft-action); }
+.temporary-actions button:last-child { background: transparent; color: var(--danger); }
+.temporary-files > details > summary { cursor: pointer; margin-top: 10px; color: var(--accent); font-size: 14px; }
+.temporary-files .cleanup-items { padding: 0; }
+.temporary-review .change-trash, .transfer-actions .cancel-check { justify-self: start; }
+.deletion-progress { margin: 0; }
+.deletion-progress svg { animation: deletion-pulse 1.2s ease-in-out infinite alternate; }
+@keyframes deletion-pulse { to { opacity: .35; } }
+@media (prefers-reduced-motion: reduce) { .deletion-progress svg { animation: none; } }

@@ -368,7 +368,9 @@ elif (
         "if [ ! -L "
     ):
         print(preview_library(args[1]).shell(command))
-    elif transfer_scan and command.startswith(("if [ ! -L ", "sha256sum ")):
+    elif transfer_scan and command.startswith(
+        ("if [ ! -L ", "sha256sum ", "check_temp()")
+    ):
         print(transfer.shell(command))
     elif command == "getprop ro.build.version.security_patch":
         print("2026-01-01")

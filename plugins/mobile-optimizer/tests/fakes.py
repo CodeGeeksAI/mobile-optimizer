@@ -67,6 +67,14 @@ class FakePhone:
 
     def shell(self, command, timeout=0, tolerate_failure=False):
         self.commands.append(command)
+        if command.startswith("check_temp()"):
+            path = shlex.split(
+                command.split("hash=$(sha256sum < ", 1)[1].split(") || exit 1\n", 1)[0]
+            )[0]
+            if path not in self.files:
+                return "missing"
+            identity = f"{len(self.files[path])}:{MODIFIED}:2:44:{MODIFIED}"
+            return f"{identity}\n{self._sha256(path).split()[0]}\n{identity}"
         if command.startswith("technical_item()"):
             return self._technical(command)
         if command.startswith("if [ ! -L ") and "then echo removed" in command:

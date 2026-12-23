@@ -8,6 +8,7 @@ import { storageCount, StorageSize } from "./storageDisplay";
 import { readCleanupGroup, type CleanupGroup, type CleanupItem, type CleanupPlan, type CleanupState } from "./cleanupReport";
 import { TechnicalButton, TechnicalOutcome, TechnicalReview, type TechnicalResult } from "./TechnicalReview";
 import { CleanupFiles } from "./CleanupFiles";
+import { TemporaryFiles } from "./TemporaryFiles";
 import { RemovalOutcome, type RemovalResult } from "./RemovalOutcome";
 import { useSelection } from "./useSelection";
 import "./cleanup.css";
@@ -92,7 +93,9 @@ function GroupItems({ plan, group, language, phoneName, applying, onApplying, on
 
   // Keep the marks and exclusions across collapse, but drop previews and approvals.
   if (!open) return null;
-  return <div className="cleanup-items">
+  const temporary = group.id === "temp-files" && group.action === "delete-files" &&
+    group.handling === "review" && !group.contains_media;
+  const list = <div className="cleanup-items">
     {group.action === "delete-files" && <div className="cleanup-load">
       <small>{t.loaded(items.length, total)} · {t.largest}</small>
       {group.handling === "review" && !loading && items.length < total && <>
@@ -102,13 +105,15 @@ function GroupItems({ plan, group, language, phoneName, applying, onApplying, on
       </>}
     </div>}
     {group.handling === "review" || group.handling === "personal"
-      ? <CleanupFiles loading={loading} {...{ plan, group, language, phoneName, items, marks, applying, onApplying, onRemoval, onRescan }} />
+      ? <CleanupFiles archiveOnly={temporary} loading={loading} {...{ plan, group, language, phoneName, items, marks, applying, onApplying, onRemoval, onRescan }} />
       : <ul className="cleanup-list">{items.map(item => <li key={item.path}>
           <span>{item.path}</span><StorageSize bytes={item.size} language={language} />
         </li>)}</ul>}
     {failed ? <p role="alert">{t.failed}</p> : loading ? <p role="status">{t.reading}</p> :
       group.handling !== "review" && items.length < (group.count ?? 0) && <button disabled={applying} onClick={() => setLimit(limit + 50)}>{t.more}</button>}
   </div>;
+  return temporary ? <TemporaryFiles {...{ plan, group, language, phoneName, items, marks, applying, onApplying, onRemoval, onRescan }}
+    loading={loading} failed={failed}>{list}</TemporaryFiles> : list;
 }
 
 const icons = { regenerable: Layers, review: Files, personal: Image, folders: Folder };
