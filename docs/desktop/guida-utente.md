@@ -89,6 +89,22 @@ Puoi usare i comandi grafici senza account AI. Per provare il campo delle richie
 
 Prima di attivare un servizio esterno consulta **Privacy** e controlla dati condivisi e costi. **Conversazioni** e **Attività** hanno scopi diversi. Eliminare una chat lascia disponibile il registro delle operazioni. Una conversazione temporanea riguarda la cronologia locale, non le regole del fornitore.
 
+### Frasi salvate
+
+Una frase salvata è una scorciatoia personale. Per esempio, puoi scrivere `pezzi grossi` ogni volta che vuoi trovare i cinque video più grandi. L’app salva la richiesta sul Mac per il profilo di questo telefono. A ogni uso ripete la ricerca in locale, senza consultare un servizio AI. Se nel frattempo hai registrato un video più grande, potresti trovarlo tra i risultati.
+
+1. Apri **Impostazioni → Frasi salvate**. I testi grigi sono esempi. Compila entrambi i campi per attivare **Verifica significato**.
+2. In **Frase** scrivi `pezzi grossi`. È il testo che userai per richiamare la scorciatoia.
+3. In **Significato** scrivi `Mostra i 5 video più grandi`. Usa una richiesta completa che abbia senso da sola.
+4. Premi **Verifica significato**. Se il riepilogo è **Mostra · Video · File più grandi · 5**, spunta **È quello che intendo**. Premi **Ricorda frase** quando compare.
+5. Con lo stesso telefono collegato, scrivi `pezzi grossi` nel campo dell’assistente e invia la richiesta.
+
+Scegli una frase univoca, senza nomi personali o percorsi. Nell’elenco l’app può nascondere una parola sconosciuta con `…` per tutelare la privacy. Per richiamare la frase, riscrivila per intero con la parola originale.
+
+Usa **Modifica** per cambiare la scorciatoia, **Disattiva** per sospenderla, **Attiva** per riattivarla o **Dimentica** per rimuoverla. Puoi gestire le frasi anche da **Conversazioni** quando la chat non è temporanea.
+
+**Salvare una frase non autorizza operazioni sui file.** Una scorciatoia può preparare una copia, uno spostamento o un’eliminazione. Ogni volta devi controllare i file e confermare l’operazione.
+
 ## Impostazioni e aggiornamenti
 
 Scegli lingua e aspetto in **Impostazioni**. Il tema di sistema segue il Mac.

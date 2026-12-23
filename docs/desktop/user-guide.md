@@ -89,6 +89,22 @@ You can use the controls without an AI account. Try typing “Show me PDFs” an
 
 Before enabling an external service, read **Privacy** and check the information shared and the cost. **Conversations** and **Activity** serve different purposes. Deleting a conversation leaves the operation log available. A temporary conversation controls local history. The provider has its own retention policy.
 
+### Saved phrases
+
+A saved phrase is a personal shortcut. For example, type `heavy rotation` whenever you want to find the five largest videos. The app saves the request on your Mac for this phone’s profile. It runs a fresh local search each time without contacting an AI service. A large video you recorded yesterday might appear in today’s results.
+
+1. Open **Settings → Saved phrases**. The gray text shows examples. Fill in both fields to enable **Review meaning**.
+2. In **Phrase**, type `heavy rotation`. These are the words you’ll use to run the shortcut.
+3. In **Meaning**, type `Show the 5 largest videos`. Use a complete request that makes sense on its own.
+4. Click **Review meaning** and check that the summary reads **Show · Videos · Largest files · 5**. If it’s correct, check **This is what I mean**. Click **Remember phrase** when it appears.
+5. With the same phone connected, type `heavy rotation` in the assistant field and send the request.
+
+Choose a unique phrase without personal names or file paths. For privacy, the app may replace an unfamiliar word with `…` in the list. To use the shortcut, type the full phrase with the original word.
+
+Use **Edit** to change the shortcut, **Disable** to pause it, **Enable** to turn it back on or **Forget** to remove it. You can also manage saved phrases in **Conversations** outside temporary chats.
+
+**Saving a phrase never authorizes file changes.** A shortcut can prepare a copy, move or deletion. You still need to review the files and confirm the operation each time.
+
 ## Settings and updates
 
 Choose the language and appearance in **Settings**. The system theme follows your Mac.
