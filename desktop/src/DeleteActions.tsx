@@ -4,7 +4,7 @@ import { FolderOpen, ShieldCheck, Trash2, TriangleAlert } from "lucide-react";
 import { fileCount, size, type Language } from "./i18n";
 import type { FileIdentity, FileSelection } from "./useSelection";
 import { usePlanStage, type PlanListener } from "./useGoals";
-import { ChangeReview } from "./ChangeReview";
+import { ChangeReview, useAnalysisRunning } from "./ChangeReview";
 import { reviewSource } from "./ReviewRoute";
 import { chooseFolder } from "./transferBridge";
 
@@ -27,6 +27,12 @@ export const deletionLabels = {
     trash: "Local trash", default: "On this computer", change: "Change trash folder", review: "Review deletion",
     permanent: "Permanent deletion", irreversible: "This cannot be undone. No recovery copy will be saved.",
     confirmPermanent: "Delete permanently",
+    check: "Review checks the files on the phone. Nothing is deleted until you confirm.",
+    nothing: "Nothing was deleted", missingFiles: "Not found on the phone",
+    stale: "These files may have been moved or deleted since the last scan.",
+    retry: "Scan again to update the list.", scan: "Refresh list", details: "Details",
+    deleting: "Deleting files…", trashing: "Moving files to local trash…",
+    uncertainResult: "Could not confirm the result. Check Activity before trying again.",
     keep: "Each original is removed only after its trash copy is verified.",
     ready: "Ready", changed: "Changed", missing: "Missing", copied: "Copy verified", trashed: "In trash",
     collision: "Name taken", unavailable: "Check the phone and trash disk", full: "Not enough space in trash",
@@ -42,6 +48,12 @@ export const deletionLabels = {
     trash: "Cestino locale", default: "Su questo computer", change: "Cambia cartella del cestino", review: "Rivedi eliminazione",
     permanent: "Eliminazione definitiva", irreversible: "Eliminazione irreversibile, senza copia di recupero.",
     confirmPermanent: "Elimina definitivamente",
+    check: "La revisione controlla i file sul telefono. Nessun file viene eliminato finché non confermi.",
+    nothing: "Nessun file eliminato", missingFiles: "File non trovati sul telefono",
+    stale: "Questi file potrebbero essere stati spostati o eliminati dopo la scansione.",
+    retry: "Ripeti la scansione per aggiornare l’elenco.", scan: "Aggiorna elenco", details: "Dettagli",
+    deleting: "Eliminazione dei file…", trashing: "Spostamento nel cestino locale…",
+    uncertainResult: "Esito non confermato. Controlla Attività prima di riprovare.",
     keep: "Rimozione solo dopo la verifica della copia nel cestino.",
     ready: "Pronto", changed: "Modificato", missing: "Assente", copied: "Copia verificata", trashed: "Nel cestino",
     collision: "Nome occupato", unavailable: "Controlla il telefono e il disco del cestino", full: "Spazio insufficiente nel cestino",
@@ -67,13 +79,19 @@ type SummaryProps = {
   approve?: (value: boolean) => void;
   disabled?: boolean;
   confirm?: () => void;
+  rescan?: () => void;
   edit?: () => void;
   cancel?: () => void;
   children?: ReactNode;
 };
 
-export function DeletionSummary({ language, report, phoneName, approved, approve, requireMedia = true, disabled, confirm, edit, cancel,
+export function DeletionSummary({ language, report, phoneName, approved, approve, requireMedia = true, disabled, confirm, edit, cancel, rescan,
   children }: SummaryProps) {
+  const analyzing = useAnalysisRunning();
+  const emptyReview = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (cancel) emptyReview.current?.scrollIntoView?.({ block: "nearest" });
+  }, [report, !!cancel]);
   const t = deletionLabels[language];
   const permanent = report.mode === "permanent";
   const retention = report.retention_days;
@@ -94,9 +112,25 @@ export function DeletionSummary({ language, report, phoneName, approved, approve
 
   const ready = report.items.filter(item => item.outcome === "ready");
   const skipped = report.items.filter(item => item.outcome !== "ready");
+  if (!ready.length) {
+    const missing = skipped.filter(item => item.outcome === "missing").length;
+    const reasons = [...new Set(skipped.filter(item => item.outcome !== "missing").map(item => t[item.outcome]))];
+    return <div className="change-review transfer-review" ref={emptyReview}>
+      <strong role="status">{t.nothing}</strong>
+      {missing > 0 && <span>{t.missingFiles} · {missing} / {report.count}. {t.stale}</span>}
+      {reasons.length > 0 && <span>{t.skipped} · {fileCount(skipped.length - missing, language)} · {reasons.join(" · ")}</span>}
+      <details><summary>{t.details}</summary>{items}</details>
+      {!rescan && <small>{t.retry}</small>}
+      <div className="change-review-buttons">
+        {rescan && <button className="primary" disabled={disabled || analyzing} onClick={rescan}>{t.scan}</button>}
+        {edit && <button disabled={disabled} onClick={edit}>{language === "it" ? "Modifica" : "Edit"}</button>}
+        {cancel && <button disabled={disabled} onClick={cancel}>{t.cancel}</button>}
+      </div>
+    </div>;
+  }
   const blocked = trashBlocked(report);
-  const reviewable = ready.length > 0 && !blocked && !!confirm && !!approve;
-  const source = reviewSource(ready.length ? ready : report.items, language);
+  const reviewable = !blocked && !!confirm && !!approve;
+  const source = reviewSource(ready, language);
   const action = permanent ? t.confirmPermanent : t.confirm;
   return <ChangeReview language={language} from={`${phoneName ?? report.serial} · ${source}`}
     to={report.destination ?? undefined} To={Trash2} danger={permanent} consequence={permanent ? t.irreversible : t.keep}
@@ -110,7 +144,7 @@ export function DeletionSummary({ language, report, phoneName, approved, approve
     {policy}
     {blocked && <small role="alert">{report.free_bytes === null ? t.unavailable : t.full}</small>}
     {!!skipped.length && <small role="alert">{t.skipped} · {fileCount(skipped.length, language)} · {
-      [...new Set(skipped.map(item => t[item.outcome]))].join(" · ")}</small>}
+      [...new Set(skipped.map(item => item.outcome === "missing" ? t.missingFiles : t[item.outcome]))].join(" · ")}</small>}
     {children}
     {reviewable && requireMedia && <label><input type="checkbox" checked={approved} disabled={disabled}
       onChange={event => approve(event.target.checked)} />{t.approve}</label>}
@@ -141,7 +175,9 @@ export async function confirmDeletion(report: Deletion) {
   return result;
 }
 
-export function DeleteActions({ language, phoneName, snapshot, editing, close, onApplying, onPlan, autoReview, children }: {
+export function DeleteActions({ language, phoneName, snapshot, editing, close, onApplying, onPlan, autoReview, onResult, rescan, children }: {
+  onResult?: (report: Deletion | null) => void;
+  rescan?: () => void;
   phoneName?: string;
   children?: ReactNode;
   autoReview?: boolean;
@@ -201,11 +237,13 @@ export function DeleteActions({ language, phoneName, snapshot, editing, close, o
   async function confirm() {
     if (!approved || !preview || plan?.snapshot !== snapshot || blocked || disabled) return;
     onApplying?.(true);
+    let result: Deletion | null = null;
     await perform(async () => {
-      const result = await confirmDeletion(report);
-      setPlan({ report: result, snapshot });
+      result = await confirmDeletion(report);
+      if (!onResult) setPlan({ report: result, snapshot });
     });
     onApplying?.(false);
+    onResult?.(result);
   }
 
   function edit() {
@@ -214,7 +252,7 @@ export function DeleteActions({ language, phoneName, snapshot, editing, close, o
   }
 
   return <>
-    {busy && <small role="status">{t.working}</small>}
+    {busy && <small role="status">{preview ? permanent ? t.deleting : t.trashing : t.working}</small>}
     {failure && <small role="alert">{t.failure}</small>}
     {!report ? <>
       {(["trash", "permanent"] as const).map(choice => <label key={choice}>
@@ -229,10 +267,11 @@ export function DeleteActions({ language, phoneName, snapshot, editing, close, o
           if (chosen) setFolder(chosen);
         })}><FolderOpen />{t.change}</button>
       </>}
+      <small>{t.check}</small>
       <button disabled={disabled} className="primary" onClick={review}>{t.review}</button>
       <button disabled={disabled} onClick={close}>{t.cancel}</button>
     </> : preview ? <DeletionSummary language={language} report={report} phoneName={phoneName} disabled={disabled}
-      approved={approved} approve={approve} confirm={confirm} edit={edit} cancel={close}>{children}</DeletionSummary> : <>
+      approved={approved} approve={approve} confirm={confirm} rescan={rescan} edit={edit} cancel={close}>{children}</DeletionSummary> : <>
       <h3>{t.results}</h3>
       <DeletionSummary language={language} report={report} />
       <button disabled={disabled} onClick={close}>{t.close}</button>

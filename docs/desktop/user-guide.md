@@ -63,6 +63,17 @@ Reconnect the same phone and volume. Look for interrupted transfers in **Files**
 
 Open **Storage → Cleanup**. Inspect each group and distinguish caches from personal files. You may still need an installer. For personal files choose computer trash when available and check free space on the Mac before you confirm.
 
+### Temporary files
+
+1. Open **Temporary files**. The list starts with the 50 largest files. **Show more** loads the next batch. For large groups you can also load all files. Loading files does not select them.
+2. **Select 100 loaded files** includes all 100 loaded rows, even those outside the screen. In a group of 222, the other 122 stay unselected. Check counts and sizes under **Selected files by folder**. Uncheck individual files or use **Clear selection**. Personal files must be selected individually.
+3. Choose **Delete**, then **Local trash** to keep a verified copy on the computer or **Permanent deletion** to discard files without a recovery copy. **Review deletion** checks the files on the phone. Only the final confirmation starts removal.
+4. If you see **Nothing was deleted**, check the reason. Missing files may have been moved or deleted earlier. Choose **Refresh list** and check **Activity** for previous operations.
+
+After removal, the summary shows how many files were removed out of the total. Cleanup clears the selection and scans again. If the connection drops, check **Activity** and scan again before retrying.
+
+### Recovery
+
 - In **Computer trash**, choose an available copy. You can recover it to the computer while the phone is disconnected.
 - To **Restore to phone**, reconnect the original device. The original location must be available and unoccupied. Check the result. The trash copy remains available.
 - For a moved file, look up its destination in **Activity**. Changing retention does not immediately remove copies. Emptying trash permanently removes them.

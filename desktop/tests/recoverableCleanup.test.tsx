@@ -60,7 +60,7 @@ function bridge(free: number | null = 1024) {
     }
     if (command === "delete_run" && payload.allowMedia && payload.confirm) {
       applied.push(payload.plan);
-      return { serial, mode: payload.mode, plan: payload.plan, status: "complete", removed: 1, outstanding: 0,
+      return { serial, mode: payload.mode, plan: payload.plan, status: "complete", count: 1, removed: 1, outstanding: 0,
         items: [{ ...items[0], outcome: "trashed" }] };
     }
     throw new Error(command);
@@ -97,7 +97,7 @@ test("inspect without selecting and reapprove only the remaining sent photo", as
   expect(planned[1].excluded).toEqual(["keep"]);
   await user.click(screen.getByRole("checkbox", { name: /including media/ }));
   await user.click(confirm);
-  await screen.findByText("Removed · 1 / Outstanding · 0");
+  await screen.findByText("Moved to local trash · 1 / 1");
   expect(applied).toEqual(["trash-plan"]);
 });
 

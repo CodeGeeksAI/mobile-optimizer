@@ -309,7 +309,7 @@ test("an unresolved suggestion waits for a choice, and a named transfer never fa
   expect(calls).toEqual(["named_destinations", "transfer_plan"]);
 });
 
-test("resuming the same move replaces the paused summary and refreshes removed files on Done", async () => {
+test.each([true, false])("refresh removed files after a move and keep paused transfers resumable (pause=%s)", async pause => {
   const { Files } = await import("../src/Files");
   const user = userEvent.setup();
   const move = { ...preview, mode: "move" };
@@ -330,7 +330,7 @@ test("resuming the same move replaces the paused summary and refreshes removed f
     if (command === "transfer_plan") return move;
     if (command === "review_resume") return { ...move, status: "dry_run" };
     if (command === "transfer_run") {
-      if (!paused) {
+      if (pause && !paused) {
         paused = true;
         return { ...move, status: "paused", cause: "stopped" };
       }
@@ -344,10 +344,16 @@ test("resuming the same move replaces the paused summary and refreshes removed f
   await user.click(await screen.findByText("Move"));
   await user.click(await screen.findByText("Review move"));
   await user.click(await screen.findByText("Move 1 file"));
-  await screen.findByText("Transfer paused");
-  await user.click(await screen.findByText("Resume"));
-  await user.click(await screen.findByText("Resume · Move 1 file"));
-  await screen.findByText("Transfer results");
+  if (pause) {
+    await screen.findByText("Transfer paused");
+    await user.click(await screen.findByText("Resume"));
+    await user.click(await screen.findByText("Resume · Move 1 file"));
+    await screen.findByText("Transfer results");
+  } else {
+    await screen.findByText("Moved from phone · 1 / 1");
+    expect(screen.queryByLabelText(/Select IMG_/)).toBeNull();
+    expect(screen.getByText("0 files selected")).toBeTruthy();
+  }
   expect(screen.queryByText("Transfer paused")).toBeNull();
   await user.click(screen.getByText("Done"));
   await screen.findByText("0 files selected");

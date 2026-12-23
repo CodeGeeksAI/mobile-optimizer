@@ -63,6 +63,17 @@ Ricollega lo stesso telefono e lo stesso volume. In **File** cerca i trasferimen
 
 Apri **Spazio → Pulizia**. Esamina ogni gruppo e distingui le cache dai contenuti personali. Un programma di installazione potrebbe ancora servirti. Per i file personali scegli il cestino locale quando disponibile e verifica lo spazio sul Mac prima di confermare.
 
+### File temporanei
+
+1. Apri **File temporanei**. L’elenco parte dai 50 file più grandi. **Mostra altri** carica il blocco successivo. Per gruppi numerosi puoi anche caricare tutti i file. Il caricamento da solo non seleziona nulla.
+2. **Seleziona 100 file caricati** include tutte le 100 righe caricate, anche quelle fuori dallo schermo. Su 222 file, gli altri 122 restano esclusi. Controlla quantità e dimensione in **File selezionati per cartella**. Puoi togliere singole spunte o usare **Azzera selezione**. I contenuti personali si scelgono uno alla volta.
+3. Scegli **Elimina** e poi **Cestino locale** per conservare sul computer una copia verificata, oppure **Eliminazione definitiva** per rinunciare al recupero. **Rivedi eliminazione** verifica i file sul telefono. Solo la conferma finale avvia la rimozione.
+4. Se leggi **Nessun file eliminato**, controlla il motivo. I file assenti potrebbero essere già stati eliminati o spostati. Scegli **Aggiorna elenco** e consulta **Attività** per le operazioni precedenti.
+
+Dopo la rimozione il riepilogo indica quanti file sono stati rimossi sul totale. La selezione si azzera e Pulizia ripete la scansione. Se la connessione si interrompe, controlla **Attività** e ripeti la scansione prima di riprovare.
+
+### Recupero
+
 - In **Cestino locale** seleziona una copia disponibile. Puoi recuperarla sul computer anche con il telefono scollegato.
 - Per **Ripristina sul telefono** ricollega il dispositivo originale. Il percorso originario deve essere disponibile e libero. Controlla l’esito. La copia nel cestino resta disponibile.
 - Per un file spostato cerca invece la destinazione in **Attività**. Cambiare la durata di conservazione non elimina le copie immediatamente. Lo svuotamento definitivo è irreversibile.

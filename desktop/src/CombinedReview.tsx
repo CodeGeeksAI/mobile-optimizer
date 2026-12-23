@@ -212,7 +212,7 @@ function isTrash(plan: Plan): plan is Deletion {
   return plan.mode === "trash" || plan.mode === "permanent";
 }
 
-function ReviewedSteps({ plans, language, phoneName, reviewScope, onRescan, editing, edit, close, skipTransfer, onApplying, onPause }: TransferProps & {
+function ReviewedSteps({ plans, language, phoneName, reviewScope, onRescan, onListChanged, editing, edit, close, skipTransfer, onApplying, onPause }: TransferProps & {
   plans: Plan[]; edit: () => void; close: () => void; skipTransfer: () => void;
 }) {
   const t = labels[language], transfer = transferLabels[language], deletion = deletionLabels[language];
@@ -323,6 +323,7 @@ function ReviewedSteps({ plans, language, phoneName, reviewScope, onRescan, edit
     <button disabled={disabled} onClick={() => {
       if (results.some(row => row.status === "paused")) onPause?.();
       close();
+      if (results.some(row => row.mode !== "copy")) onListChanged?.();
     }}>{results.length || failure ? transfer.close : transfer.cancel}</button>
   </>;
 }

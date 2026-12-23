@@ -79,6 +79,7 @@ interface Props {
   openCleanup?: boolean;
   cleanupRequest?: Extract<MaintenanceProposal, { action: "cleanup" }>;
   phoneName?: string;
+  onCleanupChanged?: () => void;
   onReport?: (report?: StorageReport) => void;
 }
 
@@ -86,7 +87,7 @@ export function Storage(props: Props) {
   return <StorageView key={JSON.stringify([props.serial, props.connected ?? true])} {...props} />;
 }
 
-function StorageView({ serial, language, phoneName, onReport, connected = true, analysis, openCleanup, cleanupRequest }: Props) {
+function StorageView({ serial, language, phoneName, onReport, onCleanupChanged, connected = true, analysis, openCleanup, cleanupRequest }: Props) {
   const t = text[language];
   const cleanup = useCleanup(serial, analysis?.reports.cleanup ?? undefined, analysis?.invalidate);
   const trim = useOptimization()?.results["trim-caches"];
@@ -113,7 +114,7 @@ function StorageView({ serial, language, phoneName, onReport, connected = true, 
   const snapshot = reuse ? analysis.reports.storage : undefined;
   const waiting = reuse && analysis.running && snapshot === undefined;
   // Opening one cleanup group does not require the storage rankings.
-  const deferStorage = !!cleanupRequest && showCleanup && !reuse && report === undefined;
+  const deferStorage = showCleanup && !reuse && report === undefined;
   useEffect(() => {
     if (deferStorage) return;
     let current = true;
@@ -157,7 +158,14 @@ function StorageView({ serial, language, phoneName, onReport, connected = true, 
     setScope({ root: path, top: Number(top) });
   }
 
-  if (showCleanup) return <Cleanup request={cleanupRequest} phoneName={phoneName} state={cleanup} language={language} back={() => setShowCleanup(false)} />;
+  function cleanupChanged() {
+    setReport(undefined);
+    setFailed(false);
+    onReport?.();
+    onCleanupChanged?.();
+  }
+
+  if (showCleanup) return <Cleanup onChanged={cleanupChanged} request={cleanupRequest} phoneName={phoneName} state={cleanup} language={language} back={() => setShowCleanup(false)} />;
 
   return <div className="storage">
     <form className="storage-controls" onSubmit={event => {

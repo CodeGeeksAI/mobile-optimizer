@@ -14,7 +14,7 @@ afterEach(() => {
   clearMocks();
 });
 
-function fakeBridge(onEdit?: (edit: unknown) => unknown) {
+function fakeBridge(onEdit?: (edit: unknown) => unknown, operation?: (command: string, data: unknown) => unknown) {
   const channels: Channel<ScanEvent>[] = [];
   const cancelled: number[] = [];
   mockIPC((command, args) => {
@@ -26,6 +26,7 @@ function fakeBridge(onEdit?: (edit: unknown) => unknown) {
     if (command === "cancel_scan") return cancelled.push(payload.id);
     if (command === "edit_selection" && onEdit) return onEdit(payload.edit);
     if (command === "filter_files") return pluginSnapshot("filter", payload);
+    if (operation) return operation(command, args);
     throw new Error(command);
   });
   return { channels, cancelled };
@@ -271,4 +272,34 @@ test("same names on different pages identify the folder in the checkbox and grid
   await user.keyboard("{End}");
   expect(screen.getByLabelText("Select trip.jpg · /sdcard/Pictures")).toBeTruthy();
   expect(within(screen.getByTitle(files[60].path)).getByText("/sdcard/Pictures")).toBeTruthy();
+});
+
+test("deletion in Files replaces the scan and clears the old selection while keeping the result", async () => {
+  const [first] = pluginStream();
+  if (first.event !== "batch") throw new Error("progress expected");
+  const [file] = first.data.files;
+  const { channels } = fakeBridge(pluginSelection, (command, data) => {
+    const { serial, mode } = data as { serial: string; mode: string };
+    if (command === "transfer_destination") return { serial, destination: null, free_bytes: null };
+    const plan = { serial, mode, plan: "test", count: 1, bytes: file.size, destination: null };
+    if (command === "delete_plan") return { ...plan, status: "preview", items: [{ ...file, outcome: "ready" }] };
+    if (command === "delete_run") return { ...plan, status: "complete", removed: 1, outstanding: 0,
+      items: [{ ...file, outcome: "removed" }] };
+    throw new Error(command);
+  });
+  const user = userEvent.setup();
+  render(<Files language="en" serial="FAKE123" />);
+  act(() => channels[0].onmessage(first));
+  await user.click(screen.getByRole("checkbox", { name: /IMG_0.jpg/ }));
+  await user.click(await screen.findByText("Delete"));
+  await user.click(screen.getByText("Permanent deletion"));
+  await user.click(screen.getByText("Review deletion"));
+  await user.click(await screen.findByRole("checkbox", { name: /including media/ }));
+  await user.click(screen.getByText("Delete permanently · 1 file"));
+  await screen.findByText("Permanently deleted · 1 / 1");
+  expect(channels).toHaveLength(2);
+  expect(screen.queryByTitle(file.path)).toBeNull();
+  expect(screen.queryByText("Delete")).toBeNull();
+  act(() => channels[0].onmessage(first));
+  expect(screen.queryByTitle(file.path)).toBeNull();
 });

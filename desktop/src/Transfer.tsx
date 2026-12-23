@@ -12,7 +12,7 @@ import { goalAmount, StorageGoal, targetBytes } from "./StorageGoal";
 import { LayoutSelect, layoutNames } from "./FolderLayout";
 import { NamedDestinations, namedDestinations } from "./NamedDestinations";
 import { useOperator } from "./OperatorSession";
-import { DeleteActions, deletionLabels } from "./DeleteActions";
+import { DeleteActions, deletionLabels, type Deletion } from "./DeleteActions";
 import { ReviewRoute, reviewSource } from "./ReviewRoute";
 import { TransferProgress } from "./TransferProgress";
 import "./transfer.css";
@@ -98,6 +98,8 @@ export interface TransferProps {
   resumedPlan?: string;
   archiveOnly?: boolean;
   onResult?: (report: Transfer) => void;
+  onListChanged?: () => void;
+  onDeletionResult?: (report: Deletion | null) => void;
   onDismissResult?: (report: Transfer) => void;
   onRecheck?: () => Promise<FileSelection | undefined>;
   onApplying?: (active: boolean) => void;
@@ -150,7 +152,7 @@ export function DestinationPicker({ serial, language, disabled, primary, perform
 }
 
 export function TransferActions({ language, selection, editing, suggestion, initialReview, reviewScope, phoneName, onRescan,
-  onPause, onApplying, onCombine, onPlan, onRecheck, resumedPlan, archiveOnly, onResult, onDismissResult }: TransferProps) {
+  onPause, onApplying, onCombine, onPlan, onRecheck, resumedPlan, archiveOnly, onResult, onDeletionResult, onListChanged, onDismissResult }: TransferProps) {
   const t = transferLabels[language];
   const [mode, setMode] = useState<Mode | undefined>(initialReview?.mode);
   const [amount, setAmount] = useState("");
@@ -276,7 +278,7 @@ export function TransferActions({ language, selection, editing, suggestion, init
       <button disabled={disabled || (archiveOnly && !!selection.needs_review?.length)} aria-pressed={move} onClick={() => start("move")}><FolderInput />{t.move}</button>
       {!archiveOnly && <button disabled={disabled} onClick={() => start("delete")}><Trash2 />{t.delete}</button>}
     </div>}
-    {deleting && <DeleteActions language={language} editing={editing} snapshot={snapshot} onApplying={onApplying} onPlan={onPlan}
+    {deleting && <DeleteActions onResult={onDeletionResult} rescan={onListChanged ?? onRescan} language={language} editing={editing} snapshot={snapshot} onApplying={onApplying} onPlan={onPlan}
       autoReview={deleting === "review"} phoneName={phoneName} close={() => setDeleting(undefined)}>
       <ScopeWarnings language={language} reviewScope={reviewScope} onRescan={onRescan} disabled={disabled} />
     </DeleteActions>}

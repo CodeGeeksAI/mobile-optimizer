@@ -76,6 +76,17 @@ function Workspace({ connection }: { connection: ReturnType<typeof useConnection
   const performance = usePerformance(phone?.serial);
   const apps = useApps(phone?.serial);
   const analysis = useAnalysis(phone?.serial, apps, performance);
+
+  function filesChanged() {
+    analysis.invalidate();
+    setStorage(undefined);
+  }
+
+  function discardHiddenFiles() {
+    // Files stays mounted across tabs. Drop its old scan and selection after external changes.
+    if (!goals.changingFiles && view !== "files") setFilesOpened(false);
+  }
+
   function openFinding(key: Check, kind?: FindingKind) {
     setView(key === "apps" ? "apps" : key === "storage" || key === "cleanup" ? "storage" : "diagnostics");
     setFinding(key);
@@ -213,7 +224,7 @@ function Workspace({ connection }: { connection: ReturnType<typeof useConnection
       <AnalysisRunning.Provider value={analysis.running}>
       <div ref={content} className="content" onChangeCapture={edited} onClickCapture={edited}>
         {view === "settings" ? <Settings {...preferences} serial={activeSerial} /> :
-          view === "trash" && activeSerial ? <Trash key={activeSerial} serial={activeSerial} language={language}
+          view === "trash" && activeSerial ? <Trash onPhoneChanged={() => { filesChanged(); discardHiddenFiles(); }} key={activeSerial} serial={activeSerial} language={language}
             phoneName={phoneName}
             connected={phone?.serial === activeSerial} /> :
           view === "activity" && activeSerial ? <Activity key={maintenanceRevision} serial={activeSerial} language={language}
@@ -241,10 +252,10 @@ function Workspace({ connection }: { connection: ReturnType<typeof useConnection
             health={finding === "health" && analysis.reports.health ? { report: analysis.reports.health } : health}
             initial={optimization} performance={performance} focus={indicator}
             initialPage={historyRange ? "history" : finding === "performance" || optimization || destination?.action === "performance" ? "performance" : "health"} /> :
-          view === "storage" ? <Storage analysis={analysis} cleanupRequest={destination?.action === "cleanup" ? destination : undefined} openCleanup={finding === "cleanup"} phoneName={phoneName} onReport={setStorage} key={result.phone.serial} serial={result.phone.serial} language={language} /> :
+          view === "storage" ? <Storage analysis={analysis} onCleanupChanged={discardHiddenFiles} cleanupRequest={destination?.action === "cleanup" ? destination : undefined} openCleanup={finding === "cleanup"} phoneName={phoneName} onReport={setStorage} key={result.phone.serial} serial={result.phone.serial} language={language} /> :
           null}
         {phone && (filesOpened || goals.request) && <div hidden={view !== "files"} className="files-tab">
-          <Files key={phone.serial} goals={goals} serial={phone.serial} language={language} active={view === "files"}
+          <Files onChanged={filesChanged} key={phone.serial} goals={goals} serial={phone.serial} language={language} active={view === "files"}
             phoneName={phoneName} />
         </div>}
       </div>

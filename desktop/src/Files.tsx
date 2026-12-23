@@ -9,6 +9,7 @@ import { useSelection, type FileIdentity } from "./useSelection";
 import { useFileGoals, type Goals } from "./useGoals";
 import { SelectionSummary } from "./SelectionSummary";
 import type { Transfer } from "./transferBridge";
+import { RemovalOutcome, type RemovalResult } from "./RemovalOutcome";
 import { PendingTransfers } from "./Transfer";
 import { GuidedArchive, archiveLabels } from "./GuidedArchive";
 import { FileActions } from "./CombinedReview";
@@ -19,7 +20,7 @@ import { fileLabels } from "./fileLabels";
 import { FileFilters, FileOrigin, useFileFilters } from "./fileFilters";
 import "./files.css";
 
-interface Props { serial: string; phoneName?: string; language: Language; active?: boolean; goals?: Goals }
+interface Props { serial: string; phoneName?: string; language: Language; active?: boolean; goals?: Goals; onChanged?: () => void }
 const pageSize = 60;
 
 function FileIcon({ file }: { file: PhoneFile }) {
@@ -41,15 +42,29 @@ function FileWorkspace(props: Props) {
   const [generation, restart] = useState(0);
   const [layout, setLayout] = useState<"grid" | "list">();
   const selection = useSelection(props.serial, props.goals?.editedFiles);
+  const [outcome, setOutcome] = useState<RemovalResult>();
+  function refresh() {
+    props.goals?.editedFiles();
+    restart(g => g + 1);
+  }
+  function listChanged(result?: RemovalResult) {
+    selection.restore();
+    setOutcome(result);
+    props.onChanged?.();
+    refresh();
+  }
   return <Collection key={generation} {...props} selection={selection} layout={layout} setLayout={setLayout}
-    refresh={() => { props.goals?.editedFiles(); restart(g => g + 1); }} />;
+    refresh={refresh} listChanged={listChanged} outcome={outcome} dismiss={() => setOutcome(undefined)} />;
 }
 
-function Collection({ serial, phoneName, language, active = true, selection, refresh, goals, layout, setLayout }: Props & {
+function Collection({ serial, phoneName, language, active = true, selection, refresh, goals, layout, setLayout, onChanged, listChanged, outcome, dismiss }: Props & {
   selection: ReturnType<typeof useSelection>;
   layout?: "grid" | "list";
   setLayout: (layout?: "grid" | "list") => void;
   refresh: () => void;
+  listChanged: (result?: RemovalResult) => void;
+  outcome?: RemovalResult;
+  dismiss: () => void;
 }) {
   const t = fileLabels[language];
   const [transferRefresh, refreshTransfers] = useState(0);
@@ -78,6 +93,7 @@ function Collection({ serial, phoneName, language, active = true, selection, ref
     if (report.mode !== "move" || report.serial !== serial) return;
     const removed = new Map(report.items.filter(item => item.removal === "removed").map(item => [item.id, item]));
     if (!removed.size) return;
+    onChanged?.();
     // A resumed job may predate the current selection. Keep unrelated marks
     // and replacements at the same path, without an undo to removed files.
     const kept = current?.files.filter(file => {
@@ -280,11 +296,17 @@ function Collection({ serial, phoneName, language, active = true, selection, ref
       // A manual change of operation or destination supersedes a pending proposal.
       if ((event.target as Element).closest(".transfer-actions button")) goals?.revise();
     }}>
+      {outcome !== undefined && <RemovalOutcome language={language} result={outcome} close={dismiss} />}
       <div className="surface-card">
         <PendingTransfers phoneName={phoneName} editing={busy} onApplying={setApplying} serial={serial} key={serial} language={language}
           onReviewed={setResumedPlan} onDismissResult={dismissResult} reviewScope={reviewScope} refresh={transferRefresh} />
         <SelectionSummary language={language} selection={current} />
         {current && (!!current.count || !!goal.suggestion?.target_bytes) && <FileActions phoneName={phoneName} onRescan={refresh} key={goal.revision} hasScreenshot={hasScreenshot} suggestion={goal.suggestion} onPlan={goal.setPlan}
+          onDeletionResult={listChanged} onListChanged={() => listChanged()}
+          onResult={result => {
+            if (result.mode === "move" && result.status === "complete" &&
+              result.items.every(item => item.removal === "removed")) listChanged(result);
+          }}
           resumedPlan={resumedPlan} onDismissResult={dismissResult} initialReview={goal.initialReview} reviewScope={reviewScope}
           onRecheck={() => edit({ action: "for-removal" })}
           onApplying={setApplying} onPause={() => refreshTransfers(n => n + 1)} language={language} selection={current}

@@ -43,3 +43,23 @@
 .cleanup-preview { margin-block: 8px; overflow-wrap: anywhere; }
 .cleanup-preview small { display: block; }
 .cleanup-items > .transfer-actions { margin-top: 8px; overflow-wrap: anywhere; }
+
+.cleanup-load, .cleanup-selection, .cleanup-folders > div {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+}
+.cleanup-load small { margin-right: auto; }
+.cleanup-selection:not(:empty), .cleanup-folders { margin-block: 8px; }
+.cleanup-load button, .cleanup-selection button, .cleanup-folders summary {
+  color: var(--accent);
+  font-size: 14px;
+  cursor: pointer;
+}
+.cleanup-selection button:first-child { background: var(--soft-action); }
+.cleanup-folders { max-height: 22vh; overflow: auto; }
+.cleanup-folders > div { padding: 5px 0; }
+.cleanup-folders span { flex: 1; overflow-wrap: anywhere; }
+.removal-outcome { overflow-wrap: anywhere; }
+.removal-outcome > button { justify-self: start; }

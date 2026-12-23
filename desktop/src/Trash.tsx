@@ -74,9 +74,9 @@ type Recovery = {
 
 type Target = "phone" | "computer";
 type RecoveryView = { target: Target; report: Recovery; folder?: string };
-type Props = { serial: string; language: Language; connected?: boolean; phoneName?: string };
+type Props = { serial: string; language: Language; connected?: boolean; phoneName?: string; onPhoneChanged?: () => void };
 
-export function Trash({ serial, language, phoneName, connected = false }: Props) {
+export function Trash({ serial, language, phoneName, onPhoneChanged, connected = false }: Props) {
   const t = labels[language];
   const [inventory, setInventory] = useState<Inventory>();
   const [revision, refresh] = useState(0);
@@ -166,7 +166,11 @@ export function Trash({ serial, language, phoneName, connected = false }: Props)
       if (phone && !approval && generation !== connection.current) return;
       setRestore({ target, folder: folder || undefined, report });
     } catch { fail(true); }
-    finally { checking(false); setPhoneStep(undefined); }
+    finally {
+      checking(false);
+      setPhoneStep(undefined);
+      if (phone && approval) onPhoneChanged?.();
+    }
   }
 
   const toPhone = restore?.target === "phone";

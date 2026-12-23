@@ -3,11 +3,12 @@ import { useAnalysisRunning } from "./ChangeReview";
 import { useEffect, useId, useRef, useState } from "react";
 import { ArrowLeft, ChevronDown, ChevronRight, Files, Folder, Image, Layers, RefreshCw } from "lucide-react";
 import { Optimization, OptimizationOutcome } from "./Optimization";
-import { labels, type Language } from "./i18n";
+import { fileCount, labels, type Language } from "./i18n";
 import { storageCount, StorageSize } from "./storageDisplay";
 import { readCleanupGroup, type CleanupGroup, type CleanupItem, type CleanupPlan, type CleanupState } from "./cleanupReport";
 import { TechnicalButton, TechnicalOutcome, TechnicalReview, type TechnicalResult } from "./TechnicalReview";
 import { CleanupFiles } from "./CleanupFiles";
+import { RemovalOutcome, type RemovalResult } from "./RemovalOutcome";
 import { useSelection } from "./useSelection";
 import "./cleanup.css";
 
@@ -21,6 +22,8 @@ const copy = {
     media: "Contains media", noMedia: "No media identified", more: "Show more", reading: "Reading items…",
     cache: "Android provides a single estimate across apps, without individual files. Actual savings can vary.",
     folderGap: "Android could not list all empty folders.", largest: "Largest first",
+    loaded: (n: number, total: number) => `${n} of ${fileCount(total, "en")} loaded`,
+    loadAll: (total: number) => `Load all ${total} files`,
     personalWarning: "Some files may be the only copy. Inspect them before choosing anything.",
   },
   it: {
@@ -32,6 +35,8 @@ const copy = {
     media: "Contiene file multimediali", noMedia: "Nessun file multimediale identificato", more: "Mostra altri", reading: "Lettura degli elementi…",
     cache: "Android fornisce una stima complessiva per tutte le app, senza un elenco dei file. Lo spazio recuperabile può variare.",
     folderGap: "Android non ha potuto elencare tutte le cartelle vuote.", largest: "Dal più grande",
+    loaded: (n: number, total: number) => `${n} file ${n === 1 ? "caricato" : "caricati"} su ${total}`,
+    loadAll: (total: number) => `Carica tutti i ${total} file`,
     personalWarning: "Alcuni file potrebbero essere l’unica copia. Controllali prima di scegliere.",
   },
 };
@@ -58,16 +63,18 @@ type Request = Extract<MaintenanceProposal, { action: "cleanup" }>;
 type GroupProps = {
   request?: Request;
   plan: CleanupPlan; group: CleanupGroup; language: Language; phoneName?: string;
+  onRemoval: (result: RemovalResult) => void; onRescan: () => void;
   applying: boolean; onApplying: (active: boolean) => void;
 };
 
-function GroupItems({ plan, group, language, phoneName, applying, onApplying, open }: GroupProps & { open: boolean }) {
+function GroupItems({ plan, group, language, phoneName, applying, onApplying, onRemoval, onRescan, open }: GroupProps & { open: boolean }) {
   const t = copy[language];
   const marks = useSelection(plan.serial);
   const [limit, setLimit] = useState(50);
   const [items, setItems] = useState<CleanupItem[]>([]);
   const [failed, setFailed] = useState(false);
-  const loading = items.length < Math.min(limit, group.count ?? 0);
+  const total = group.count ?? 0;
+  const loading = items.length < Math.min(limit, total);
   useEffect(() => {
     if (!open || !loading) return;
     let current = true;
@@ -86,20 +93,27 @@ function GroupItems({ plan, group, language, phoneName, applying, onApplying, op
   // Keep the marks and exclusions across collapse, but drop previews and approvals.
   if (!open) return null;
   return <div className="cleanup-items">
-    {group.action === "delete-files" && <small>{t.largest} · {items.length} / {group.count}</small>}
+    {group.action === "delete-files" && <div className="cleanup-load">
+      <small>{t.loaded(items.length, total)} · {t.largest}</small>
+      {group.handling === "review" && !loading && items.length < total && <>
+        <button disabled={applying || marks.busy} onClick={() => setLimit(limit + 50)}>{t.more}</button>
+        {items.length + 50 < total && <button disabled={applying || marks.busy}
+          onClick={() => setLimit(total)}>{t.loadAll(total)}</button>}
+      </>}
+    </div>}
     {group.handling === "review" || group.handling === "personal"
-      ? <CleanupFiles {...{ plan, group, language, phoneName, items, marks, applying, onApplying }} />
+      ? <CleanupFiles loading={loading} {...{ plan, group, language, phoneName, items, marks, applying, onApplying, onRemoval, onRescan }} />
       : <ul className="cleanup-list">{items.map(item => <li key={item.path}>
           <span>{item.path}</span><StorageSize bytes={item.size} language={language} />
         </li>)}</ul>}
     {failed ? <p role="alert">{t.failed}</p> : loading ? <p role="status">{t.reading}</p> :
-      items.length < (group.count ?? 0) && <button disabled={applying} onClick={() => setLimit(limit + 50)}>{t.more}</button>}
+      group.handling !== "review" && items.length < (group.count ?? 0) && <button disabled={applying} onClick={() => setLimit(limit + 50)}>{t.more}</button>}
   </div>;
 }
 
 const icons = { regenerable: Layers, review: Files, personal: Image, folders: Folder };
 
-function GroupRow({ request, group, plan, language, phoneName, maximum, review, applying, onApplying }: GroupProps & {
+function GroupRow({ request, group, plan, language, phoneName, maximum, review, applying, onApplying, onRemoval, onRescan }: GroupProps & {
   maximum: number; review: () => void;
 }) {
   const t = copy[language];
@@ -145,11 +159,12 @@ function GroupRow({ request, group, plan, language, phoneName, maximum, review, 
       <p>{t.cache}</p>
       <Optimization action="trim-caches" language={language} />
     </> : !!group.count &&
-      <GroupItems {...{ plan, group, language, phoneName, applying, onApplying, open }} />}
+      <GroupItems {...{ plan, group, language, phoneName, applying, onApplying, onRemoval, onRescan, open }} />}
   </div>;
 }
 
-export function Cleanup({ state, language, phoneName, back, request }: {
+export function Cleanup({ state, language, phoneName, back, request, onChanged }: {
+  onChanged?: () => void;
   request?: Request;
   state: CleanupState; language: Language; phoneName?: string; back: () => void;
 }) {
@@ -157,7 +172,18 @@ export function Cleanup({ state, language, phoneName, back, request }: {
   const analyzing = useAnalysisRunning();
   const [running, setRunning] = useState<string>();
   const [chosen, setChosen] = useState<CleanupGroup>();
+  const [fileOutcome, setFileOutcome] = useState<RemovalResult>();
   const [outcome, setOutcome] = useState<TechnicalResult | null>();
+  function rescan() {
+    onChanged?.();
+    state.invalidate();
+    void measure();
+  }
+  function removed(result: RemovalResult) {
+    setOutcome(undefined);
+    setFileOutcome(result);
+    rescan();
+  }
   useEffect(() => {
     if (request) setChosen(undefined);
   }, [request]);
@@ -165,7 +191,8 @@ export function Cleanup({ state, language, phoneName, back, request }: {
     return <div className="storage"><section className="storage-card">
       <TechnicalReview {...{ plan, language, phoneName }} group={chosen} cancel={() => setChosen(undefined)}
         complete={result => {
-          state.invalidate();
+          rescan();
+          setFileOutcome(undefined);
           setChosen(undefined);
           setOutcome(result ?? null);
         }} />
@@ -179,10 +206,11 @@ export function Cleanup({ state, language, phoneName, back, request }: {
       <h2>{t.title}</h2>
       <div className="storage-actions">
         <button disabled={!!running} onClick={back}><ArrowLeft size={17} aria-hidden="true" />{t.back}</button>
-        <button disabled={analyzing || !!running || status === "loading"} onClick={() => { setOutcome(undefined); void measure(); }}><RefreshCw size={17} aria-hidden="true" />{t.refresh}</button>
+        <button disabled={analyzing || !!running || status === "loading"} onClick={() => { setOutcome(undefined); setFileOutcome(undefined); void measure(); }}><RefreshCw size={17} aria-hidden="true" />{t.refresh}</button>
       </div>
     </header>
     <OptimizationOutcome action="trim-caches" language={language} />
+    {fileOutcome !== undefined && <RemovalOutcome language={language} result={fileOutcome} close={() => setFileOutcome(undefined)} />}
     {outcome !== undefined && <TechnicalOutcome result={outcome} language={language} />}
     {status === "loading" && <p role="status">{t.loading}</p>}
     {status === "failed" && <p role="alert">{t.failed}</p>}
@@ -195,7 +223,7 @@ export function Cleanup({ state, language, phoneName, back, request }: {
           {handling === "personal" && <p>{t.personalWarning}</p>}
           {groups.map(group => <div key={plan.plan_id + group.id} inert={!!running && running !== group.id}>
             <GroupRow request={request} review={() => setChosen(group)} {...{ group, language, phoneName, plan, maximum }}
-              applying={running === group.id} onApplying={active => setRunning(active ? group.id : undefined)} />
+              onRemoval={removed} onRescan={rescan} applying={running === group.id} onApplying={active => setRunning(active ? group.id : undefined)} />
           </div>)}
         </section>;
       })}
