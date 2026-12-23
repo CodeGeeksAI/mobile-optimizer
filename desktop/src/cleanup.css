@@ -1,0 +1,84 @@
+.cleanup-section { --tint: var(--category-teal); }
+.cleanup-section.review { --tint: var(--category-amber); }
+.cleanup-section.personal { --tint: var(--category-violet); }
+.cleanup-section.folders { --tint: var(--category-blue); }
+.cleanup-section > p { margin-top: 8px; }
+.cleanup-group { margin-top: 12px; }
+.cleanup-section > div + div > .cleanup-group { padding-top: 12px; border-top: 1px solid var(--border); }
+.cleanup-group > button {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) 22% minmax(90px, auto) auto;
+  width: 100%;
+  padding: 8px 0;
+  text-align: left;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.cleanup-group > button svg:first-child { color: var(--tint); }
+.cleanup-group > button small { display: block; font-weight: 400; }
+.cleanup-group > button:disabled { opacity: 1; }
+.cleanup-size { justify-self: end; }
+.cleanup-group .storage-size small { display: inline; }
+.cleanup-comparison span { display: block; height: 7px; background: var(--tint); border-radius: 6px; }
+.cleanup-group > p { margin-left: 32px; color: var(--muted); font-size: 14px; }
+.cleanup-items { margin-top: 12px; padding: 12px; background: var(--surface); border-radius: 10px; }
+.cleanup-list { max-height: 36vh; overflow: auto; padding: 0; margin: 0; list-style: none; }
+.cleanup-list li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 12px;
+  overflow-wrap: anywhere;
+  padding: 6px 0;
+}
+.cleanup-items > button, .cleanup-list button { color: var(--accent); background: var(--soft-action); }
+@container storage (max-width: 640px) {
+  .cleanup-group > button { grid-template-columns: auto minmax(0, 1fr) auto auto; }
+  .cleanup-comparison { display: none; }
+}
+.cleanup-paths { max-height: 28vh; overflow: auto; overflow-wrap: anywhere; }
+
+.cleanup-list label { display: flex; align-items: center; gap: 8px; }
+.cleanup-list input { flex-shrink: 0; }
+.cleanup-preview { margin-block: 8px; overflow-wrap: anywhere; }
+.cleanup-preview small { display: block; }
+.cleanup-items > .transfer-actions { margin-top: 8px; overflow-wrap: anywhere; }
+
+.cleanup-load, .cleanup-selection, .cleanup-folders > div {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+}
+.cleanup-load small { margin-right: auto; }
+.cleanup-selection:not(:empty), .cleanup-folders { margin-block: 8px; }
+.cleanup-load button, .cleanup-selection button, .cleanup-folders summary {
+  color: var(--accent);
+  font-size: 14px;
+  cursor: pointer;
+}
+.cleanup-selection button:first-child { background: var(--soft-action); }
+.cleanup-folders { max-height: 22vh; overflow: auto; }
+.cleanup-folders > div { padding: 5px 0; }
+.cleanup-folders span { flex: 1; overflow-wrap: anywhere; }
+.removal-outcome { overflow-wrap: anywhere; }
+.removal-outcome > button { justify-self: start; }
+
+.temporary-files, .temporary-review, .deletion-progress {
+  margin-top: 10px;
+  padding: 12px;
+  background: var(--surface);
+  border-radius: 10px;
+  overflow-wrap: anywhere;
+}
+.temporary-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.temporary-actions strong { margin-right: auto; font-size: 14px; }
+.temporary-actions button { padding: 8px 10px; gap: 6px; color: var(--accent); background: var(--soft-action); }
+.temporary-actions button:last-child { background: transparent; color: var(--danger); }
+.temporary-files > details > summary { cursor: pointer; margin-top: 10px; color: var(--accent); font-size: 14px; }
+.temporary-files .cleanup-items { padding: 0; }
+.temporary-review .change-trash, .transfer-actions .cancel-check { justify-self: start; }
+.deletion-progress { margin: 0; }
+.deletion-progress svg { animation: deletion-pulse 1.2s ease-in-out infinite alternate; }
+@keyframes deletion-pulse { to { opacity: .35; } }
+@media (prefers-reduced-motion: reduce) { .deletion-progress svg { animation: none; } }

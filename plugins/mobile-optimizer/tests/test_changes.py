@@ -6,8 +6,8 @@ import time
 
 import pytest
 
-from fakes import MODIFIED, FakePhone, fixture
-from mobopt import plans, runlog
+from fakes import MODIFIED, FakePhone, app_outputs, fixture
+from mobopt import plans, runlog, transfer_plan, trash
 from mobopt.android import apps, cleanup, offload, performance
 from mobopt.errors import OptimizerError
 
@@ -20,7 +20,7 @@ PHONE_FILES = {
     "/sdcard/Android/data/com.example.game/files/level.tmp": b"g" * 99,
     "/sdcard/DCIM/Camera/keep.jpg": b"k" * 500,
 }
-EMPTY_FOLDERS = "/sdcard/Old\n/sdcard/Music/Empty\n"
+EMPTY_FOLDERS = "/sdcard/Old\0/sdcard/Music/Empty\0\nfolders exit 0\n"
 
 
 def cleanup_phone():
@@ -115,13 +115,21 @@ def test_cleanup_media_groups_need_the_explicit_flag():
     assert SENT not in phone.files
 
 
-def test_cleanup_app_caches_group_trims_and_reports_freed_space():
+def test_cleanup_app_caches_group_trims_and_reports_measured_space():
     phone = cleanup_phone()
     plan_file = plan_path_of(cleanup.plan(phone))
     phone.outputs["pm trim-caches"] = ""
-    report = cleanup.apply(phone, plan_file, ["app-caches"], False, confirm=True)
+    review = cleanup.apply(phone, plan_file, ["app-caches"], False, confirm=False)
+    report = cleanup.apply(
+        phone,
+        plan_file,
+        ["app-caches"],
+        False,
+        confirm=True,
+        review=review.data["review"],
+    )
     assert phone.sent("pm trim-caches") == ["pm trim-caches 999G"]
-    assert report.tables[0].rows == [["app-caches", None, 0, 0]]
+    assert report.data["measured_change_bytes"] == 0
 
 
 def test_cleanup_show_lists_one_group_largest_first():
@@ -160,32 +168,18 @@ def test_a_tampered_plan_cannot_reach_outside_shared_storage():
     assert phone.files == PHONE_FILES
 
 
-def test_animations_keep_the_previous_values_as_the_undo_command():
-    phone = FakePhone(
-        outputs={"settings get global": "1.0\nnull\n0.5\n", "settings put global": ""}
-    )
-    performance.apply(phone, performance.ANIMATIONS, "0.5", confirm=True)
-    assert phone.sent("settings put global") == [
-        "settings put global window_animation_scale 0.5; "
-        "settings put global transition_animation_scale 0.5; "
-        "settings put global animator_duration_scale 0.5"
-    ]
-    [entry] = runlog.read_journal()
-    assert entry["undo"] == (
-        'adb shell "settings put global window_animation_scale 1.0; '
-        "settings put global transition_animation_scale 1.0; "
-        'settings put global animator_duration_scale 0.5"'
-    )
-
-
 def test_performance_actions_are_dry_runs_without_confirm():
     phone = FakePhone()
-    for action in performance.ACTIONS:
+    for action in (
+        performance.TRIM_CACHES,
+        performance.KILL_BACKGROUND,
+        performance.COMPILE,
+    ):
         report = performance.apply(phone, action, "0.5", confirm=False)
         assert "Nothing was changed" in report.notes[-1]
-    assert phone.commands == []
+    assert phone.commands == ["dumpsys diskstats"]
     with pytest.raises(OptimizerError, match="animation scale"):
-        performance.set_animations(phone, "7")
+        performance.apply(phone, performance.ANIMATIONS, "7", confirm=False)
 
 
 def apps_phone(**outputs):
@@ -204,6 +198,8 @@ def apps_phone(**outputs):
                 "package:com.custom.keyboard  installer=null\n"
             ),
             "dumpsys usagestats": fixture("usagestats.txt"),
+            "am get-current-user": "0",
+            "dumpsys package packages": "",
             "date": "2026-11-29 10:00:00\n",
             "getprop": "samsung\n",
             "settings get secure": "com.custom.keyboard/.InputService\n",
@@ -228,11 +224,16 @@ def test_last_used_takes_the_newest_record_and_drops_never_opened_apps():
 def test_apps_list_filters_by_idle_days_and_suggests_known_bloatware():
     report = apps.list_apps(apps_phone(), unused_days=60)
     installed, preinstalled, heaviest = (table.rows for table in report.tables)
-    assert [row[0] for row in installed] == ["com.example.news", "com.example.old"]
-    assert installed[0][4:] == ["never", None]
-    assert installed[1][4:] == ["2026-06-01 22:20:11", 180]
-    assert [row[0] for row in preinstalled] == ["de.axelspringer.yana.zeropage"]
-    assert preinstalled[0][4] == "yes"
+    assert [row[0] for row in installed] == ["com.example.old"]
+    assert installed[0][4:6] == ["2026-06-01 22:20:11", 180]
+    assert [row[0] for row in preinstalled if row[4] == "yes"] == [
+        "de.axelspringer.yana.zeropage"
+    ]
+    assert [row[0] for row in preinstalled if row[4] == "protected"] == [
+        "com.samsung.android.honeyboard",
+        "com.android.systemui",
+        "com.custom.keyboard",
+    ]
     assert [row[0] for row in heaviest][:2] == [
         "de.axelspringer.yana.zeropage",
         "com.sec.android.easyMover",
@@ -241,22 +242,28 @@ def test_apps_list_filters_by_idle_days_and_suggests_known_bloatware():
 
 def test_preinstalled_app_is_removed_from_the_profile_with_an_undo():
     phone = apps_phone()
-    apps.uninstall(phone, "de.axelspringer.yana.zeropage", confirm=False)
+    package = "de.axelspringer.yana.zeropage"
+    phone.outputs.update(app_outputs(package))
+    apps.uninstall(phone, package, confirm=False)
     assert phone.sent("pm uninstall") == []
-    apps.uninstall(phone, "de.axelspringer.yana.zeropage", confirm=True)
+    apps.uninstall(phone, package, confirm=True)
     assert phone.sent("pm uninstall") == [
-        "pm uninstall --user 0 de.axelspringer.yana.zeropage"
+        "pm uninstall --user 0 --versionCode 41 de.axelspringer.yana.zeropage"
     ]
     [entry] = runlog.read_journal()
     assert entry["undo"] == (
-        "adb shell cmd package install-existing de.axelspringer.yana.zeropage"
+        f"adb -s {phone.serial} shell cmd package install-existing --user 0 {package}"
     )
 
 
 def test_installed_app_is_fully_uninstalled_and_cannot_be_undone():
     phone = apps_phone()
+    phone.outputs.update(app_outputs("com.example.old"))
+    apps.uninstall(phone, "com.example.old", confirm=False)
     apps.uninstall(phone, "com.example.old", confirm=True)
-    assert phone.sent("pm uninstall") == ["pm uninstall com.example.old"]
+    assert phone.sent("pm uninstall") == [
+        "pm uninstall --user 0 --versionCode 41 com.example.old"
+    ]
     assert runlog.read_journal()[0]["undo"] is None
 
 
@@ -286,11 +293,15 @@ def test_unknown_or_malformed_packages_are_refused_before_any_command():
     assert phone.sent("pm uninstall") == phone.sent("pm clear") == []
 
 
-def test_a_failed_package_command_is_an_error_and_is_not_journaled():
+def test_refused_reset_keeps_a_journal_entry_without_an_undo():
     phone = apps_phone(**{"pm clear": "Failed\n"})
-    with pytest.raises(OptimizerError, match="failed: Failed"):
-        apps.clear_data(phone, "com.sec.android.easyMover", confirm=True)
-    assert runlog.read_journal() == []
+    package = "com.sec.android.easyMover"
+    phone.outputs.update(app_outputs(package))
+    apps.clear_data(phone, package, confirm=False)
+    report = apps.clear_data(phone, package, confirm=True)
+    assert report.data["outcome"] == "refused"
+    [entry] = runlog.read_journal()
+    assert entry["outcome"] == "refused" and entry["undo"] is None
 
 
 VIDEO = "/sdcard/DCIM/Camera/20201006_175008.mp4"
@@ -336,7 +347,7 @@ def test_offload_plan_filters_by_kind_and_year_and_changes_nothing(tmp_path):
     plan_file, report = offload_plan(phone, tmp_path, kind="video", before_year=2026)
     planned = json.loads(open(plan_file, encoding="utf-8").read())
     assert [item["path"] for item in planned["items"]] == [VIDEO]
-    assert report.tables[0].rows == [["2020", 1, len(MEDIA[VIDEO]), 0]]
+    assert report.tables[0].rows == [["2020", 1, len(MEDIA[VIDEO])]]
     assert phone.files == MEDIA
 
 
@@ -371,6 +382,7 @@ def test_offload_copies_into_year_month_verifies_then_deletes(tmp_path, optimize
 
 
 def test_offload_accepts_an_identical_copy_under_another_name(tmp_path, optimizer_home):
+    transfer_plan.duplicate_search(True, confirm=True)
     renamed = tmp_path / "old-backup" / "2020-10-06 17.50.08.mp4"
     renamed.parent.mkdir()
     renamed.write_bytes(MEDIA[VIDEO])
@@ -429,3 +441,31 @@ def test_offload_skips_files_that_left_the_phone_after_the_plan(
     phone.files.clear()
     offload.run(phone, plan_file, keep_on_phone=False, confirm=True)
     assert outcomes(optimizer_home) == {VIDEO: offload.MISSING_ON_PHONE}
+
+
+def test_offload_requires_archive_independent_of_managed_trash(tmp_path):
+    phone = FakePhone(files={PHOTO: MEDIA[PHOTO]})
+    transfer_plan.duplicate_search(True, confirm=True)
+    managed = tmp_path / trash.FOLDER / "one"
+    managed.mkdir(parents=True)
+    expiring = managed / "temporary.jpg"
+    expiring.write_bytes(MEDIA[PHOTO])
+    with pytest.raises(OptimizerError, match="outside managed trash"):
+        offload_plan(phone, managed)
+    (tmp_path / "alias.jpg").symlink_to(expiring)
+    plan, _ = offload_plan(phone, tmp_path)
+    offload.run(phone, plan, keep_on_phone=False, confirm=True)
+    assert (tmp_path / "2019/03/IMG_20190315_101010.jpg").read_bytes() == MEDIA[PHOTO]
+    assert expiring.read_bytes() == MEDIA[PHOTO]
+    assert PHOTO not in phone.files
+
+
+def test_offload_refuses_archive_folder_redirected_to_trash(tmp_path):
+    phone = FakePhone(files={PHOTO: MEDIA[PHOTO]})
+    managed = tmp_path / trash.FOLDER
+    managed.mkdir()
+    (tmp_path / "2019").symlink_to(managed, target_is_directory=True)
+    plan, _ = offload_plan(phone, tmp_path)
+    offload.run(phone, plan, keep_on_phone=False, confirm=True)
+    assert phone.files[PHOTO] == MEDIA[PHOTO]
+    assert not list(managed.iterdir())

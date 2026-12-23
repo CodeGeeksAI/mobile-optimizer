@@ -2,7 +2,7 @@
 """Archive a Git revision, then verify the extracted archive on its own.
 
 Usage: python3 .github/scripts/package_release.py REVISION OUTPUT.tar.gz
-The archive holds the tracked repository at that revision; no file of the
+The archive omits the desktop build tree; no file of the
 working tree is substituted for it.
 """
 
@@ -49,6 +49,9 @@ def main() -> int:
                 "-o",
                 str(destination),
                 revision,
+                "--",
+                ".",
+                ":(exclude)desktop",
             ],
             Path.cwd(),
             env,

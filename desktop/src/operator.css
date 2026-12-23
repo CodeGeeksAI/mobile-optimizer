@@ -1,0 +1,22 @@
+main.operator-screen {
+  display: grid;
+  place-items: center;
+  height: 100vh;
+  background: var(--surface);
+  overflow: auto;
+}
+.operator-screen section {
+  display: grid;
+  justify-items: start;
+  gap: 16px;
+  max-width: 470px;
+  margin: 20px;
+  padding: 32px;
+  align-content: center;
+}
+.operator-controls {
+  display: grid;
+  justify-items: start;
+  gap: 8px;
+  margin-bottom: 20px;
+}

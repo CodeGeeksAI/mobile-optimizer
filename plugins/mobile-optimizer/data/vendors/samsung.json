@@ -12,73 +12,85 @@
       "package": "de.axelspringer.yana.zeropage",
       "name": "upday news",
       "verified": true,
-      "note": "News feed beside the home screen. Removed on a Galaxy S21 Ultra with One UI 7 without side effects."
+      "note": "News feed beside the home screen. Removed on a Galaxy S21 Ultra with One UI 7 without side effects.",
+      "note_it": "Notizie accanto alla schermata iniziale. Rimozione provata su Galaxy S21 Ultra con One UI 7 senza effetti collaterali."
     },
     {
       "package": "com.samsung.android.app.tips",
       "name": "Samsung Tips",
       "verified": false,
-      "note": "Tutorials about the phone."
+      "note": "Tutorials about the phone.",
+      "note_it": "Guide all’uso del telefono."
     },
     {
       "package": "com.samsung.android.arzone",
       "name": "AR Zone",
       "verified": false,
-      "note": "Augmented-reality camera extras."
+      "note": "Augmented-reality camera extras.",
+      "note_it": "Funzioni di realtà aumentata della fotocamera."
     },
     {
       "package": "com.samsung.android.game.gamehome",
       "name": "Gaming Hub",
       "verified": false,
-      "note": "Game launcher and game store."
+      "note": "Game launcher and game store.",
+      "note_it": "Avvio e acquisto di giochi."
     },
     {
       "package": "com.samsung.android.kidsinstaller",
       "name": "Samsung Kids installer",
       "verified": false,
-      "note": "Shortcut that downloads Samsung Kids."
+      "note": "Shortcut that downloads Samsung Kids.",
+      "note_it": "Collegamento per scaricare Samsung Kids."
     },
     {
       "package": "com.samsung.android.app.spage",
       "name": "Samsung Free",
       "verified": false,
-      "note": "Media feed beside the home screen."
+      "note": "Media feed beside the home screen.",
+      "note_it": "Contenuti multimediali accanto alla schermata iniziale."
     },
     {
       "package": "com.facebook.katana",
       "name": "Facebook",
       "verified": false,
-      "note": "Preinstalled Facebook app."
+      "note": "Preinstalled Facebook app.",
+      "note_it": "App Facebook preinstallata."
     },
     {
       "package": "com.facebook.appmanager",
       "name": "Facebook App Manager",
       "verified": false,
-      "note": "Background updater of the preinstalled Facebook apps."
+      "note": "Background updater of the preinstalled Facebook apps.",
+      "note_it": "Aggiornamento in background delle app Facebook preinstallate."
     },
     {
       "package": "com.facebook.services",
       "name": "Facebook Services",
       "verified": false,
-      "note": "Background service of the preinstalled Facebook apps."
+      "note": "Background service of the preinstalled Facebook apps.",
+      "note_it": "Servizio in background delle app Facebook preinstallate."
     },
     {
       "package": "com.facebook.system",
       "name": "Facebook App Installer",
       "verified": false,
-      "note": "Background installer of the preinstalled Facebook apps."
+      "note": "Background installer of the preinstalled Facebook apps.",
+      "note_it": "Installazione in background delle app Facebook preinstallate."
     },
     {
       "package": "com.microsoft.skydrive",
       "name": "Microsoft OneDrive",
       "verified": false,
-      "note": "Keep it if Samsung Gallery syncs to OneDrive."
+      "note": "Keep it if Samsung Gallery syncs to OneDrive.",
+      "note_it": "Mantieni l’app se sincronizzi la Galleria Samsung con OneDrive."
     },
     {
       "package": "com.netflix.partner.activation",
       "name": "Netflix activation",
       "verified": false,
-      "note": "Partner stub; the Netflix app works without it."
+      "note": "Partner stub; the Netflix app works without it.",
+      "note_it": "Componente di attivazione del partner. L’app Netflix funziona anche senza."
     }
   ]
 }

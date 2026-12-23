@@ -37,7 +37,7 @@ These hold for every change. A pull request that weakens one must say so in its 
 4. **Media needs proof or an explicit request.** `offload` deletes a file only after a copy with the same SHA-256 exists. A cleanup group that holds media needs `--allow-media`.
 5. **Protected packages are refused.** `apps.protected_reason` runs before any uninstall or data reset.
 6. **Every applied change is journaled** through `runlog.record`, with its undo command when one exists.
-7. **Nothing is written to the phone or to the working directory.** Plans, reports and the journal go under `~/.mobile-optimizer/`.
+7. **Only a confirmed restore may write a file to the phone.** `trash restore` requires a single-use review of one verified managed trash copy, its original phone and its original shared-storage path. Never overwrite, upload arbitrary files or write during browsing or preview. Verify the restored bytes and retain the trash copy. Keep plans, reports and the journal under `~/.mobile-optimizer/`, outside the working directory.
 8. **No input events.** The tool never taps, swipes or unlocks the phone.
 
 Each invariant has tests. A change to one of these behaviors changes its tests in the same pull request.

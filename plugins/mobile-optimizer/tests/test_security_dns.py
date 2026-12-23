@@ -1,11 +1,12 @@
 """Private DNS operations against a simulated phone and a temporary journal."""
 
 import json
+import os
 import shlex
 
 import pytest
 
-from mobopt import runlog
+from mobopt import runlog, sessions
 from mobopt.android import dns, dns_records
 from mobopt.android.adb import AdbError
 from mobopt.errors import OptimizerError
@@ -377,3 +378,82 @@ def test_unwritable_dns_folder_is_reported_without_changes(phone, monkeypatch):
 def test_android_9_null_dns_name_is_not_a_strict_hostname():
     text = "Active default network: 42\nNetworkAgentInfo{network{42} lp{PrivateDnsServerName: null}}\n"
     assert dns._validated_link(text, None)
+
+
+@pytest.mark.skipif(os.name != "posix", reason="macOS desktop sessions")
+def test_customer_plan_and_journal_do_not_publish_session(phone, monkeypatch):
+    customer = sessions.change("begin")["session"]
+    monkeypatch.setenv(sessions.VARIABLE, customer)
+    with sessions.lease(phone.serial):
+        path = make_plan(phone)
+        dns.apply(phone, path, True)
+        journal = runlog.read_journal()
+        assert journal[-1]["undo"] and path in journal[-1]["undo"]
+        assert customer not in json.dumps(journal)
+        assert customer not in str(runlog.home())
+
+
+@pytest.mark.skipif(os.name != "posix", reason="macOS desktop sessions")
+def test_customer_dns_undo_needs_original_plan_phone_and_personal_mode(
+    phone, monkeypatch
+):
+    original = dict(phone.settings)
+    first = sessions.change("begin")["session"]
+    monkeypatch.setenv(sessions.VARIABLE, first)
+    with sessions.lease(phone.serial):
+        path = make_plan(phone)
+        dns.apply(phone, path, True)
+    changes = list(phone.changes)
+    sessions.change("end")
+    second = sessions.change("begin")["session"]
+    monkeypatch.setenv(sessions.VARIABLE, second)
+    with sessions.lease(phone.serial):
+        with pytest.raises(OptimizerError, match="attached device"):
+            dns.restore(phone, path)
+        assert not runlog.read_journal()
+    monkeypatch.delenv(sessions.VARIABLE)
+    with pytest.raises(OptimizerError, match="attached device"):
+        dns.restore(phone, path)
+    sessions.change("end")
+    with pytest.raises(OptimizerError, match="attached device"):
+        dns.restore(phone, path)
+    sessions.change("personal")
+    with pytest.raises(OptimizerError, match="attached device"):
+        dns.apply(phone, path, True)
+    with monkeypatch.context() as other:
+        other.setattr(phone, "serial", "ANOTHER-FAKE")
+        with pytest.raises(OptimizerError, match="attached device"):
+            dns.restore(phone, path, True)
+    assert "Restore these values" in to_markdown(dns.restore(phone, path))
+    assert phone.changes == changes
+    newer = make_plan(phone, "new.example")
+    dns.apply(phone, newer, True)
+    with pytest.raises(OptimizerError, match="latest outstanding"):
+        dns.restore(phone, path, True)
+    dns.restore(phone, newer, True)
+    dns.restore(phone, path, True)
+    assert phone.settings == original
+    with pytest.raises(OptimizerError, match="latest outstanding"):
+        dns.restore(phone, path, True)
+
+
+@pytest.mark.skipif(os.name != "posix", reason="macOS desktop sessions")
+def test_customer_dns_interrupted_change_survives_startup_cleanup(phone, monkeypatch):
+    def disconnect(words):
+        phone.online = False
+        phone.after_write = None
+
+    original = dict(phone.settings)
+    monkeypatch.setenv(sessions.VARIABLE, sessions.change("begin")["session"])
+    with sessions.lease(phone.serial):
+        path = make_plan(phone)
+        phone.after_write = disconnect
+        with pytest.raises(OptimizerError, match="Restoration pending"):
+            dns.apply(phone, path, True)
+    monkeypatch.delenv(sessions.VARIABLE)
+    sessions.change("startup")
+    sessions.change("personal")
+    phone.online = True
+    dns.restore(phone, path, True)
+    assert phone.settings == original
+    assert [entry["action"] for entry in runlog.read_journal()] == ["dns restore"]

@@ -12,3 +12,7 @@ __pycache__/
 *.pyc
 .pytest_cache/
 .ruff_cache/
+
+# Temporary design previews and exports
+/generated_images/
+/dist/

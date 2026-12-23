@@ -31,6 +31,7 @@ class Report:
     title: str
     tables: list[Table] = field(default_factory=list)
     notes: list[str] = field(default_factory=list)
+    data: dict | None = None
 
 
 def human_size(size: int) -> str:
@@ -76,4 +77,7 @@ def to_markdown(report: Report) -> str:
 
 
 def to_json(report: Report) -> str:
-    return json.dumps(asdict(report), ensure_ascii=False, indent=2)
+    payload = asdict(report)
+    if report.data is None:
+        del payload["data"]
+    return json.dumps(payload, ensure_ascii=False, indent=2)

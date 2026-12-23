@@ -20,6 +20,7 @@ PACKAGE = Path("plugins") / PLUGIN
 OPERATIONS = (
     "mobile-doctor",
     "mobile-storage",
+    "mobile-files",
     "mobile-cleanup",
     "mobile-performance",
     "mobile-apps",
@@ -180,7 +181,8 @@ def outputs(repo: Path) -> dict[Path, bytes]:
         strays = [
             path
             for path in generated.rglob("*")
-            if path.is_symlink() or (path.is_file() and path not in result)
+            if path.is_symlink()
+            or (path.is_file() and path.name != ".DS_Store" and path not in result)
         ]
         if strays:
             raise InvalidSource(f"unexpected generated output: {strays[0]}")

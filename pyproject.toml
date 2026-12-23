@@ -6,4 +6,5 @@ pythonpath = ["plugins/mobile-optimizer/scripts", ".github/scripts"]
 testpaths = ["plugins/mobile-optimizer/tests"]
 
 [tool.pyright]
+exclude = ["**/node_modules", "**/.venv", "**/src-tauri/target", "**/dist", "**/__pycache__", "**/.git", "**/.pytest_cache", "**/.mypy_cache", "**/.ruff_cache"]
 extraPaths = ["plugins/mobile-optimizer/scripts", ".github/scripts"]

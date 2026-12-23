@@ -1,0 +1,93 @@
+.diagnostics { padding: var(--page-inset); }
+.health-heading {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 6px;
+  margin-bottom: 12px;
+}
+.health-indicators { margin-top: 20px; border-top: 1px solid var(--border); padding-top: 16px; }
+.health-indicators button {
+  width: 100%;
+  gap: 8px;
+  text-align: left;
+  padding: 8px 0;
+  font-size: 14px;
+}
+.health-indicators button strong, .health-result > strong {
+  margin-left: auto;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.health-indicators small, .health-result small { display: block; }
+.health-result {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) minmax(110px, 30%);
+  align-items: baseline;
+  gap: 12px;
+  border-top: 1px solid var(--border);
+  padding: 15px 0;
+  overflow-wrap: anywhere;
+}
+.health-result svg { align-self: start; }
+.health-indicators svg, .health-result svg { color: var(--accent); }
+.health-indicators [data-status=warning] small, .health-result[data-status=warning] b { color: var(--warning); }
+.health-result:focus { outline: 2px solid var(--ring); outline-offset: 3px; border-radius: 6px; }
+.diagnostic-pages, .performance form, .performance label {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+.diagnostic-pages { margin-bottom: 12px; }
+.diagnostic-pages [aria-pressed=true] { color: var(--accent); background: var(--selected); font-weight: 600; }
+.performance { container: performance / inline-size; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.performance form { margin: 14px 0; gap: 16px; }
+.performance-heading { border-top: 1px solid var(--border); margin: 16px 0 12px; padding-top: 14px; }
+.performance-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.performance-actions button, .performance-speed { background: var(--soft-action); border-radius: 10px; }
+.performance-actions button { gap: 9px; color: var(--accent); font-weight: 600; text-align: left; }
+.performance-actions button:enabled:hover { background: var(--selected); }
+.performance-actions svg { flex-shrink: 0; }
+.performance-speed { display: flex; flex-wrap: wrap; align-items: center; padding-right: 6px; gap: 4px; }
+.performance-speed button { flex: 1 1 112px; }
+.performance-speed select { max-width: 100%; margin: 4px; font-size: 13px; }
+.performance .performance-stats { margin: 12px 0; }
+@container performance (max-width: 720px) {
+  .performance > .performance-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@container performance (max-width: 565px) {
+  .performance-actions { grid-template-columns: minmax(0, 1fr); }
+}
+.performance-stats > div { background: var(--sidebar); padding: 12px; border-radius: 10px; }
+.performance-stats progress { display: block; width: 100%; height: 7px; margin-top: 8px; accent-color: var(--accent); }
+.performance-outcome { padding: 12px; margin-bottom: 12px; border-radius: 10px; background: var(--sidebar); font-size: 14px; }
+.performance-outcome table { width: 100%; border-collapse: collapse; color: var(--ink); }
+.performance-outcome th, .performance-outcome td { padding: 6px; border-bottom: 1px solid var(--border); text-align: left; }
+.performance-outcome time { display: block; font-weight: 400; }
+.performance-outcome small { display: block; margin-top: 8px; color: var(--muted); }
+.performance select { padding: 8px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--ink); }
+.performance input { border: 1px solid var(--border); border-radius: 8px; padding: 8px; width: 76px; }
+.performance-stats, .performance-ranks {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 12px;
+}
+.performance time, .performance dt { font-size: 13px; color: var(--muted); }
+.performance dd { font-weight: 600; }
+.performance-warning, .performance [role=alert] { color: var(--warning); }
+.performance summary { color: var(--accent); cursor: pointer; margin: 12px 0; }
+.performance-ranks { grid-template-columns: repeat(auto-fit, minmax(min(265px, 100%), 1fr)); margin-top: 20px; }
+.performance-ranks ol { padding-inline-start: 2.5em; font-size: 14px; }
+.performance-ranks li { padding: 7px 0; border-top: 1px solid var(--border); }
+.performance-ranks li::marker { color: var(--muted); }
+/* Keep the list marker outside the grid so WebKit anchors it to the process name. */
+.performance-ranks li > div {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) max-content;
+  gap: 12px;
+  align-items: baseline;
+}
+.performance-ranks strong { white-space: nowrap; text-align: right; }
+.compile-progress { padding: 10px var(--page-inset); color: var(--accent); font-size: 14px; }

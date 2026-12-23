@@ -1,0 +1,89 @@
+.storage-capacity-card {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: var(--storage-gap);
+  font-variant-numeric: tabular-nums;
+}
+
+.storage-capacity-card h3 { grid-column: 1 / -1; }
+
+.storage-capacity-gauge {
+  position: relative;
+  width: 184px;
+  width: clamp(140px, calc(14cqi + 17px), 184px);
+  max-width: 100%;
+}
+
+.storage-capacity-gauge svg {
+  display: block;
+  width: 100%;
+}
+
+.storage-capacity-gauge circle { stroke-width: 19; }
+.storage-capacity-used { stroke: var(--storage-used); }
+.storage-capacity-free { stroke: var(--storage-free); }
+.storage-capacity-neutral { stroke: var(--border); }
+
+.storage-capacity-reading {
+  position: absolute;
+  inset: 20%;
+  display: grid;
+  place-content: center;
+  text-align: center;
+  color: var(--muted);
+  font-size: 15px;
+}
+
+.storage-capacity-reading strong {
+  color: var(--ink);
+  font-size: clamp(24px, 2.7cqi, 32px);
+  line-height: 1.12;
+  white-space: nowrap;
+}
+
+.storage-capacity-legend { margin: 0; }
+.storage-capacity-legend > div {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 0;
+}
+
+.storage-capacity-legend > div + div { border-top: 1px solid var(--border); }
+.storage-capacity-legend dt {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--muted);
+  font-size: 15px;
+  overflow-wrap: anywhere;
+}
+
+.storage-capacity-legend dt > span {
+  width: 13px;
+  height: 13px;
+  margin-inline: 3px;
+  flex: 0 0 auto;
+  border-radius: 50%;
+}
+
+.storage-capacity-legend dt > svg { flex: 0 0 auto; }
+.storage-capacity-swatch-free { background: var(--storage-mint); }
+.storage-capacity-swatch-used { background: var(--storage-used); }
+.storage-capacity-legend dd {
+  margin: 0;
+  font-size: 30px;
+  line-height: 1.1;
+  font-weight: 700;
+  text-align: right;
+}
+
+.storage-capacity-legend dd small { font-size: 17px; }
+.storage-capacity-missing { color: var(--muted); font-size: 15px; }
+
+@container storage (width < 400px) {
+  .storage-capacity-card { grid-template-columns: minmax(0, 1fr); }
+  .storage-capacity-gauge { justify-self: center; }
+}

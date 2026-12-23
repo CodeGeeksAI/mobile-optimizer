@@ -1,0 +1,27 @@
+.computer-trash { max-width: 1120px; padding: var(--page-inset); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.computer-trash > button {
+  margin-left: auto;
+  background: var(--soft-action);
+  color: var(--accent);
+  font-weight: 600;
+  gap: 8px;
+}
+.computer-trash > p, .computer-trash article { margin-top: var(--card-gap); }
+.computer-trash header, .computer-trash article > div { display: grid; justify-items: start; gap: 7px; padding-block: 16px; }
+.computer-trash header { padding-top: 0; border-bottom: 1px solid var(--border); }
+.computer-trash h3 { display: flex; align-items: center; gap: 10px; }
+.computer-trash h3 svg { color: var(--accent); }
+.computer-trash article > div { border-top: 1px solid var(--border); }
+.computer-trash article > div:last-child { padding-bottom: 0; }
+.computer-trash span, .computer-trash small { color: var(--muted); }
+.computer-trash fieldset { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; border: 0; min-width: 0; margin: 0; padding: 14px 0; }
+.computer-trash article section { border: 1px solid var(--accent); margin: 14px 0; border-radius: 12px; padding: 16px; }
+.computer-trash ul { max-height: 200px; overflow-y: auto; }
+.computer-trash fieldset button, .computer-trash .recovery-actions button {
+  padding: 7px 10px; color: var(--accent); font-size: 14px; font-weight: 600; background: var(--soft-action);
+}
+.computer-trash select { background: var(--surface); border: 1px solid var(--border); padding-block: 6px; }
+.computer-trash article section > button { display: inline-flex; margin: 10px 10px 0 0; }
+.computer-trash .primary.danger { background: var(--danger); color: var(--canvas); }
+.computer-trash .recovery-actions { display: flex; flex-wrap: wrap; gap: 10px; }
+.computer-trash .change-review { max-width: 420px; }

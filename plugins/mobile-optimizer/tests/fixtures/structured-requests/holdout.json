@@ -1,0 +1,18 @@
+{
+  "november": {
+    "it": ["Sul computer copia le immagini di novembre 2026"],
+    "en": ["Please copy November 2026 images to my computer"]
+  },
+  "largest": {
+    "it": ["Mi mostri i cinque video che occupano più spazio?"],
+    "en": ["Which five videos take up the most space?"]
+  },
+  "recorded": {
+    "it": ["Sul disco di rete copia i due video registrati più di recente"],
+    "en": ["Please copy the last two recorded videos to the network drive"]
+  },
+  "pdf": {
+    "it": ["Puoi mostrarmi tutti i file in formato PDF?"],
+    "en": ["Could you show me all the PDF files?"]
+  }
+}

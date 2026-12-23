@@ -38,7 +38,9 @@ for attempt in 1 2 3; do
   python3 .github/scripts/build_codex.py
   git add plugins/mobile-optimizer/.claude-plugin/plugin.json \
     plugins/mobile-optimizer/.codex-plugin/plugin.json \
-    plugins/mobile-optimizer/codex-skills
+    plugins/mobile-optimizer/codex-skills \
+    desktop/package.json desktop/package-lock.json \
+    desktop/src-tauri/Cargo.toml desktop/src-tauri/Cargo.lock
   git commit -m "chore(release): $tag [skip ci]" -m "Release-PR: #$PR_NUMBER"
   git tag -a "$tag" -m "Release $tag"
   python3 .github/scripts/package_release.py "$tag" "$validation_archive"

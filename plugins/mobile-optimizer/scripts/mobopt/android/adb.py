@@ -2,11 +2,15 @@
 
 from __future__ import annotations
 
+import os
 import shutil
 import subprocess
 from dataclasses import dataclass
+from pathlib import Path
 
+from mobopt import sessions
 from mobopt.errors import OptimizerError
+from mobopt.runlog import base_home
 
 DEFAULT_TIMEOUT_SECONDS = 300
 READY_STATE = "device"
@@ -20,6 +24,10 @@ STATE_HINTS = {
 class AdbError(OptimizerError):
     """adb is missing, the device is not usable, or a command failed."""
 
+    def __init__(self, message: str, code: str = "adb_error"):
+        super().__init__(message)
+        self.code = code
+
 
 @dataclass(frozen=True)
 class AttachedDevice:
@@ -27,14 +35,29 @@ class AttachedDevice:
     state: str
 
 
+def platform_tools_directory() -> Path:
+    return base_home() / "platform-tools"
+
+
+def find_adb() -> str | None:
+    managed = platform_tools_directory() / "adb"
+    return shutil.which("adb") or shutil.which(str(managed))
+
+
+def adb_executable() -> str:
+    executable = find_adb()
+    if executable is None:
+        raise AdbError(
+            "adb not found on PATH; install Android platform-tools (see the README)",
+            "missing_adb",
+        )
+    return os.path.abspath(executable)
+
+
 def run_adb(
     arguments: list[str], timeout: int = DEFAULT_TIMEOUT_SECONDS, check: bool = True
 ) -> str:
-    executable = shutil.which("adb")
-    if executable is None:
-        raise AdbError(
-            "adb not found on PATH; install Android platform-tools (see the README)"
-        )
+    executable = adb_executable()
     try:
         result = subprocess.run(
             [executable, *arguments],
@@ -46,6 +69,8 @@ def run_adb(
         )
     except subprocess.TimeoutExpired as exc:
         raise AdbError(f"adb timed out after {timeout}s: {arguments}") from exc
+    except OSError as exc:
+        raise AdbError("cannot start adb; check Android platform-tools") from exc
     if check and result.returncode != 0:
         reason = result.stderr.strip() or result.stdout.strip()
         raise AdbError(f"adb failed ({reason}): {arguments}")
@@ -63,25 +88,34 @@ def state_hint(state: str) -> str:
 
 
 def select_device(serial: str | None) -> Device:
-    """Return the one usable device, or explain why there is none."""
-    attached = attached_devices()
+    return choose_device(attached_devices(), serial)
+
+
+def choose_device(attached: list[AttachedDevice], serial: str | None) -> Device:
+    """Select from the exact list shown in the connection report."""
     if serial is not None:
         attached = [device for device in attached if device.serial == serial]
     if not attached:
         wanted = f"device {serial}" if serial else "no device"
         raise AdbError(
-            f"{wanted} attached; connect the phone by USB and turn on USB debugging"
+            f"{wanted} attached; connect the phone by USB and turn on USB debugging",
+            "no_device",
         )
     if len(attached) > 1:
         serials = ", ".join(device.serial for device in attached)
         raise AdbError(
-            f"several devices attached; pass --serial with one of: {serials}"
+            f"several devices attached; pass --serial with one of: {serials}",
+            "multiple_devices",
         )
     chosen = attached[0]
     if chosen.state != READY_STATE:
         raise AdbError(
-            f"device {chosen.serial} is '{chosen.state}': {state_hint(chosen.state)}"
+            f"device {chosen.serial} is '{chosen.state}': {state_hint(chosen.state)}",
+            chosen.state
+            if chosen.state in ("unauthorized", "offline")
+            else "adb_error",
         )
+    sessions.bind_phone(chosen.serial)
     return Device(chosen.serial)
 
 

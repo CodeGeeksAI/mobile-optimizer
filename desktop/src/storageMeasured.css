@@ -1,0 +1,105 @@
+.storage-measured {
+  display: flex;
+  flex-direction: column;
+}
+
+.storage-measured-heading {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 6px 16px;
+}
+
+.storage-measured-root {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  padding-top: 3px;
+  min-width: 0;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+.storage-measured-root svg {
+  flex: none;
+  margin-top: 1px;
+}
+
+.storage-measured-root code {
+  font: inherit;
+  overflow-wrap: anywhere;
+}
+
+.storage-measured-values {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  margin: auto 0;
+  padding-block: clamp(18px, 2.4cqi, 30px);
+}
+
+.storage-measured-values > div + div {
+  border-inline-start: 1px solid var(--border);
+  padding-inline-start: clamp(12px, 2.2cqi, 26px);
+}
+
+.storage-measured .storage-measured-values dt {
+  margin-bottom: 4px;
+  font-size: 14px;
+}
+
+.storage-measured-values dd {
+  color: var(--ink);
+  font-size: clamp(28px, 3.3cqi, 38px);
+  font-weight: 700;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.storage-measured-values dd small {
+  font-size: .63em;
+  font-weight: 600;
+}
+
+.storage-measured-values .storage-measured-unavailable {
+  color: var(--muted);
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.storage-measured-title {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.storage-coverage button {
+  padding: 5px;
+  color: var(--muted);
+  border-radius: 50%;
+}
+
+.storage-coverage button:is(:hover, :focus-visible) {
+  color: var(--accent);
+  background: var(--soft-action);
+}
+
+.storage-coverage [role="tooltip"] {
+  position: absolute;
+  z-index: 1;
+  inset-inline-start: 0;
+  width: min(100%, 42ch);
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--canvas);
+  box-shadow: 0 4px 16px #13233824;
+  font-size: 14px;
+  line-height: 1.45;
+}
+
+.storage-coverage [role="tooltip"].above {
+  bottom: 100%;
+}

@@ -1,0 +1,44 @@
+.storage-cached > p {
+  margin: 8px 0 0;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.storage-cached-rows {
+  margin: 12px 0 0;
+}
+
+.storage-cached-rows > div {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) max-content;
+  align-items: baseline;
+  gap: 12px;
+  padding: 9px 0;
+  border-top: 1px solid var(--border);
+}
+
+.storage-cached .storage-cached-rows dt {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  color: var(--ink);
+  font-size: 14px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.storage-cached-rows svg {
+  flex: none;
+  margin-top: 2px;
+  color: var(--accent);
+}
+
+.storage-cached-rows dd {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.4;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}

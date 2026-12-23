@@ -1,0 +1,116 @@
+.storage {
+  --storage-used: #376eee;
+  --storage-free: #b1ece2;
+  --storage-mint: #83decd;
+  --storage-card: var(--canvas);
+  --storage-gap: var(--card-gap);
+  --storage-padding: var(--card-padding);
+  container: storage / inline-size;
+  padding: var(--page-inset);
+  background: var(--surface);
+  font-variant-numeric: tabular-nums;
+}
+
+:root[data-theme="dark"] .storage {
+  --storage-used: var(--accent);
+  --storage-free: #388981;
+  --storage-mint: #66d8c6;
+}
+
+.storage,
+.storage-controls,
+.storage-summary,
+.storage-detail,
+.storage-tables {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--storage-gap);
+}
+
+@container storage (min-width: 880px) {
+  .storage-summary { grid-template-columns: minmax(0, 58fr) minmax(0, 42fr); }
+  .storage-detail {
+    grid-template-columns: minmax(0, 68fr) minmax(0, 32fr);
+    align-items: start;
+  }
+}
+
+.storage-header,
+.storage-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px var(--storage-gap);
+}
+
+.storage-actions time {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--muted);
+  font-size: 14px;
+}
+
+.storage-actions button {
+  gap: 8px;
+  color: var(--accent);
+  background: var(--soft-action);
+  font-weight: 600;
+}
+
+.storage-actions button:enabled:hover { background: var(--selected); }
+.storage [role="alert"] { color: var(--danger); }
+
+.storage-scope {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px var(--storage-gap);
+}
+
+.storage-scope label {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+  color: var(--muted);
+  font-size: 14px;
+}
+
+.storage-scope label:first-child, .storage-custom { flex: 1 1 230px; }
+.storage-scope small { flex-basis: 100%; color: var(--muted); }
+.storage-device summary { color: var(--accent); cursor: pointer; margin-bottom: 12px; }
+.storage-device .storage-summary { align-items: start; }
+@container storage (min-width: 760px) {
+  .storage > .storage-tables:has(> section + section) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+.storage-scope select,
+.storage-scope input {
+  width: 100%;
+  min-width: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--canvas);
+  color: var(--ink);
+  font-size: 16px;
+}
+
+.storage-scope input[aria-invalid="true"] { border-color: var(--danger); }
+.storage-scope [role="alert"] { flex-basis: 100%; }
+.storage-measured-scope { margin-top: 6px; }
+
+.storage-card {
+  min-width: 0;
+  padding: var(--storage-padding);
+  border: 1px solid var(--border);
+  border-radius: var(--card-radius);
+  background: var(--storage-card);
+}
+
+.storage-size { white-space: nowrap; }
+
+.overview-suggestions { margin-top: 24px; padding-top: 20px; border-top: 1px solid var(--border); }
+.overview-suggestions button { width: 100%; justify-content: space-between; margin: 8px 0; background: var(--sidebar); text-align: left; }
+.overview-suggestions button:hover { background: var(--hover); }
+.overview-suggestions small { display: block; }

@@ -1,0 +1,2 @@
+# PDF cross-reference records contain fixed-width padding.
+*.pdf binary

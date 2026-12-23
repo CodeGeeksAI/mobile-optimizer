@@ -154,8 +154,8 @@ def plan(device, provider: str | None = None, hostname: str | None = None) -> Re
     return _preview(path, data, "Private DNS preview")
 
 
-def _load_plan(device, plan_path: str) -> tuple[Path, dict]:
-    path, data = dns_records.load(device.serial, plan_path)
+def _load_plan(device, plan_path: str, *, restoring=False) -> tuple[Path, dict]:
+    path, data = dns_records.load(device.serial, plan_path, restoring=restoring)
     original = data.get("original")
     if not isinstance(original, dict) or set(original) != {"mode", "hostname"}:
         raise OptimizerError("invalid original settings in DNS plan; make a fresh plan")
@@ -401,7 +401,7 @@ def apply(device, plan_path: str, confirm: bool = False) -> Report:
 
 
 def restore(device, plan_path: str, confirm: bool = False) -> Report:
-    path, data = _load_plan(device, plan_path)
+    path, data = _load_plan(device, plan_path, restoring=True)
     require_usb(device.serial)
     with dns_records.locked(device.serial) as recovery:
         try:
