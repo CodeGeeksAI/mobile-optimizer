@@ -14,7 +14,10 @@ const sample: PerformanceReport = {
   swap_total_bytes: 2048, swap_free_bytes: 0, total_bytes: 10000, free_bytes: 500,
   hot: false, low_storage: true,
   animations: { window_animation_scale: "0.5", transition_animation_scale: "1.0", animator_duration_scale: null },
-  by_memory: [{ name: "com.example.chat", pss_bytes: 1024 }],
+  by_memory: [
+    { name: "com.example.chat", pss_bytes: 293 * 1024 ** 2 },
+    { name: "com.example.long.running.background.process", pss_bytes: 281.8 * 1024 ** 2 },
+  ],
   by_cpu: [{ name: "com.example.video", core_percent: 145, resident_bytes: 2048 }],
 };
 
@@ -56,7 +59,12 @@ test.each([
   await user.clear(count);
   await user.type(count, "2{Enter}");
   expect(await screen.findByText("com.example.video")).toBeTruthy();
-  expect(screen.getByText("145%")).toBeTruthy();
+  const rows = document.querySelectorAll(".performance-ranks li");
+  expect(Array.from(rows, row => [row.querySelector("span")?.textContent, row.querySelector("strong")?.textContent])).toEqual([
+    ["com.example.chat", language === "it" ? "293,0 MB" : "293.0 MB"],
+    ["com.example.long.running.background.process", language === "it" ? "281,8 MB" : "281.8 MB"],
+    ["com.example.video", "145%"],
+  ]);
   expect(screen.getByRole("progressbar", { name: cpu }).getAttribute("value")).toBe("10");
   expect(screen.getByText(/100%/)).toBeTruthy();
   expect(screen.getByText(/^0 B /)).toBeTruthy();

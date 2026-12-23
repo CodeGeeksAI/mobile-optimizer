@@ -78,8 +78,16 @@
 .performance dd { font-weight: 600; }
 .performance-warning, .performance [role=alert] { color: var(--warning); }
 .performance summary { color: var(--accent); cursor: pointer; margin: 12px 0; }
-.performance-ranks { grid-template-columns: repeat(auto-fit, minmax(265px, 1fr)); margin-top: 20px; }
-.performance-ranks ol { padding-left: 24px; }
-.performance-ranks li { padding: 7px 0; border-top: 1px solid var(--border); font-size: 14px; }
-.performance-ranks strong { float: right; padding-left: 8px; }
+.performance-ranks { grid-template-columns: repeat(auto-fit, minmax(min(265px, 100%), 1fr)); margin-top: 20px; }
+.performance-ranks ol { padding-inline-start: 2.5em; font-size: 14px; }
+.performance-ranks li { padding: 7px 0; border-top: 1px solid var(--border); }
+.performance-ranks li::marker { color: var(--muted); }
+/* Keep the list marker outside the grid so WebKit anchors it to the process name. */
+.performance-ranks li > div {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) max-content;
+  gap: 12px;
+  align-items: baseline;
+}
+.performance-ranks strong { white-space: nowrap; text-align: right; }
 .compile-progress { padding: 10px var(--page-inset); color: var(--accent); font-size: 14px; }

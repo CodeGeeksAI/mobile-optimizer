@@ -39,6 +39,10 @@ const copy = {
   },
 };
 
+function ProcessRow({ name, value }: { name: string; value: string }) {
+  return <li><div><span>{name}</span><strong>{value}</strong></div></li>;
+}
+
 function Results({ language, report: r }: { language: Language; report: PerformanceReport }) {
   const t = copy[language];
   const unknown = labels[language].unknown;
@@ -80,16 +84,16 @@ function Results({ language, report: r }: { language: Language; report: Performa
         <section>
           <h3>{t.memoryList}</h3>
           <small>{t.pss}</small>
-          {r.by_memory ? <ol>{r.by_memory.map((row, i) => <li key={i}>
-            <strong>{bytes(row.pss_bytes)}</strong>{row.name}
-          </li>)}</ol> : <p>{unknown}</p>}
+          {r.by_memory ? <ol>{r.by_memory.map((row, i) =>
+            <ProcessRow key={i} name={row.name} value={bytes(row.pss_bytes)} />
+          )}</ol> : <p>{unknown}</p>}
         </section>
         <section>
           <h3>{t.cpuList}</h3>
           <small>{t.single}</small>
-          {r.by_cpu ? <ol>{r.by_cpu.map((row, i) => <li key={i}>
-            <strong>{row.core_percent.toLocaleString(language)}%</strong>{row.name}
-          </li>)}</ol> : <p>{unknown}</p>}
+          {r.by_cpu ? <ol>{r.by_cpu.map((row, i) =>
+            <ProcessRow key={i} name={row.name} value={row.core_percent.toLocaleString(language) + "%"} />
+          )}</ol> : <p>{unknown}</p>}
         </section>
       </div>
     </details>
