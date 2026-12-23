@@ -1007,14 +1007,19 @@ test("failed, unresolved and successful searches preserve, clear and undo marks 
   expect(document.querySelector(".file-request q")?.textContent).toBe("Select all screenshots");
 }, 12000);
 
+// The CLI checks each selected file before the review can offer approval.
+function findTrashApproval() {
+  return screen.findByLabelText<HTMLInputElement>(/I approve removal/, {}, { timeout: 5000 });
+}
+
 test("a complete deletion request opens local trash for review without approving it", async () => {
   const { ask, calls } = workspace("en", undefined, "combined");
   await screen.findByText("FAKE123", { selector: "strong" });
   await ask("Elimina tutti gli screenshot");
   await screen.findByText("2 files selected");
-  await screen.findByLabelText(/I approve removal/);
+  await findTrashApproval();
   await ask("yes");
-  expect((await screen.findByLabelText<HTMLInputElement>(/I approve removal/)).checked).toBe(false);
+  expect((await findTrashApproval()).checked).toBe(false);
   expect(calls.filter(action => action.startsWith("delete_"))).toEqual(["delete_plan"]);
   expect(screen.getByRole<HTMLButtonElement>("button", { name: "Move to local trash · 2 files" }).disabled).toBe(true);
 }, 15000);
@@ -1026,7 +1031,9 @@ test.each(["filter", "conversation"])("a %s change invalidates trash approval wi
   await screen.findByText(/^5 files · /);
   await ask("Cancella questi");
   await screen.findByText("5 files selected");
-  await user.click(await screen.findByLabelText(/I approve removal/));
+  const approval = await findTrashApproval();
+  expect(approval.checked).toBe(false);
+  await user.click(approval);
   expect(screen.getByRole<HTMLButtonElement>("button", { name: "Move to local trash · 5 files" }).disabled).toBe(false);
   if (change === "filter") {
     await user.click(screen.getByText("Filters"));
@@ -1038,7 +1045,7 @@ test.each(["filter", "conversation"])("a %s change invalidates trash approval wi
   expect(screen.queryByText(/^Move to local trash/)).toBeNull();
   expect(screen.getByText("5 files selected")).toBeTruthy();
   await user.click(screen.getByText("Review deletion"));
-  expect((await screen.findByLabelText<HTMLInputElement>(/I approve removal/)).checked).toBe(false);
+  expect((await findTrashApproval()).checked).toBe(false);
   expect(calls.filter(action => action.startsWith("delete_"))).toEqual(["delete_plan", "delete_plan"]);
 }, 15000);
 
@@ -1070,7 +1077,7 @@ test("a replacement waits for consent and undo never restores approval", async (
   await user.click(await screen.findByRole("button", { name: "Delete" }));
   await user.click(await screen.findByRole("button", { name: "Review deletion" }));
   const approval = () => screen.getByLabelText<HTMLInputElement>(/I approve removal/);
-  await user.click(await screen.findByLabelText(/I approve removal/));
+  await user.click(await findTrashApproval());
   await ask("Mostrami le ultime 5 foto");
   expect(approval().checked).toBe(true);
   await user.click(await screen.findByText("Mantieni piano"));
@@ -1331,7 +1338,8 @@ test("seven old images never reach the direct trash review of five newly shown v
   await ask("Mostrami i 5 video più grandi");
   await screen.findByText("0 files selected");
   await ask("Cancella questi");
-  const approve = await screen.findByLabelText<HTMLInputElement>(/I approve removal/);
+  const approve = await findTrashApproval();
+  expect(approve.checked).toBe(false);
   const review = approve.closest(".transfer-actions")!;
   expect(review.querySelectorAll("li")).toHaveLength(5);
   expect(review.textContent).not.toContain(".jpg");

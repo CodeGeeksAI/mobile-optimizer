@@ -147,6 +147,7 @@ test("preview, mark, deselect and undo without selecting late scan entries", asy
   expect(screen.getAllByRole<HTMLInputElement>("checkbox").every(check => !check.checked)).toBe(true);
 });
 
+// This interaction runs a real CLI scan and repeated filter and selection commands.
 test("shared filters preserve exclusions and separate uncertain candidates across narrowing and undo", async () => {
   const { channels } = fakeBridge(pluginSelection);
   const user = userEvent.setup();
@@ -206,7 +207,7 @@ test("shared filters preserve exclusions and separate uncertain candidates acros
   await user.click(screen.getByText("Apply filters"));
   await waitFor(() => expect(screen.getByText("No files found")).toBeTruthy());
   expect(within(selection()).getByText("160 B")).toBeTruthy();
-});
+}, 12000);
 
 test("Italian date controls use plugin evidence and keep uncertain dates out of bulk selection", async () => {
   const { channels } = fakeBridge(pluginSelection);
