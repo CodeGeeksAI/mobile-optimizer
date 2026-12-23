@@ -142,6 +142,44 @@ Removal of an installed app's local accounts, settings and offline content
 while keeping the app installed. Clearing temporary cache files alone
 does not reset the app.
 
+### App drawer
+
+The launcher's view of apps available to open. On phones with a separate
+app drawer, an app can appear there without a shortcut on the **Home screen**.
+
+### Home screen
+
+The launcher's pages of shortcuts, folders and widgets. Some launchers
+show all apps here instead of providing a separate **App drawer**.
+
+### App group
+
+A set of apps that belong together according to the owner's criteria,
+such as apps for travel. A group can be useful even when the launcher
+cannot represent it as a folder.
+
+### App organization plan
+
+An editable proposal for arranging apps and **App groups** in the
+**App drawer** or on the **Home screen** of the **Active phone**.
+Approving a change to one view leaves the other outside that approval.
+
+### Locked placement
+
+An app or folder the owner has chosen to keep in place when revising an
+**App organization plan**. A **Saved preference** for grouping an app
+can guide future proposals without locking its position.
+
+### Saved app organization
+
+The arrangement the owner saved for one view of the **Active phone**.
+It serves as a reference for proposing where newly installed apps belong.
+
+### Layout snapshot
+
+A record of the actual arrangement of a launcher view on one phone before
+a change. Restoring it returns that view to its previous arrangement.
+
 ### Health check
 
 A read-only assessment of the **Active phone** covering battery condition,

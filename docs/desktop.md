@@ -170,6 +170,88 @@ requested. Let the owner inspect, change and forget them locally. A missing
 preferred disk requires a new destination choice. Changing any part of the
 [file operation plan](../GLOSSARY.md#file-operation-plan) invalidates its approval.
 
+## Organize apps (planned)
+
+See the [app organization specification](features/app-organization/spec.md)
+for the approved design, delivery plan and acceptance scenarios.
+
+Open **Apps → Organize apps** directly or ask “Group my apps by function.”
+Start with the [app drawer](../GLOSSARY.md#app-drawer). Organizing the
+Home screen is a separate choice. If the launcher has no separate drawer,
+explain this and let the owner choose whether to work on Home.
+
+Show the current layout when available, the editable proposal, preferences
+and layout history. Distinguish a proposed grouping from an observed
+layout. Detect the active launcher and use a compatibility catalog to
+show which features are verified for its version and the selected view.
+Offer manual guidance when automatic changes are unavailable.
+
+Include only launchable apps visible in the personal profile. Exclude
+hidden and protected apps, work profiles and private spaces. An installed
+package alone cannot establish visibility. If visibility is uncertain,
+leave the app out of automatic changes and report the gap locally.
+
+### Build and refine a proposal
+
+Start with one [app organization plan](../GLOSSARY.md#app-organization-plan).
+Derive groups from the apps present or start with an editable template.
+Combine purpose, context, minimalism, frequency or icon color when the
+necessary information is available. Last use alone cannot tell how often
+an app is used. Explain missing information and leave uncertain matches
+in **To classify** for the owner to place or describe.
+
+Avoid single-app folders, combine small groups and split large ones.
+Allow frequent apps to stay outside folders and respect the known grid.
+For example, “Split Finance into Banking and Payments, but leave Pocket
+Ledger where it is” should preserve that placement across later revisions.
+Respect [locked placements](../GLOSSARY.md#locked-placement) when editing
+icons, folders and pages by dragging or through chat. Save corrections as
+preferences for this phone only when asked.
+
+Offer **Generate alternative** on request. Compare proposals by strategy,
+folder count, page count when known and apps outside folders. On reconnect,
+compare the inventory with the [saved organization](../GLOSSARY.md#saved-app-organization)
+and suggest placements for new apps without changing the phone.
+
+### Review and apply a layout
+
+Show the phone, target view, proposed moves, folders to create or rename,
+unclassified apps and the status of the original
+[layout snapshot](../GLOSSARY.md#layout-snapshot). Let the owner inspect
+the individual changes. Require one explicit confirmation for the whole
+plan. Any edit or change to the phone, profile, launcher version, view
+or starting layout requires a fresh review.
+
+Stop immediately if the connection drops, a call interrupts the operation,
+the owner interacts with the phone or a step cannot be verified. Once
+the same phone is ready, read the layout again. Show completed, pending
+and uncertain changes separately. Offer to keep the current layout,
+resume the remaining steps or restore the original layout when feasible.
+Both resuming and restoring require a new preview and confirmation.
+
+### Layout history
+
+Keep the ten most recent layouts per phone on the computer. Retain
+favorites until the owner removes them. Allow renaming, deleting and
+restoring compatible layouts. Protect the records needed to recover an
+interrupted operation from both manual deletion and automatic cleanup.
+Discard temporary screenshots and raw interface data after analysis.
+Keep them out of the activity journal and layout history.
+
+### Delivery order
+
+1. Inventory launchable apps and support [local and optional AI classification](adr/0007-keep-app-classification-local-by-default.md)
+   in the shared engine across manufacturers. Use the Samsung One UI Home
+   app drawer for the first feasibility study of automatic changes and
+   restoration. Verify both on a real device before claiming support.
+2. Add the visual editor, alternatives and preferences.
+3. Detect the launcher, read supported layouts and guide manual changes.
+   If structured data is insufficient, restrict any screenshot capture
+   to authorized views. Process images locally. Sending an image to a
+   provider requires consent separate from sharing app names.
+4. Enable [automatic changes and restoration](adr/0008-require-recoverable-launcher-changes.md)
+   only for verified configurations.
+
 ## Media search and privacy
 
 Search all accessible media collections by default, including downloaded
