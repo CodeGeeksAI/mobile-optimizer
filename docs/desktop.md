@@ -360,7 +360,11 @@ discards pending filter and selection changes. Transfers retain their own
 interruption and recovery controls. A partial scan identifies missing
 sources when known. Review only the verified files or scan again.
 
-In **Settings**, open **Named destinations**. Under **Destination type**,
+In **Settings → Transfers**, set **Default folder organization** for personal transfers.
+Open **Settings → Destinations** to select a different layout for a saved folder.
+**Use default** restores inheritance. From a review, **Edit** affects only that transfer.
+
+Under **Destination type**,
 choose **Computer**, **Network drive** or **By name only** for a saved folder.
 A request to copy to the NAS can use a network folder with any name. Quote a name to choose it
 explicitly. If several folders match, choose one without losing your

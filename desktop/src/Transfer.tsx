@@ -141,7 +141,7 @@ export function DestinationPicker({ serial, language, disabled, primary, perform
       choice.choose(undefined, name);
       clearFailure();
     }} />
-    {choice.shownLayout && <LayoutSelect language={language} once layout={choice.shownLayout} disabled={disabled} onChange={choice.setLayout} />}
+    {choice.shownLayout && <LayoutSelect language={language} scope="once" layout={choice.shownLayout} disabled={disabled} onChange={choice.setLayout} />}
     {choice.professional && !missing && <label className="archive-label">{t.archiveLabel}
       <input value={choice.label} maxLength={32} placeholder={t.model} disabled={disabled}
         onChange={event => choice.setLabel(event.target.value)} />

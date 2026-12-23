@@ -436,7 +436,7 @@ You can also select files by hand and say “Copy to the network drive”.
 With no files selected or specified, the app asks what to copy.
 
 “Copy the last 2 recorded videos to the PC” uses camera videos with a known
-capture date. In **Settings**, open **Named destinations**. For the saved
+capture date. In **Settings**, open **Destinations**. For the saved
 folder, set **Destination type** to **Computer** or **Network drive**.
 If several folders match, choose one. Put a name in quotes to match only
 that name. You can also choose a folder or a mounted volume and click
@@ -563,11 +563,14 @@ Review the list, path and size before confirming. The app verifies content
 with SHA-256 and keeps originals on the phone. It reuses an identical file
 at the planned path and never overwrites a different file.
 
-Photos and videos go into year and month folders by default. Other files
-go directly into the destination. In **Settings → Folder organization**,
-choose a destination for this phone to keep the original folders or put all
-files together. **Edit** changes just the current transfer. From the CLI,
-inspect the choice with `--serial SERIAL transfer layout --dest FOLDER`.
+Initially, photos and videos go into year and month folders. Other files
+go directly into the destination. In **Settings → Transfers**, set the
+default for all phones. You can keep original folders or put all files
+together. In **Settings → Destinations**, choose a different layout for
+one phone and folder or select **Use default**. **Edit** during review
+changes only that transfer. From the CLI, inspect the general setting with
+`transfer default-layout` and the effective choice for a folder with
+`--serial SERIAL transfer layout --dest FOLDER`.
 
 **Settings → Transfers** lets you search the whole destination for renamed
 copies. This can take time on a NAS. The switch starts off and applies to

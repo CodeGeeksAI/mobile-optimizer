@@ -22,6 +22,7 @@ test.each(["light", "dark"])("keyboard preference follows the engine without a p
   const calls: unknown[] = [];
   let saved = false;
   mockIPC((command, data) => {
+    if (command === "transfer_default_layout") return "year-month";
     calls.push([command, data]);
     const { enabled } = data as { enabled: boolean | null };
     if (enabled !== null) saved = enabled;
@@ -44,7 +45,8 @@ test.each(["light", "dark"])("keyboard preference follows the engine without a p
 
 test("a failed save offers a fresh read without claiming success", async () => {
   const user = userEvent.setup();
-  mockIPC((_, data) => {
+  mockIPC((command, data) => {
+    if (command === "transfer_default_layout") return "year-month";
     if ((data as {enabled: boolean | null}).enabled !== null) throw Error("offline");
     return true;
   });

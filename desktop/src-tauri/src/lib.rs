@@ -142,6 +142,7 @@ pub fn run() {
             destinations::named_destinations,
             transfer::transfer_destination,
             transfer::transfer_layout,
+            transfer::transfer_default_layout,
             transfer::transfer_duplicate_search,
             transfer::transfer_plan,
             transfer::transfer_run,

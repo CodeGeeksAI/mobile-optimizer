@@ -1107,3 +1107,116 @@ def test_original_layout_blocks_symlink_and_file_parent(cli, phone, archive, tmp
     assert outcomes(preview) == ["collision"] * 3
     assert outcomes(run(cli, preview)) == ["collision"] * 3
     assert not (tmp_path / "nested").exists()
+
+
+def test_personal_layout_priority_and_return_to_default(cli, phone, archive):
+    default = "default-layout", "--set"
+    assert cli(*default, "flat")["dry_run"]
+    assert cli("default-layout")["layout"] == "year-month"
+    before = plan(cli, phone, archive)
+    cli(*default, "flat", "--confirm")
+    assert "review again" in run(cli, before, code=2)
+    assert cli("default-layout", serial="OTHER")["layout"] == "flat"
+    inspected = cli("layout", "--dest", archive)
+    assert inspected["layout"] == "flat" and inspected["inherited"]
+    change = (
+        "aliases",
+        "--register",
+        "NAS",
+        "--dest",
+        archive,
+        "--binding",
+        inspected["binding"],
+        "--layout",
+        "original",
+    )
+    assert cli(*change)["aliases"][0]["layout"] == "original"
+    assert cli("aliases")["aliases"] == []
+    assert plan(cli, phone, archive)["layout"] == "flat"
+    row = cli(*change, "--confirm")["aliases"][0]
+    assert not row["inherited"] and row["layout"] == "original"
+    cli(*default, "year-month", "--confirm")
+    assert plan(cli, phone, archive)["layout"] == "original"
+    assert cli("layout", "--dest", archive, serial="OTHER")["layout"] == "year-month"
+    saved = named_plan(cli, phone)
+    assert saved["layout"] == "original"
+    once = cli(
+        "plan",
+        "--mode",
+        "copy",
+        "--alias",
+        "NAS",
+        "--layout",
+        "flat",
+        request=snapshot(phone),
+    )
+    assert once["layout"] == "flat"
+    assert named_plan(cli, phone)["layout"] == "original"
+    reset = (
+        "aliases",
+        "--rename",
+        row["id"],
+        "--name",
+        "NAS",
+        "--binding",
+        row["binding"],
+        "--layout",
+        "default",
+    )
+    assert cli(*reset)["dry_run"]
+    assert named_plan(cli, phone)["layout"] == "original"
+    restored = cli(*reset, "--confirm")["aliases"][0]
+    assert restored["inherited"] and restored["layout"] == "year-month"
+    assert "review again" in run(cli, saved, code=2)
+    assert run(cli, once)["status"] == "complete"
+    cli(*default, "flat", "--confirm")
+    assert named_plan(cli, phone)["layout"] == "flat"
+
+
+def test_replaced_volume_cannot_receive_name_or_layout(cli, archive):
+    inspected = cli("layout", "--dest", archive)
+    archive.rename(archive.with_name("previous"))
+    archive.mkdir()
+    cli(
+        "aliases",
+        "--register",
+        "NAS",
+        "--dest",
+        archive,
+        "--binding",
+        inspected["binding"],
+        "--layout",
+        "flat",
+        "--confirm",
+        code=2,
+    )
+    assert cli("aliases")["aliases"] == []
+    assert cli("layout", "--dest", archive)["inherited"]
+
+
+def test_failed_folder_setting_restores_registration(cli, archive, monkeypatch):
+    row = register(cli, archive)
+    write = transfer_plan.write_json
+
+    def fail_layout(path, data):
+        if path.parent.name == "layouts":
+            raise OSError("no space")
+        write(path, data)
+
+    monkeypatch.setattr(transfer_plan, "write_json", fail_layout)
+    cli(
+        "aliases",
+        "--rename",
+        row["id"],
+        "--name",
+        "Updated",
+        "--binding",
+        row["binding"],
+        "--layout",
+        "flat",
+        "--confirm",
+        code=2,
+    )
+    (restored,) = cli("aliases")["aliases"]
+    assert restored["name"] == "NAS" and restored["id"] == row["id"]
+    assert restored["inherited"] and restored["layout"] == "year-month"

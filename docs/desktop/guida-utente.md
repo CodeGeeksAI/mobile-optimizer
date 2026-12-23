@@ -45,7 +45,11 @@ Per capire quanto pesa una cartella, scegli **File da misurare** e controlla il 
 
 ### Cartelle e duplicati
 
-In **Impostazioni → Organizzazione delle cartelle** scegli la destinazione. **Anno e mese** raggruppa foto e video e lascia gli altri file nella cartella scelta. Puoi mantenere le cartelle originali o usare un’unica cartella. Controlla i percorsi nella revisione.
+In **Impostazioni → Trasferimenti**, scegli **Organizzazione predefinita delle cartelle** per tutti i telefoni. L’impostazione iniziale **Anno e mese** raggruppa foto e video per data. Gli altri file restano nella cartella scelta. Per disattivare la suddivisione per data, scegli **Tutti i file nella cartella scelta** oppure **Mantieni le cartelle originali**.
+
+Per una cartella specifica, apri **Impostazioni → Destinazioni**. Scegli una cartella durante la registrazione oppure premi **Modifica** accanto al nome. Imposta **Organizzazione delle cartelle** e salva. La scelta vale per questo telefono anche quando selezioni direttamente la stessa cartella. Con **Usa predefinita** torni a seguire l’impostazione generale.
+
+Per un solo trasferimento, premi **Modifica** nella revisione, cambia **Cartelle solo per questo trasferimento** e controlla i nuovi percorsi prima di confermare.
 
 ![Lingua, aspetto e ricerca duplicati disattivata nelle impostazioni](images/settings-it.webp)
 

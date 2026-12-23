@@ -12,9 +12,9 @@ To compare years before choosing a destination or prepare an interruptible
 transfer from an existing scan, follow **Archive by year** in /mobile-files.
 Both workflows use the same media, year and size rules.
 
-The destination is any folder this computer can write to: a local disk, an external drive, or a mounted network share. If the user gave none, ask for it. The default layout is `<destination>/<year>/<month>/`, using the date in the file name or the modification time as a fallback.
+The destination is any folder this computer can write to: a local disk, an external drive, or a mounted network share. If the user gave none, ask for it. The initial layout is `<destination>/<year>/<month>/`, using the date in the file name or the modification time as a fallback.
 
-Use the saved layout for this phone and folder automatically. For a one-time
+Use the saved layout for this phone and folder, or the personal default. For a one-time
 change add `--layout year-month`, `--layout original` (shared storage tree)
 or `--layout flat` (all files in the chosen folder) to the plan. Follow
 /mobile-files for a saved change. Rebuild and review after any edit.

@@ -457,8 +457,7 @@ Puoi anche selezionare i file a mano e scrivere «Copia sul disco di rete».
 Se non hai selezionato o indicato i file, l’app ti chiede cosa vuoi copiare.
 
 «Copia sul PC gli ultimi 2 video registrati» usa i video della fotocamera
-con data di ripresa disponibile. In **Impostazioni**, apri **Destinazioni
-con nome**. Per la cartella salvata, scegli **Computer** o **Disco di rete**
+con data di ripresa disponibile. In **Impostazioni**, apri **Destinazioni**. Per la cartella salvata, scegli **Computer** o **Disco di rete**
 nel campo **Tipo di destinazione**. Se più cartelle corrispondono alla
 richiesta, scegli quale usare. Scrivi un nome tra virgolette per cercare solo
 quel nome. Puoi anche scegliere una cartella o un volume montato e premere
@@ -597,11 +596,14 @@ L’app verifica il contenuto con SHA-256 e lascia gli originali sul telefono.
 Se nel percorso previsto esiste già una copia identica, la riutilizza.
 Non sovrascrive mai un file diverso.
 
-Foto e video vanno in cartelle per anno e mese. Gli altri file restano nella
-cartella scelta. In **Impostazioni → Organizzazione delle cartelle** scegli
-una destinazione per questo telefono per mantenere le cartelle originali
-o riunire i file in una cartella. **Modifica** vale per il trasferimento
-in corso. Da terminale consulta la scelta con
+Inizialmente foto e video vanno in cartelle per anno e mese. Gli altri file
+restano nella cartella scelta. In **Impostazioni → Trasferimenti** imposta
+la regola per tutti i telefoni. Puoi mantenere le cartelle originali o riunire
+tutti i file in una cartella. In **Impostazioni → Destinazioni** puoi scegliere
+una regola diversa per questo telefono e questa cartella oppure selezionare
+**Usa predefinita**. **Modifica** nella revisione vale solo per il trasferimento
+in corso. Da terminale consulta la regola generale con `transfer default-layout`
+e quella effettiva per una cartella con
 `--serial SERIAL transfer layout --dest CARTELLA`.
 
 In **Impostazioni → Trasferimenti** puoi cercare copie rinominate in tutta

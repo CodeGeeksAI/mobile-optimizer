@@ -719,7 +719,7 @@ test("a missing NAS name leaves an editable draft without falling back to a save
   await screen.findByText("FAKE123", { selector: "strong" });
   await ask("Move all photos to the NAS");
   await screen.findByText(/Check this name in Settings/);
-  expect(screen.getByText("Named destinations")).toBeTruthy();
+  expect(screen.getByText("Destinations")).toBeTruthy();
   expect(screen.queryByText(/^Move \d+ files?$/)).toBeNull();
   expect(calls).not.toContain("transfer_destination");
   expect(calls).not.toContain("transfer_run");

@@ -1,7 +1,9 @@
 import { invoke } from "@tauri-apps/api/core";
 import { useState } from "react";
 import { size, type Language } from "./i18n";
-import { chooseFolder, type DestinationKind } from "./transferBridge";
+import { FolderTree } from "lucide-react";
+import { LayoutSelect, layoutNames } from "./FolderLayout";
+import { chooseFolder, folderLayout, type DestinationKind, type Layout } from "./transferBridge";
 import { useOperator } from "./OperatorSession";
 import "./transfer.css";
 
@@ -9,11 +11,11 @@ const defaultTemplate = "{date}_{device}_{session}";
 const labels = {
   en: {
     kind: "Destination type", alias: "By name only", computer: "Computer", network: "Network drive",
-    title: "Named destinations", name: "Destination name", choose: "Choose mounted folder",
+    title: "Destinations", name: "Destination name", choose: "Choose mounted folder",
     professional: "Professional destinations", shared: "Names, roots and templates are shared across operator sessions. Keep customer details out of these settings.",
     template: "Folder template", fields: "Use {date}, {device} and {session} once each. You can edit the device label during review.",
     edit: "Edit", save: "Save",
-    add: "Register destination", refresh: "Check again", rename: "Rename",
+    add: "Register destination", refresh: "Check again",
     forget: "Forget name", cancel: "Cancel", use: "Use", free: "free of",
     guide: "Name a local, external or mounted network folder for this phone.",
     empty: "Register a folder in Settings first.", unavailable: "Reconnect the folder and check capacity and access.",
@@ -23,11 +25,11 @@ const labels = {
   },
   it: {
     kind: "Tipo di destinazione", alias: "Solo per nome", computer: "Computer", network: "Disco di rete",
-    title: "Destinazioni con nome", name: "Nome destinazione", choose: "Scegli cartella montata",
+    title: "Destinazioni", name: "Nome destinazione", choose: "Scegli cartella montata",
     professional: "Destinazioni professionali", shared: "Nomi, cartelle principali e modelli sono condivisi tra tutte le sessioni operatore. Evita dati dei clienti in queste impostazioni.",
     template: "Modello cartella", fields: "Usa {date}, {device} e {session} una volta ciascuno. Puoi cambiare l’etichetta del dispositivo durante la revisione.",
     edit: "Modifica", save: "Salva",
-    add: "Registra destinazione", refresh: "Ricontrolla", rename: "Rinomina",
+    add: "Registra destinazione", refresh: "Ricontrolla",
     forget: "Dimentica nome", cancel: "Annulla", use: "Usa", free: "liberi su",
     guide: "Dai un nome a una cartella locale, esterna o di rete già montata per questo telefono.",
     empty: "Registra prima una cartella nelle Impostazioni.", unavailable: "Ricollega la cartella e controlla spazio e permessi.",
@@ -41,10 +43,12 @@ type Registration = DestinationKind | "alias";
 type Entry = {
   kind?: Registration;
   id: string; name: string; destination: string; status: "ready" | "unavailable" | "ambiguous";
+  layout?: Layout | null; binding?: string | null; inherited?: boolean | null;
   capacity_bytes: number | null; free_bytes: number | null; template?: string | null;
 };
-type Change = { action: "register"; name: string; folder: string; template?: string; kind?: Registration } |
-  { action: "rename"; name: string; id: string; template?: string; kind?: Registration } | { action: "forget"; id: string };
+type Organization = { binding: string; layout: Layout | null };
+type Change = { action: "register"; name: string; folder: string; template?: string; kind?: Registration; organization?: Organization } |
+  { action: "rename"; name: string; id: string; template?: string; kind?: Registration; organization?: Organization } | { action: "forget"; id: string };
 
 export async function namedDestinations(serial: string, change?: Change) {
   const result = await invoke<{ serial: string; aliases: Entry[] }>("named_destinations", { serial, change });
@@ -52,11 +56,12 @@ export async function namedDestinations(serial: string, change?: Change) {
   return result.aliases;
 }
 
-export function NamedDestinations({ serial, language, disabled, onChoose }: {
-  serial: string; language: Language; disabled?: boolean; onChoose?: (name: string) => void;
+export function NamedDestinations({ serial, language, disabled, onChoose, fallback }: {
+  serial: string; language: Language; disabled?: boolean; fallback?: Layout; onChoose?: (name: string) => void;
 }) {
   const t = labels[language];
   const operator = useOperator();
+  const layouts = layoutNames[language];
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState(false);
@@ -65,6 +70,7 @@ export function NamedDestinations({ serial, language, disabled, onChoose }: {
   const [kind, setKind] = useState<Registration>("alias");
   const [template, setTemplate] = useState(defaultTemplate);
   const [folder, setFolder] = useState<string>();
+  const [organization, setOrganization] = useState<Organization>();
   const [editing, setEditing] = useState<string>();
   const locked = busy || disabled;
   function reset() {
@@ -72,7 +78,27 @@ export function NamedDestinations({ serial, language, disabled, onChoose }: {
     setKind("alias");
     setTemplate(defaultTemplate);
     setFolder(undefined);
+    setOrganization(undefined);
     setEditing(undefined);
+  }
+  async function pickFolder() {
+    setBusy(true);
+    setFailure(false);
+    try {
+      const chosen = await chooseFolder();
+      if (!chosen) return;
+      if (operator) {
+        setFolder(chosen);
+      } else {
+        const preference = await folderLayout(serial, chosen);
+        setFolder(preference.destination);
+        setOrganization({ binding: preference.binding, layout: preference.inherited ? null : preference.layout });
+      }
+    } catch {
+      setFolder(undefined);
+      setOrganization(undefined);
+      setFailure(true);
+    } finally { setBusy(false); }
   }
   async function load(change?: Change) {
     setBusy(true);
@@ -97,11 +123,15 @@ export function NamedDestinations({ serial, language, disabled, onChoose }: {
       {onChoose && !busy && !failure && !entries.length && <small>{t.empty}</small>}
       {entries.map(row => {
         const ready = row.status === "ready" && row.capacity_bytes != null && row.free_bytes != null;
+        const current = row.inherited ? fallback ?? row.layout : row.layout;
         return <div key={row.id}>
           <strong>{row.name}</strong>
           {row.kind && <small>{t[row.kind]}</small>}
           <small>{row.destination}</small>
           {operator && <small>{row.template}</small>}
+          {!operator && current && <small className="layout-summary">
+            <FolderTree size={15} aria-hidden="true" />{layouts[current]}
+          </small>}
           <small>{ready ? `${size(row.free_bytes!, language)} ${t.free} ${size(row.capacity_bytes!, language)}` :
             row.status === "ambiguous" ? t.ambiguous : t.unavailable}</small>
           {onChoose ? <button disabled={locked || !ready} onClick={() => {
@@ -111,7 +141,11 @@ export function NamedDestinations({ serial, language, disabled, onChoose }: {
             <div className="transfer-choices">
               <button disabled={locked} onClick={() => {
                 reset(); setEditing(row.id); setName(row.name); setKind(row.kind ?? "alias"); setTemplate(row.template ?? defaultTemplate);
-              }}>{operator ? t.edit : t.rename} {row.name}</button>
+                setFolder(row.destination);
+                if (!operator && row.binding && row.layout) {
+                  setOrganization({ binding: row.binding, layout: row.inherited ? null : row.layout });
+                }
+              }}>{t.edit} {row.name}</button>
               <button disabled={locked} onClick={() => load({ action: "forget", id: row.id })}>{t.forget} {row.name}</button>
             </div>}
         </div>;
@@ -131,21 +165,17 @@ export function NamedDestinations({ serial, language, disabled, onChoose }: {
             onChange={event => setTemplate(event.target.value)} /></label>
           <small>{t.fields}</small>
         </>}
-        {!editing && <>
-          <button disabled={locked} onClick={async () => {
-            try {
-              const chosen = await chooseFolder();
-              if (chosen) setFolder(chosen);
-            } catch { setFailure(true); }
-          }}>{t.choose}</button>
-          {folder && <small>{folder}</small>}
-        </>}
+        {!editing && <button disabled={locked} onClick={pickFolder}>{t.choose}</button>}
+        {folder && <small>{folder}</small>}
+        {!operator && organization && <LayoutSelect scope="destination" language={language} disabled={!!locked}
+          layout={organization.layout} fallback={fallback}
+          onChange={layout => setOrganization({ ...organization, layout })} />}
         <div className="transfer-choices">
           <button className="primary" disabled={locked || !name.trim() || (!editing && !folder)} onClick={() => {
-            const settings = operator ? { name, template, kind } : { name, kind };
+            const settings = operator ? { name, template, kind } : { name, kind, organization };
             if (editing) void load({ action: "rename", id: editing, ...settings });
             else if (folder) void load({ action: "register", folder, ...settings });
-          }}>{editing ? operator ? t.save : t.rename : t.add}</button>
+          }}>{editing ? t.save : t.add}</button>
           {editing && <button disabled={locked} onClick={reset}>{t.cancel}</button>}
         </div>
       </>}

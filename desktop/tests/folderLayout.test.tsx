@@ -3,7 +3,7 @@ import { afterEach, expect, test } from "vitest";
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
-import { FolderSettings } from "../src/FolderLayout";
+import { Settings } from "../src/Settings";
 import { TransferActions } from "../src/Transfer";
 import type { Transfer } from "../src/transferBridge";
 import type { FileSelection } from "../src/useSelection";
@@ -16,29 +16,37 @@ afterEach(() => {
 
 const serial = "FAKE123", destination = "/Volumes/Example", binding = "a".repeat(64);
 
-test.each(["light", "dark"])("Italian folder preference is bound to the inspected phone and volume in %s", async theme => {
+test.each(["light", "dark"])("personal default and saved folders stay in sync in %s", async theme => {
   document.documentElement.dataset.theme = theme;
   const user = userEvent.setup();
   const calls: unknown[] = [];
   mockIPC((command, data) => {
-    if (command === "choose_folder") return destination;
-    expect(command).toBe("transfer_layout");
+    if (command === "transfer_duplicate_search") return false;
+    if (command === "named_destinations") return { serial, aliases: [
+      { id: "local", name: "NAS", destination, binding, layout: "year-month", inherited: true,
+        status: "ready", capacity_bytes: 4096, free_bytes: 2048 },
+    ] };
+    if (command !== "transfer_default_layout") throw Error(command);
     calls.push(data);
     const { layout } = data as { layout?: string };
-    return { serial, destination, binding: layout === "flat" ? "other" : binding, layout: layout ?? "year-month" };
+    return layout === "flat" ? "invalid" : layout ?? "year-month";
   });
-  const element = render(<FolderSettings language="it" serial={serial} />);
-  await user.tab();
-  await user.keyboard("{Enter}");
-  const select = await screen.findByRole<HTMLSelectElement>("combobox", { name: "Organizzazione delle cartelle" });
+  render(<Settings language="it" serial={serial} locale="it" theme={theme} setLocale={() => {}} setTheme={() => {}} />);
+  const select = await screen.findByLabelText<HTMLSelectElement>("Organizzazione predefinita delle cartelle");
   expect(select.value).toBe("year-month");
+  await user.click(screen.getByText("Destinazioni"));
+  await user.click(await screen.findByText("Modifica NAS"));
+  const local = screen.getByLabelText<HTMLSelectElement>("Organizzazione delle cartelle");
+  expect(local.value).toBe("");
   await user.selectOptions(select, "original");
   await waitFor(() => expect(select.value).toBe("original"));
-  expect(calls).toEqual([{ serial, destination }, { serial, destination, layout: "original", binding }]);
+  expect(local.selectedOptions[0].textContent).toBe("Usa predefinita (Mantieni le cartelle originali)");
+  expect(screen.getByText("Mantieni le cartelle originali", { selector: "small" })).toBeTruthy();
+  expect(calls).toEqual([{ layout: null }, { layout: "original" }]);
   await user.selectOptions(select, "flat");
   await screen.findByRole("alert");
-  expect(screen.queryByRole("combobox")).toBeNull();
-  element.unmount();
+  expect(select.value).toBe("original");
+  expect(select.disabled).toBe(true);
 });
 
 const files = ["DCIM/Camera", "Pictures"].map((dir, index) => ({

@@ -153,6 +153,7 @@ def test_disclosure_and_selection_are_not_replayable(call, monkeypatch, tmp_path
 def test_customer_copy_ignores_personal_search_and_other_archives(
     call, monkeypatch, tmp_path, search
 ):
+    call("transfer", "default-layout", "--set", "original", "--confirm")
     call("transfer", "duplicate-search", "--set", search, "--confirm")
     begin(call, monkeypatch)
     phone = FakePhone({DOCUMENT: b"one"})
@@ -166,6 +167,9 @@ def test_customer_copy_ignores_personal_search_and_other_archives(
     preview = call(
         "transfer", "plan", "--mode", "copy", "--dest", archive, data=snapshot(phone)
     )
+    assert preview["layout"] is None
+    assert preview["items"][0]["target"] == "Notes.txt"
+    call("transfer", "default-layout", "--set", "flat", "--confirm", fail=True)
     assert not preview["duplicate_search"]
     result = call(
         "transfer", "run", "--mode", "copy", "--plan", preview["plan"], "--confirm"

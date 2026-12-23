@@ -39,6 +39,10 @@ def arguments(actions):
     command.add_argument(
         "--kind", choices=[*KINDS, "alias"], help="optional use for generic requests"
     )
+    command.add_argument("--layout", choices=(*transfer_plan.LAYOUTS, "default"))
+    command.add_argument(
+        "--binding", help="folder identity from transfer layout or aliases"
+    )
     command.add_argument("--template", help=operator_archive.TEMPLATE)
     command.add_argument("--confirm", action="store_true")
 
@@ -163,7 +167,7 @@ def check(plan, remaining):
     return usage
 
 
-def inspect(ref, entry, entries):
+def inspect(serial, ref, entry, entries):
     folder, name = entry["folder"], entry["name"]
     row = dict(
         id=ref,
@@ -181,6 +185,13 @@ def inspect(ref, entry, entries):
         return row
     try:
         usage = transfer_plan.capacity(folder)
+        if not sessions.current() and "volume" in folder:
+            layout, inherited = transfer_plan.layout_preference(serial, folder)
+            row.update(
+                binding=transfer_plan.layout_id(folder),
+                layout=layout,
+                inherited=inherited,
+            )
     except (OSError, OptimizerError):
         return row
     row.update(status="ready", capacity_bytes=usage.total, free_bytes=usage.free)
@@ -193,12 +204,16 @@ def report(args):
     require((args.register is None) == (args.dest is None), USAGE)
     require((args.rename is None) == (args.name is None), USAGE)
     require(not args.kind or args.register or args.rename, USAGE)
+    require((args.layout is None) == (args.binding is None), USAGE)
+    if args.layout is not None:
+        require(not sessions.current() and (args.register or args.rename), USAGE)
     if args.template is not None:
         require(
             sessions.current() and (args.register or args.rename),
             "set a folder template when registering or editing a professional destination",
         )
         args.template = operator_archive.template(args.template)
+    original = entries.copy()
     changed = False
     if args.register is not None:
         name = clean(args.register)
@@ -219,7 +234,8 @@ def report(args):
         require(args.rename in entries, CHOOSE)
         name = clean(args.name)
         require(not set(matching(entries, name)) - {args.rename}, CHOOSE)
-        entries[args.rename]["name"] = name
+        folder = entries[args.rename]["folder"]
+        entries[args.rename] = dict(entries[args.rename], name=name)
         if args.kind:
             entries[args.rename]["kind"] = args.kind
         if args.template is not None:
@@ -230,9 +246,26 @@ def report(args):
         del entries[args.forget]
         changed = True
 
-    rows = [inspect(ref, entry, entries) for ref, entry in entries.items()]
+    rows = [inspect(serial, ref, entry, entries) for ref, entry in entries.items()]
+    if args.layout is not None:
+        require(
+            "volume" in folder and transfer_plan.layout_id(folder) == args.binding,
+            transfer_plan.RECONNECT,
+        )
+        affected = [row for row in rows if row.get("binding") == args.binding]
+        require(affected, transfer_plan.RECONNECT)
+        layout = transfer_plan.folder_layout(serial, folder, args.layout)
+        for row in affected:
+            row.update(layout=layout, inherited=args.layout == "default")
     if changed and args.confirm:
         transfer_plan.write_json(registry(serial), entries)
+        if args.layout is not None:
+            try:
+                transfer_plan.folder_layout(serial, folder, args.layout, confirm=True)
+            except (OSError, OptimizerError):
+                # The form saves both fields together. Restore the names on failure.
+                transfer_plan.write_json(registry(serial), original)
+                raise
     data = dict(serial=serial, aliases=rows, dry_run=changed and not args.confirm)
     result = Report("Named transfer destinations", data=data)
     result.tables.append(
@@ -243,6 +276,7 @@ def report(args):
                 Column("Name"),
                 Column("Kind"),
                 Column("Folder"),
+                Column("Layout"),
                 Column("Status"),
                 Column("Capacity", BYTES),
                 Column("Free", BYTES),
@@ -253,6 +287,7 @@ def report(args):
                     r["name"],
                     r["kind"],
                     r["destination"],
+                    r.get("layout", ""),
                     r["status"],
                     r["capacity_bytes"],
                     r["free_bytes"],

@@ -235,14 +235,19 @@ resume. Never search another customer's archive.
 ## Folder organization
 
 Use the saved layout for this phone and mounted folder without an extra
-question. The default `year-month` groups images and videos by date in the
+question. Otherwise use the personal default shared across phones.
+Inspect it with `--json transfer default-layout`. Preview a requested change
+with `--set year-month`, `--set original` or `--set flat`. Repeat with
+`--confirm` only after approval. The initial setting `year-month` groups
+images and videos by date in the
 filename, then modification time. Other files go directly into the chosen
 folder. `original` preserves folders relative to the shared storage root.
 `flat` puts all files directly into the chosen folder.
 
 Inspect `--serial "<serial>" --json transfer layout --dest "<folder>"`.
 Preview a requested change with `--set original`, `--set flat` or
-`--set year-month`. Only after approval repeat with
+`--set year-month`. Use `--set default` to follow the personal default again.
+Only after approval repeat with
 `--binding "<data.binding>" --confirm`. This applies to named destinations
 using that same folder too. For one transfer only, pass `--layout` with
 the requested choice to `transfer plan` or `offload plan`. Always review

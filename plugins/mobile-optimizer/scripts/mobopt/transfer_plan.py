@@ -78,26 +78,58 @@ def layout_id(destination: dict) -> str:
     return fingerprint({key: destination[key] for key in keys})
 
 
-def folder_layout(serial, destination, change=None, *, confirm=False):
+def read_layout(path: Path) -> str | None:
+    try:
+        layout = json.loads(path.read_bytes())["layout"]
+        selection.require(layout in LAYOUTS, "reset folder organization")
+        return layout
+    except FileNotFoundError:
+        return None
+    except (ValueError, KeyError, TypeError) as exc:
+        raise OptimizerError("reset folder organization") from exc
+
+
+def default_layout(change=None, *, confirm=False):
     if sessions.current():
         selection.require(change is None, "change folder organization in personal mode")
         return "year-month"
-    path = directory(serial) / "layouts" / f"{layout_id(destination)}.json"
-    if change is not None:
-        selection.require(change in LAYOUTS, REVIEW)
+    path = runlog.base_home() / "default-layout.json"
+    if change is None:
+        return read_layout(path) or "year-month"
+    selection.require(change in LAYOUTS, REVIEW)
+    if confirm:
+        write_json(path, {"layout": change})
+    return change
+
+
+def layout_path(serial, destination):
+    return directory(serial) / "layouts" / f"{layout_id(destination)}.json"
+
+
+def layout_preference(serial, destination):
+    if not sessions.current():
+        saved = read_layout(layout_path(serial, destination))
+        if saved:
+            return saved, False
+    return default_layout(), True
+
+
+def folder_layout(serial, destination, change=None, *, confirm=False):
+    if change is None:
+        return layout_preference(serial, destination)[0]
+    selection.require(
+        not sessions.current(), "change folder organization in personal mode"
+    )
+    path = layout_path(serial, destination)
+    if change == "default":
+        layout = default_layout()
         if confirm:
-            write_json(path, {"layout": change})
-        return change
-    try:
-        layout = json.loads(path.read_bytes())["layout"]
-        selection.require(
-            layout in LAYOUTS, "reset folder organization for this destination"
-        )
+            path.unlink(missing_ok=True)
         return layout
-    except FileNotFoundError:
-        return "year-month"
-    except (ValueError, KeyError, TypeError) as exc:
-        raise OptimizerError("reset folder organization for this destination") from exc
+    selection.require(change in LAYOUTS, REVIEW)
+    if confirm:
+        write_json(path, {"layout": change})
+    return change
 
 
 def check_layout(plan):

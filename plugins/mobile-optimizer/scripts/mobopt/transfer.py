@@ -38,11 +38,16 @@ def arguments(commands):
     )
     search.add_argument("--set", choices=("on", "off"))
     search.add_argument("--confirm", action="store_true")
+    default = actions.add_parser(
+        "default-layout", help="folder organization for all phones"
+    )
+    default.add_argument("--set", choices=transfer_plan.LAYOUTS)
+    default.add_argument("--confirm", action="store_true")
     layout = actions.add_parser(
         "layout", help="folder organization for this phone and destination"
     )
     layout.add_argument("--dest", help="existing folder, defaults to saved preference")
-    layout.add_argument("--set", choices=transfer_plan.LAYOUTS)
+    layout.add_argument("--set", choices=(*transfer_plan.LAYOUTS, "default"))
     layout.add_argument(
         "--binding", help="require the previously inspected folder identity"
     )
@@ -160,20 +165,35 @@ def layout_report(args):
     selection.require(
         not sessions.current(), "change folder organization in personal mode"
     )
+    dry_run = args.set is not None and not args.confirm
+    if args.step == "default-layout":
+        layout = transfer_plan.default_layout(args.set, confirm=args.confirm)
+        report = Report(
+            "Default folder organization", data=dict(layout=layout, dry_run=dry_run)
+        )
+        report.notes.append(layout)
+        if dry_run:
+            report.notes.append("Dry run. Add --confirm to save this preference.")
+        return report
     destination = transfer_plan.choose(args.serial, args.dest)
     binding = transfer_plan.layout_id(destination)
     selection.require(
         args.binding is None or args.binding == binding, transfer_plan.RECONNECT
     )
-    layout = transfer_plan.folder_layout(
-        args.serial, destination, args.set, confirm=args.confirm
-    )
+    if args.set is None:
+        layout, inherited = transfer_plan.layout_preference(args.serial, destination)
+    else:
+        layout = transfer_plan.folder_layout(
+            args.serial, destination, args.set, confirm=args.confirm
+        )
+        inherited = args.set == "default"
     data = dict(
         serial=args.serial,
         destination=destination["path"],
         binding=binding,
         layout=layout,
-        dry_run=args.set is not None and not args.confirm,
+        inherited=inherited,
+        dry_run=dry_run,
     )
     report = Report("Folder organization", data=data)
     report.notes.append(f"{destination['path']} · {layout}")
@@ -653,6 +673,8 @@ def reviewed_job(plan, resume, confirm):
 
 def report(args, *, device=None):
     try:
+        if args.step == "default-layout":
+            return layout_report(args)
         if args.step == "duplicate-search":
             return duplicate_search_report(args)
         selection.require(

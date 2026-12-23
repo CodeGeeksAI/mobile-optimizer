@@ -3,7 +3,7 @@ import type { FileIdentity, FileSelection } from "./useSelection";
 
 export type Mode = "copy" | "move";
 export type Layout = "year-month" | "original" | "flat";
-export type LayoutPreference = { serial: string; destination: string; binding: string; layout: Layout };
+export type LayoutPreference = { serial: string; destination: string; binding: string; layout: Layout; inherited: boolean };
 export type DestinationKind = "network" | "computer";
 export type Destination = { serial: string; destination: string | null; free_bytes: number | null };
 type Outcome = "ready" | "changed" | "missing" | "copied" | "archived" | "collision"
@@ -36,9 +36,15 @@ export async function duplicateSearch(enabled?: boolean) {
 export const stopTransfer = ({ serial, mode, plan }: Transfer) =>
   invoke<void>("transfer_stop", { serial, mode, plan });
 
+export async function defaultLayout(layout?: Layout) {
+  const result = await invoke<Layout>("transfer_default_layout", { layout: layout ?? null });
+  if (!["year-month", "original", "flat"].includes(result) || (layout && layout !== result)) throw new Error("invalid_report");
+  return result;
+}
+
 export async function folderLayout(serial: string, destination: string, change?: Pick<LayoutPreference, "binding" | "layout">) {
   const result = await invoke<LayoutPreference>("transfer_layout", { serial, destination, ...change });
-  if (result.serial !== serial || !result.destination || !result.binding ||
+  if (result.serial !== serial || !result.destination || !result.binding || typeof result.inherited !== "boolean" ||
       !["year-month", "original", "flat"].includes(result.layout) ||
       (change && (change.layout !== result.layout || change.binding !== result.binding))) throw new Error("invalid_report");
   return result;

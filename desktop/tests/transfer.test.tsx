@@ -238,6 +238,9 @@ test("settings explicitly register, inspect, rename and forget a mounted folder 
   let name = "";
   mockIPC((command, data) => {
     if (command === "choose_folder") return folder;
+    if (command === "transfer_default_layout") return "year-month";
+    if (command === "transfer_duplicate_search") return false;
+    if (command === "transfer_layout") return { serial, destination: folder, layout: "original", inherited: false, binding: "volume" };
     expect(command).toBe("named_destinations");
     const payload = data as { serial: string; change?: { action: string; name?: string } };
     expect(payload.serial).toBe(serial);
@@ -245,28 +248,34 @@ test("settings explicitly register, inspect, rename and forget a mounted folder 
       changes.push(payload.change);
       name = payload.change.name ?? "";
     }
-    return { serial, aliases: name ? [{ id: "local", name, destination: folder, kind: "network",
+    return { serial, aliases: name ? [{ id: "local", name, destination: folder, kind: "network", binding: "volume", layout: "flat", inherited: false,
       status: "ready", capacity_bytes: 8192, free_bytes: 4096 }] : [] };
   });
   render(<Settings language="it" locale="it" setLocale={() => {}} theme="system" setTheme={() => {}} serial={serial} />);
-  await user.click(screen.getByText("Destinazioni con nome"));
+  await user.click(screen.getByText("Destinazioni"));
   const field = await screen.findByLabelText("Nome destinazione");
   await user.type(field, "NAS");
   await user.selectOptions(screen.getByLabelText("Tipo di destinazione"), "network");
   await user.click(screen.getByText("Scegli cartella montata"));
   await screen.findByText(folder);
   expect(changes).toEqual([]);
+  const layout = screen.getByLabelText<HTMLSelectElement>("Organizzazione delle cartelle");
+  expect(layout.value).toBe("original");
+  await user.selectOptions(layout, "flat");
   await user.click(screen.getByText("Registra destinazione"));
   await screen.findByText(/liberi su/);
-  await user.click(screen.getByText("Rinomina NAS"));
+  await user.click(screen.getByText("Modifica NAS"));
+  const edit = screen.getByLabelText<HTMLSelectElement>("Organizzazione delle cartelle");
+  expect(edit.value).toBe("flat");
+  await user.selectOptions(edit, "");
   await user.clear(field);
   await user.type(field, "Archivio");
-  await user.click(screen.getByText("Rinomina"));
+  await user.click(screen.getByText("Salva"));
   await user.click(await screen.findByText("Dimentica nome Archivio"));
   expect(screen.queryByText(folder)).toBeNull();
   expect(changes).toEqual([
-    { action: "register", name: "NAS", folder, kind: "network" },
-    { action: "rename", id: "local", name: "Archivio", kind: "network" },
+    { action: "register", name: "NAS", folder, kind: "network", organization: { binding: "volume", layout: "flat" } },
+    { action: "rename", id: "local", name: "Archivio", kind: "network", organization: { binding: "volume", layout: null } },
     { action: "forget", id: "local" },
   ]);
 });
@@ -288,7 +297,7 @@ test("an unresolved suggestion waits for a choice, and a named transfer never fa
   render(<TransferActions selection={selected} language="en" editing={false} suggestion={{ operation: "move" }} />);
   const button = await screen.findByRole<HTMLButtonElement>("button", { name: "Review move" });
   expect(button.disabled).toBe(true);
-  await user.click(screen.getByText("Named destinations"));
+  await user.click(screen.getByText("Destinations"));
   expect((await screen.findByRole<HTMLButtonElement>("button", { name: "Use Drive" })).disabled).toBe(true);
   await user.click(screen.getByText("Use NAS"));
   await user.click(button);

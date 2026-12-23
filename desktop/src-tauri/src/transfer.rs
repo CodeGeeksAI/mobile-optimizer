@@ -32,7 +32,7 @@ pub enum Layout {
 }
 
 impl Layout {
-    fn arg(self) -> &'static str {
+    pub(crate) fn arg(self) -> &'static str {
         match self {
             Self::YearMonth => "year-month",
             Self::Original => "original",
@@ -47,6 +47,7 @@ pub struct FolderLayout {
     destination: String,
     binding: String,
     layout: Layout,
+    inherited: bool,
     dry_run: bool,
 }
 
@@ -215,6 +216,24 @@ pub async fn transfer_duplicate_search(
     let data = engine.run(&search_args(enabled)).await?;
     let result = data["duplicate_search"].as_bool().ok_or("invalid_report")?;
     if data["dry_run"] != false || enabled.is_some_and(|value| value != result) {
+        return Err("invalid_report".into());
+    }
+    Ok(result)
+}
+
+#[tauri::command]
+pub async fn transfer_default_layout(
+    engine: State<'_, Engine>,
+    layout: Option<Layout>,
+) -> Result<Layout, String> {
+    let mut args = vec!["transfer", "default-layout"];
+    if let Some(value) = layout {
+        args.extend(["--set", value.arg(), "--confirm"]);
+    }
+    let data = engine.run(&args).await?;
+    let result: Layout =
+        serde_json::from_value(data["layout"].clone()).map_err(|_| "invalid_report")?;
+    if data["dry_run"] != false || layout.is_some_and(|value| value != result) {
         return Err("invalid_report".into());
     }
     Ok(result)

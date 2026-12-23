@@ -225,6 +225,8 @@ def test_offload_cli_does_not_replace_a_review_after_setting_change(
 def test_offload_layout_uses_shared_preference_and_one_time_override(tmp_path):
     phone = FakePhone({PHOTO: CONTENT})
     folder = transfer_plan.identify(str(tmp_path), mounted=True)
+    transfer_plan.default_layout("flat", confirm=True)
+    assert offload_plan(phone, tmp_path)[1].data["layout"] == "flat"
     transfer_plan.folder_layout(phone.serial, folder, "original", confirm=True)
     path, report = offload_plan(phone, tmp_path)
     assert report.data["layout"] == "original"

@@ -45,7 +45,11 @@ Select a folder under **Files to measure** and check the path and time of the re
 
 ### Folders and duplicates
 
-In **Settings → Folder organization** choose your destination. **Year and month** groups photos and videos and leaves other files in the chosen folder. You can keep original folders or put everything in a single folder. Check the paths during review.
+In **Settings → Transfers**, choose **Default folder organization** for all phones. The initial setting, **Year and month**, groups photos and videos by date. Other files stay in the chosen folder. To turn off date folders, choose **All files in the chosen folder** or **Keep original folders**.
+
+For a specific folder, open **Settings → Destinations**. Choose a folder when registering it or click **Edit** beside its name. Set **Folder organization** and save. This choice applies to this phone even when you select the same folder directly. Choose **Use default** to follow the general setting again.
+
+For one transfer, click **Edit** during review, change **Folders for this transfer only** and check the new paths before confirming.
 
 ![Language, appearance and the disabled duplicate search preference](images/settings-en.webp)
 

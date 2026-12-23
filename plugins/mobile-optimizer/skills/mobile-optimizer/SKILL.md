@@ -31,6 +31,7 @@ Each run prints one report: a title, tables, notes. A line starting with `error:
 | `files select` | no | edit an exact selection locally without approval to act |
 | `assistant status --provider codex --billing plan` | no | check saved ChatGPT session locally without contacting the provider |
 | `assistant connect`, `assistant models`, `assistant explain` | no | desktop provider setup and explicit questions about measurements |
+| `transfer default-layout` | no | inspect or save the approved personal folder organization for all phones |
 | `transfer layout` | no | inspect folder organization for one phone and destination or save an approved preference |
 | `transfer duplicate-search` | no | inspect the shared preference or confirm a requested change for future plans |
 | `transfer destination`, `transfer plan`, `transfer run --mode copy` | no | review, then copy selected files after approval |

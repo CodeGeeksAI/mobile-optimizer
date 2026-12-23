@@ -69,10 +69,16 @@ Keep the search preference in Settings and phase durations in Activity.
 
 ## Folder organization
 
-Keep the existing personal default. Never interrupt a transfer to ask
-how to organize files. Offer the following [saved preference](../../../GLOSSARY.md#saved-preference)
-in Settings for each phone and destination. The owner can change it
-for one transfer from Edit without changing the saved preference.
+Never interrupt a transfer to ask how to organize files. Use the first
+applicable choice in this order.
+
+1. **Edit** in the review applies to this transfer only.
+2. **Settings → Destinations** saves a [preference](../../../GLOSSARY.md#saved-preference)
+   for the phone and mounted folder. Direct selection and all names for
+   the same folder share it. Preserve existing choices. **Use default**
+   removes the override.
+3. **Settings → Transfers** sets the owner's default for all phones.
+   Start with **Year and month**. The plugin and desktop share this setting.
 
 | Choice | Planned path relative to the chosen folder |
 | --- | --- |

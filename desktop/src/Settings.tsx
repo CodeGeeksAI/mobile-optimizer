@@ -1,12 +1,12 @@
 import { Updates } from "./Updates";
 import { useEffect, useState } from "react";
 import { clearThumbnails, keepThumbnails, setKeepThumbnails } from "./photoCache";
-import { FolderSettings } from "./FolderLayout";
+import { LayoutSelect, layoutNames } from "./FolderLayout";
 import { NamedDestinations } from "./NamedDestinations";
 import { AssistantPhrases } from "./AssistantPhrases";
 import { SessionButton, useOperator } from "./OperatorSession";
 import { previewLabels } from "./PhotoPreview";
-import { duplicateSearch } from "./transferBridge";
+import { defaultLayout, duplicateSearch, type Layout } from "./transferBridge";
 import { labels, type Language } from "./i18n";
 
 export function usePreferences() {
@@ -51,8 +51,21 @@ const transfers = {
   },
 };
 
-function TransferSettings({ language }: { language: Language }) {
+function TransferSettings({ language, layout, onLayout }: {
+  language: Language; layout?: Layout; onLayout: (value: Layout) => void;
+}) {
   const t = transfers[language];
+  const [savingLayout, setSavingLayout] = useState(true);
+  const [layoutError, setLayoutError] = useState(false);
+  async function updateLayout(value?: Layout) {
+    setSavingLayout(true);
+    setLayoutError(false);
+    try {
+      onLayout(await defaultLayout(value));
+    } catch {
+      setLayoutError(true);
+    } finally { setSavingLayout(false); }
+  }
   const [enabled, setEnabled] = useState<boolean>();
   const [busy, setBusy] = useState(true);
   const [failed, setFailed] = useState(false);
@@ -69,9 +82,15 @@ function TransferSettings({ language }: { language: Language }) {
     }
   }
 
-  useEffect(() => { void update(); }, []);
+  useEffect(() => { void update(); void updateLayout(); }, []);
   return <section className="transfer-settings surface-card" aria-label={t.title} aria-busy={busy}>
     <h3>{t.title}</h3>
+    {layout && <>
+      <LayoutSelect scope="general" language={language} layout={layout} disabled={savingLayout || layoutError}
+        onChange={value => void updateLayout(value)} />
+      <small>{layoutNames[language].help}</small>
+    </>}
+    {layoutError && <div role="alert">{t.error} <button onClick={() => void updateLayout()}>{t.retry}</button></div>}
     <label>
       <input type="checkbox" checked={enabled ?? false} disabled={busy || failed}
         aria-describedby="duplicate-search-help" onChange={event => void update(event.target.checked)} />
@@ -101,6 +120,7 @@ function ThumbnailSettings({ serial, language }: { serial: string; language: Lan
 export function Settings({ language, locale, setLocale, theme, setTheme, serial }: ReturnType<typeof usePreferences> & { serial?: string }) {
   const t = labels[language];
   const operator = useOperator();
+  const [layout, setLayout] = useState<Layout>();
   return <section className="settings">
     {!operator && <SessionButton language={language} />}
     <div className="preferences surface-card">
@@ -119,9 +139,8 @@ export function Settings({ language, locale, setLocale, theme, setTheme, serial 
         </select>
       </label>
     </div>
-    {!operator && <TransferSettings language={language} />}
-    {!operator && serial && <FolderSettings key={`layout-${serial}`} serial={serial} language={language} />}
-    {serial && <NamedDestinations key={`destinations-${serial}`} serial={serial} language={language} />}
+    {!operator && <TransferSettings language={language} layout={layout} onLayout={setLayout} />}
+    {serial && <NamedDestinations fallback={layout} key={`destinations-${serial}`} serial={serial} language={language} />}
     {serial && <div className="surface-card">
       <AssistantPhrases key={`phrases-${serial}`} serial={serial} language={language} professional={operator} />
     </div>}
